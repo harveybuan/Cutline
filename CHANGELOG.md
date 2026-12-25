@@ -4,6 +4,8 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-26
+
 ### Changed
 
 - Cutline has its own theme, icons and form fields in `frontend/src/ui`. They replace files from a commercial template, which should not have been part of this repository.
