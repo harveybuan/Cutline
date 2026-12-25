@@ -49,7 +49,9 @@ source scripts/env.sh
 tauri dev
 ```
 
-Tauri starts the frontend dev server via `beforeDevCommand` (`cd frontend && corepack yarn dev`, port `8082`) and opens the desktop window. `src-tauri/tauri.conf.json` points `devUrl` at `http://localhost:8082`.
+Tauri starts the frontend dev server via `beforeDevCommand` (`corepack yarn dev` in `frontend/`, port `8082`) and opens the desktop window. `src-tauri/tauri.conf.json` points `devUrl` at `http://localhost:8082`.
+
+Start it with `tauri dev`, not `cargo run`: a development build loads its interface from the server on port 8082, so without that server the window stays blank.
 
 For UI-only work with hot reload:
 
@@ -66,14 +68,14 @@ Without the Tauri host, native commands fail and desktop features are unavailabl
 Run from the repository root (after `source scripts/env.sh`):
 
 ```sh
-# Rust (55 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
+# Rust (58 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
 cargo test --workspace
 
 # Rust formatting and lints
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
-# Frontend (31 tests), then types and lint
+# Frontend (36 tests), then types and lint
 (cd frontend && node --test tests/*.test.mjs)
 (cd frontend && corepack yarn typecheck && corepack yarn lint)
 

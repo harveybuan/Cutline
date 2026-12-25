@@ -155,7 +155,7 @@ In manual testing so far, Claude Code built a two-clip portrait edit with a diss
 
 ## Install and build from source
 
-Cutline is currently built and run from source. There is no notarized download yet.
+Download the app from [Releases](https://github.com/harveybuan/Cutline/releases), or build it from source as below. The download is not notarized by Apple, so macOS warns you the first time you open it.
 
 ### Requirements
 
@@ -186,6 +186,8 @@ open dist/Cutline.app
 source scripts/env.sh
 tauri dev            # desktop app with Next.js dev server (http://localhost:8082)
 ```
+
+Start it with `tauri dev`, not `cargo run`: a development build loads its interface from the server on port 8082, so without that server the window stays blank.
 
 For UI-only work, `cd frontend && corepack yarn dev` serves the frontend in a browser; native commands are unavailable without the Tauri host.
 
@@ -252,7 +254,7 @@ add a title at 1s, and show me the result without exporting.
 │   │   ├── discovery/              YouTube stage, native view bridge, video deck
 │   │   ├── agent/                  tool dispatcher (use-agent-tools.ts) and edit rules (agent-edits.ts)
 │   │   └── publishing/             export/review dialog
-│   ├── tests/                      Node test runner suites (31 tests)
+│   ├── tests/                      Node test runner suites (36 tests)
 │   └── scripts/icons.mjs           generates icon bundle before Next build
 ├── src-tauri/                      Tauri 2 app + Rust workspace member `cutline`
 │   ├── src/main.rs                 entry point
@@ -274,7 +276,7 @@ See [`docs/architecture.md`](docs/architecture.md) for the full picture.
 
 ## Status, verification and known limitations
 
-Cutline is an **early public alpha** (`0.1.0`). It is a real, working local editor, and it has also only been exercised on the development machines and test media described below. Treat it as an ambitious project you can run, inspect and improve — not a finished commercial NLE.
+Cutline is an **early public alpha** (`0.2.0`). It is a real, working local editor, and it has also only been exercised on the development machines and test media described below. Treat it as an ambitious project you can run, inspect and improve — not a finished commercial NLE.
 
 **Verified by hand in the packaged app during development**
 

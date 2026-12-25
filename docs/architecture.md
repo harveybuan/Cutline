@@ -236,8 +236,8 @@ See [`agent-tools.md`](agent-tools.md) for the full tool list and security notes
 
 | Suite | Location | What it covers |
 | --- | --- | --- |
-| Rust unit/integration (55 tests) | colocated `#[cfg(test)]` modules in `src-tauri/src/` | Editor validation, media probing/waveforms/fingerprints, project store/package roundtrips and failure modes, export graph/render checks with real FFmpeg + AppKit titles, discovery parsing, publishing OAuth/Google/Keychain/media mocks, MCP protocol and helper config, terminal wrappers. |
-| Frontend Node tests (31 tests) | `frontend/tests/*.test.mjs` | Timeline math, playhead/cues, hole geometry, motion fixtures, studio state/history, agent edit validation and tool dispatcher behavior. |
+| Rust unit/integration (58 tests) | colocated `#[cfg(test)]` modules in `src-tauri/src/` | Editor validation, media probing/waveforms/fingerprints, project store/package roundtrips and failure modes, export graph/render checks with real FFmpeg + AppKit titles, discovery parsing, publishing OAuth/Google/Keychain/media mocks, MCP protocol and helper config, terminal wrappers. |
+| Frontend Node tests (36 tests) | `frontend/tests/*.test.mjs` | Timeline math, playhead/cues, hole geometry, motion fixtures, studio state/history, agent edit validation and tool dispatcher behavior. |
 | Motion fixture | `tests/motion.json` | Shared 40-point Enter/Exit/Drift positions consumed by both frontend and Rust tests. |
 | Shell/CSP guard | `tests/shell.sh` | Verifies static export/icons exist, the app name is in `index.html`, and CSP constraints in `tauri.conf.json`. |
 

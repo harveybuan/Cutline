@@ -4,6 +4,10 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- `tauri dev` starts again. It failed before it could open the window.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

@@ -6,8 +6,8 @@
   "build": {
     "frontendDist": "../frontend/out",
     "devUrl": "http://localhost:8082",
-    "beforeDevCommand": "cd frontend && corepack yarn dev",
-    "beforeBuildCommand": "cd frontend && corepack yarn build"
+    "beforeDevCommand": "corepack yarn dev",
+    "beforeBuildCommand": "corepack yarn build"
   },
   "app": {
     "windows": [],
