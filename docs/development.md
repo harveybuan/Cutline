@@ -68,14 +68,14 @@ Without the Tauri host, native commands fail and desktop features are unavailabl
 Run from the repository root (after `source scripts/env.sh`):
 
 ```sh
-# Rust (58 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
+# Rust (76 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
 cargo test --workspace
 
 # Rust formatting and lints
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
-# Frontend (36 tests), then types and lint
+# Frontend (37 tests), then types and lint
 (cd frontend && node --test tests/*.test.mjs)
 (cd frontend && corepack yarn typecheck && corepack yarn lint)
 
@@ -86,6 +86,8 @@ bash tests/shell.sh
 Notes:
 
 - `cargo test --workspace` builds and runs the Tauri binary's unit tests. Export tests generate synthetic media with FFmpeg/FFprobe and rasterise titles through AppKit, so they need macOS + FFmpeg. They clean up their temp directories.
+- The full-drive tests make 8 MB disk images with `hdiutil`, mount them under `/tmp` (macOS refuses to mount onto a folder of a removable drive) and detach them afterwards. If a test run is killed, look for leftovers with `hdiutil info`.
+- The download tests serve plain HTTP on the loopback address to the transfer step only. No test uses the network.
 - Frontend tests use Node's built-in test runner and a tiny custom loader (`frontend/tests/extensionless.mjs`) so TypeScript modules with extensionless imports can be imported directly. No browser or test framework dependency is required.
 - If you write tests that spawn `/bin/zsh -l -i`, clear inherited Terminal.app session variables (`TERM_SESSION_ID`, `SHELL_SESSION_HISTORY`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`) so `/etc/zshrc` does not print a "Restored session" banner into the captured output. `host/agent.rs` tests do this.
 - The test at `host/agent::tests::the_users_own_shell_setup_still_applies` exercises the generated Claude Code/Codex wrappers against fake `claude`/`codex` programs in a temporary home folder; no real agents or network are used.
@@ -95,8 +97,8 @@ Notes:
 
 See the [testing map](architecture.md#testing-map) for details. In short:
 
-- **Rust**: project validation, media fingerprint/probe/waveform, SQLite store + `.cutline` package save/open/failure paths, export `Plan`/FFmpeg graph and real rendered checks (trim, MP4/MP3 beeps, dissolve/crop/timed title, animation positions from `tests/motion.json`, cancellation, never-overwrite), discovery parsing, publishing OAuth/Google/Keychain/media mocks, MCP protocol and generated helper config/terminal wrappers.
-- **Frontend**: timeline math, EditorClock/cues, hole geometry, motion fixtures, studio state and history, agent edit validation and tool dispatcher behavior (using fake hosts).
+- **Rust**: project validation, media fingerprint/probe/waveform, SQLite store + `.cutline` package save/open/failure paths, export `Plan`/FFmpeg graph and real rendered checks (trim, MP4/MP3 beeps, dissolve/crop/timed title, animation positions from `tests/motion.json`, sync over a 10-minute source, 4K sources, cancellation, never-overwrite, full drive), downloads (whole, broken, stalled, cancelled, full drive), discovery parsing, publishing OAuth/Google/Keychain/media mocks, MCP protocol and generated helper config/terminal wrappers.
+- **Frontend**: timeline math, EditorClock (including 3 simulated hours)/cues, hole geometry, motion fixtures, studio state and history, agent edit validation and tool dispatcher behavior (using fake hosts).
 - **Shared fixture**: `tests/motion.json` holds 40 Enter/Exit/Drift samples consumed by both sides.
 
 ## Building and packaging the macOS app
@@ -144,14 +146,25 @@ Cutline was built and hand-tested on macOS (Apple silicon) before publication. T
 - Undo/redo from keyboard and toolbar; Settings with no credentials.
 - Live YouTube in the packaged app (visible window): search, open, clip. In an isolated copy: paused seeks, playback across a cut between two YouTube clips, linking an original that starts 10 s later, both audio graphs, and an export whose frames matched.
 - All 19 MCP tools through the helper on live YouTube; Claude Code built a two-clip portrait edit with dissolve and title from one prompt; OpenCode built a 62-clip edit from one brief (rendered with a stand-in video); Codex connected but the workspace had no credits.
-- Automated: 55 Rust tests, 31 frontend tests, TypeScript, ESLint, rustfmt and Clippy pass on the published sources (2026-12-26).
+- Automated, at the first public release (0.1.1, 2026-12-26): 55 Rust tests, 31 frontend tests, TypeScript, ESLint, rustfmt and Clippy passed.
+
+### Proven by automated tests only
+
+These run on synthetic media and have not been repeated by hand in the packaged app.
+
+- Export cancel: the renderer answers exactly `Cancelled` (which the app shows as no error) before and during an encode; nothing is left beside the destination and an existing file there is untouched; checking a large source can be cancelled.
+- Full destination drive: MP4 export (FFmpeg exit status 228) gives the "not enough free space there" message and leaves nothing behind, on a real 8 MB disk image. `.cutline` saving shares the message but has no full-drive test.
+- Full Mac drive: downloads, title images, project autosave and the export receipt give the "your Mac is out of free space" message (each on a disk image standing in for it). The receipt is stored before the export is renamed into place, so a full database leaves an existing file alone. The encoder's temporary folder, filter graph and log use the same message; only that mapping is tested, not a full temporary folder.
+- Long clips: over a 10-minute 23.976 fps / 44.1 kHz source, exported beeps are within 5 ms and flashes within 3 output frames of each minute (counting each stream's start time), without accumulating; the `EditorClock` shows no drift over 3 simulated hours of 60 Hz frames.
+- 4K: a 3840×2160 source probes at its real size and exports to 1080p and 2160p canvases with a timed title.
+- HTTPS import's transfer step, over loopback plain HTTP: whole file, truncated, partial (206), redirect, wrong type, cancel while stalled, silence limit, full drive.
 
 ### Not verified by hand / known gaps
 
 - Live Google/YouTube OAuth sign-in and upload (mock tests cover metadata validation, PKCE, Keychain wrapper, digest verification and resumable ranges; no real credentials were used).
 - YouTube Shorts, live streams, marking during ads, and two live YouTube clips dissolving into each other (only the upper one plays live; export handles the transition).
 - Dragging files from Finder into the window (drop targets exist; picker import was verified by hand).
-- Choosing an original for a YouTube clip through the real macOS picker (the isolated test used a fixed path), HTTPS import, launch with the network off, cancelling an export from the UI, full disk, long-clip drift, and 4K.
+- Choosing an original for a YouTube clip through the real macOS picker (the isolated test used a fixed path), HTTPS import from a live public server, launch with the network off, clicking Cancel in the packaged app, and long-clip drift and 4K in the live preview.
 - One unexplained preview freeze: in the first session the app was launched hidden behind other windows (`open -g`) and the preview stayed on the source's first frame while the playhead moved. It did not recur in a normal launch or a second hidden launch. Watch for it when touching playback synchronization.
 - Intel Macs, Windows, Linux.
 

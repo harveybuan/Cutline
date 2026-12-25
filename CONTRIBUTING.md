@@ -14,7 +14,7 @@ Thanks for considering a contribution! Cutline is an early public alpha and ther
 
 The README lists what has and has not been verified by hand. Useful contributions include:
 
-- Verifying and fixing the gaps: live OAuth sign-in and upload (with your own credentials and a private test), HTTPS import, export cancellation UI, full-disk handling, long-clip sync, 4K, Finder drag-and-drop, real picker relink flow, YouTube Shorts/live/ads edge cases.
+- Verifying and fixing the gaps: live OAuth sign-in and upload (with your own credentials and a private test), HTTPS import from a live server, clicking Cancel in the packaged app, long-clip sync and 4K in the live preview, Finder drag-and-drop, real picker relink flow, YouTube Shorts/live/ads edge cases.
 - Packaging: bundling licensed FFmpeg binaries, Developer ID signing/notarization, clean-Mac testing.
 - Tests: Rust integration coverage around media/export/projects, frontend tests for timeline/inspector interactions, deterministic motion/preview parity.
 - Documentation, accessibility, keyboard flows and UI polish.
@@ -37,12 +37,12 @@ Requirements: macOS 13+ on Apple silicon, Xcode Command Line Tools, stable Rust,
 Common commands:
 
 ```sh
-# Rust tests (55 tests)
+# Rust tests (76 tests)
 cargo test --workspace
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets
 
-# Frontend checks (31 tests + typecheck + lint)
+# Frontend checks (37 tests + typecheck + lint)
 (cd frontend && node --test tests/*.test.mjs && corepack yarn typecheck && corepack yarn lint)
 
 # Build static frontend and the macOS app bundle

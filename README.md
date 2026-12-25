@@ -254,7 +254,7 @@ add a title at 1s, and show me the result without exporting.
 │   │   ├── discovery/              YouTube stage, native view bridge, video deck
 │   │   ├── agent/                  tool dispatcher (use-agent-tools.ts) and edit rules (agent-edits.ts)
 │   │   └── publishing/             export/review dialog
-│   ├── tests/                      Node test runner suites (36 tests)
+│   ├── tests/                      Node test runner suites (37 tests)
 │   └── scripts/icons.mjs           generates icon bundle before Next build
 ├── src-tauri/                      Tauri 2 app + Rust workspace member `cutline`
 │   ├── src/main.rs                 entry point
@@ -289,12 +289,21 @@ Cutline is an **early public alpha** (`0.2.0`). It is a real, working local edit
 - Live YouTube in the packaged app: search, open, clip; in an isolated copy, paused seeks, playback across a cut between two YouTube clips, linking an original that starts 10 s later, both audio graphs, and an export whose frames matched.
 - All 19 MCP tools exercised through the helper; Claude Code built a portrait edit from one prompt; OpenCode built a 62-clip edit from one brief (with a stand-in video). Codex connects but the test workspace was out of credits.
 
+**Proven by automated tests only** (synthetic media on this Mac, not tried by hand in the packaged app)
+
+- A cancelled export is answered as a cancel, not an error, and leaves no partial file or temporary folder; a file already at the destination is untouched. Cancelling while a source is being checked stops the check.
+- A full destination drive during an export gives a plain message and leaves nothing behind (tested on a small disk image). Saving a `.cutline` project uses the same message, but no test fills a drive during that save.
+- When the Mac’s own storage is full, a download, a title image, autosave and the export receipt say so. An export whose receipt cannot be kept does not replace the file already there.
+- A 10-minute 23.976 fps, 44.1 kHz source exported as MP4 and MP3, whole and from a late start: beeps stay within 5 ms and flashes within 3 output frames of each minute, with no accumulating drift. Separately, the timeline clock shows no drift over 3 simulated hours.
+- 3840×2160 originals: probed at their real size and exported at 1920×1080 and 3840×2160 with a timed title.
+- Downloading a response into the library, over plain HTTP on this Mac: whole, truncated, partial, redirected, not media, stalled, cancelled. The HTTPS, DNS and public-address checks in front of it are not part of these tests.
+
 **Not yet verified / known limitations**
 
 - Live YouTube sign-in and uploads have only been tested against mocks; no real credentials were supplied. The OAuth flow, review sheet and resumable upload code are implemented but unverified end-to-end.
 - YouTube Shorts, live streams, marking clips during ads, and dissolving between two live YouTube clips (only the upper one plays live; export handles it).
 - Dragging files from Finder into the window (picker and drop-target code exist; only picker import was verified by hand).
-- Choosing an original for a YouTube clip through the real macOS picker (an isolated copy used a fixed path), HTTPS import, launching offline, cancelling an export from the UI, full-disk handling, long-clip drift, and 4K.
+- Choosing an original for a YouTube clip through the real macOS picker (an isolated copy used a fixed path), HTTPS import from a live public server, launching offline, clicking Cancel in the packaged app, and long-clip drift and 4K in the live preview.
 - FFmpeg/FFprobe are not bundled. On a Mac without them, import and export are unavailable. The Homebrew build is GPL (x264); bundling requires a codec/licence decision.
 - The app is ad-hoc signed, not Developer ID signed or notarized; building locally changes the signature, so macOS may re-ask for file access.
 - One unexplained preview freeze was seen once when launched hidden (`open -g`) behind other windows; it did not recur in normal or later hidden launches. Watch for it.

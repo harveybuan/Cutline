@@ -2,7 +2,7 @@ mod graph;
 mod title;
 
 use super::domain::{Encoder, Plan};
-use crate::shared::tool;
+use crate::shared::{tool, CANCELLED, MAC_FULL, NO_SPACE};
 use std::{
     fs::File,
     io::{BufRead, BufReader, Read},
@@ -19,7 +19,11 @@ use std::{
 pub(super) struct Ffmpeg;
 type Result<T> = std::result::Result<T, String>;
 fn io_error(e: std::io::Error) -> String {
-    format!("Export I/O failed: {e}")
+    match e.kind() {
+        // Temporary files, never the chosen destination. FFmpeg writes that one.
+        std::io::ErrorKind::StorageFull => MAC_FULL.into(),
+        _ => format!("Export I/O failed: {e}"),
+    }
 }
 
 impl Encoder for Ffmpeg {
@@ -49,7 +53,7 @@ impl Encoder for Ffmpeg {
         ]);
         graph::compose(&mut cmd, plan, temp.path(), cancel)?;
         if cancel.load(Ordering::Relaxed) {
-            return Err("Export cancelled.".into());
+            return Err(CANCELLED.into());
         }
         let log = temp.path().join("errors");
         let mut child = cmd
@@ -84,7 +88,7 @@ impl Encoder for Ffmpeg {
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = reader.join();
-                return Err("Export cancelled.".into());
+                return Err(CANCELLED.into());
             }
             if let Some(status) = child.try_wait().map_err(io_error)? {
                 break status;
@@ -106,6 +110,11 @@ impl Encoder for Ffmpeg {
                 .take(1500)
                 .read_to_end(&mut message)
                 .map_err(io_error)?;
+            // FFmpeg exits with the system's error number, negated, as one byte.
+            // Its log is no guide: it quotes file names.
+            if status.code() == Some(256 - libc::ENOSPC) {
+                return Err(NO_SPACE.into());
+            }
             return Err(format!(
                 "FFmpeg failed ({status}). {}",
                 String::from_utf8_lossy(&message).trim()
@@ -155,4 +164,14 @@ fn verify(plan: &Plan<'_>, dest: &Path) -> Result<()> {
         return Err(invalid.into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    /// Its temporary folder, filter graph and log are all on the Mac's own drive.
+    #[test]
+    fn a_full_drive_under_the_encoder_is_the_macs_own() {
+        let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+        assert_eq!(super::io_error(full), crate::shared::MAC_FULL);
+    }
 }

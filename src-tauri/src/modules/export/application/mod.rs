@@ -1,5 +1,5 @@
 use super::domain::{Axis, Encoder, Layer, Motion, Picture, Plan, Source, Span};
-use crate::shared::Project;
+use crate::shared::{Project, CANCELLED};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -17,7 +17,7 @@ pub(super) fn export(
     progress: &dyn Fn(f64),
 ) -> Result<(), String> {
     if cancel.load(Ordering::Relaxed) {
-        return Err("Export cancelled.".into());
+        return Err(CANCELLED.into());
     }
     let canvas = match dest
         .extension()
@@ -120,7 +120,7 @@ pub(super) fn export(
     progress(0.);
     encoder.encode(&plan, dest, cancel, progress)?;
     if cancel.load(Ordering::Relaxed) {
-        return Err("Export cancelled.".into());
+        return Err(CANCELLED.into());
     }
     progress(1.);
     Ok(())

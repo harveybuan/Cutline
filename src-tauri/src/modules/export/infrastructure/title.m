@@ -1,5 +1,6 @@
 // Rasterize once per title using the same system fonts as WebKit. Text is
 // never interpreted as a filter expression, command line, script, or markup.
+// Returns 1 when written, 2 when the drive is full and 0 for any other failure.
 #import <AppKit/AppKit.h>
 
 int cutline_render_title(const char *path, const char *text, uint32_t rgb,
@@ -32,6 +33,12 @@ int cutline_render_title(const char *path, const char *text, uint32_t rgb,
         }
         [NSGraphicsContext restoreGraphicsState];
         NSData *png = [image representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-        return [png writeToFile:@(path) atomically:NO];
+        NSError *error = nil;
+        if ([png writeToFile:@(path) options:0 error:&error]) return 1;
+        NSError *cause = error.userInfo[NSUnderlyingErrorKey];
+        BOOL full = ([error.domain isEqualToString:NSCocoaErrorDomain]
+                     && error.code == NSFileWriteOutOfSpaceError)
+            || ([cause.domain isEqualToString:NSPOSIXErrorDomain] && cause.code == ENOSPC);
+        return full ? 2 : 0;
     }
 }

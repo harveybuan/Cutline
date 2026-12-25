@@ -1,4 +1,4 @@
-use crate::shared::{msg, tool, Asset, Outcome};
+use crate::shared::{msg, own_trouble, tool, Asset, Outcome, CANCELLED};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -7,16 +7,31 @@ use std::{
     net::ToSocketAddrs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError},
+    },
+    time::{Duration, Instant},
 };
 use url::Url;
 use uuid::Uuid;
 
 pub fn fingerprint(path: &Path) -> Outcome<String> {
+    fingerprint_unless(path, &AtomicBool::new(false))
+}
+/// Originals can be many gigabytes, so the user can give up while one is read.
+pub fn fingerprint_unless(path: &Path, cancel: &AtomicBool) -> Outcome<String> {
     let mut hash = Sha256::new();
     let mut file = File::open(path).map_err(msg)?;
-    std::io::copy(&mut file, &mut hash).map_err(msg)?;
+    let mut block = vec![0; 1 << 20];
+    loop {
+        check(cancel)?;
+        let n = file.read(&mut block).map_err(msg)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&block[..n]);
+    }
     Ok(format!("{:x}", hash.finalize()))
 }
 pub fn source_url(input: &str) -> Outcome<Url> {
@@ -48,7 +63,7 @@ pub fn source_url(input: &str) -> Outcome<Url> {
 }
 fn check(cancel: &AtomicBool) -> Outcome<()> {
     if cancel.load(Ordering::Relaxed) {
-        Err("Cancelled".into())
+        Err(CANCELLED.into())
     } else {
         Ok(())
     }
@@ -77,46 +92,133 @@ pub fn download(
             std::net::IpAddr::V6(ip) => ip.segments()[0] & 0xe000 == 0x2000,
         })
         .ok_or("Choose a public HTTPS source.")?;
-    let file_name = url
-        .path_segments()
-        .and_then(|mut s| s.next_back())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("Original.mp4")
-        .to_string();
-    let client = reqwest::blocking::Client::builder()
+    receive(
+        client().resolve(host, addr).build().map_err(msg)?.get(url),
+        root,
+        SILENCE,
+        cancel,
+        progress,
+    )
+}
+/// How long a source may send nothing. A slow one can take as long as it needs.
+const SILENCE: Duration = Duration::from_secs(60);
+pub(super) fn client() -> reqwest::blocking::ClientBuilder {
+    reqwest::blocking::Client::builder()
         .no_proxy()
-        .resolve(host, addr)
         .connect_timeout(Duration::from_secs(12))
-        .timeout(Duration::from_secs(3600))
+        // For each wait, not the whole transfer. It only ends a thread that was left
+        // behind, so it comes after `receive` has given up.
+        .timeout(SILENCE + Duration::from_secs(5))
         .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(msg)?;
-    let mut response = client
-        .get(url)
-        .send()
-        .map_err(|_| "Unable to download this source. Check its URL and your connection.")?;
-    if !response.status().is_success() {
+}
+const INTERRUPTED: &str = "Download interrupted. Check your connection and retry.";
+/// What the network thread has for the thread that writes the file.
+enum Piece {
+    Start {
+        status: reqwest::StatusCode,
+        length: Option<u64>,
+        mime: String,
+        name: String,
+    },
+    Body(Vec<u8>),
+    End,
+}
+/// A blocking request cannot be called off while the source is silent, so it runs
+/// on a thread that nothing waits for. It stops once nobody is listening.
+fn network(request: reqwest::blocking::RequestBuilder) -> Receiver<Outcome<Piece>> {
+    let (tx, rx) = mpsc::sync_channel(4);
+    std::thread::spawn(move || {
+        let mut response = match request.send() {
+            Ok(response) => response,
+            Err(_) => {
+                let _ = tx.send(Err(
+                    "Unable to download this source. Check its URL and your connection.".into(),
+                ));
+                return;
+            }
+        };
+        let start = Piece::Start {
+            status: response.status(),
+            length: response.content_length(),
+            mime: response
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .into(),
+            name: response
+                .url()
+                .path_segments()
+                .and_then(|mut s| s.next_back())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Original.mp4")
+                .into(),
+        };
+        if tx.send(Ok(start)).is_err() {
+            return;
+        }
+        let mut buf = [0; 65536];
+        loop {
+            let piece = match response.read(&mut buf) {
+                Ok(0) => Ok(Piece::End),
+                Ok(n) => Ok(Piece::Body(buf[..n].to_vec())),
+                Err(_) => Err(INTERRUPTED.into()),
+            };
+            let more = matches!(piece, Ok(Piece::Body(_)));
+            if tx.send(piece).is_err() || !more {
+                return;
+            }
+        }
+    });
+    rx
+}
+/// Wait for the next piece, looking often for a cancel.
+fn next(rx: &Receiver<Outcome<Piece>>, silence: Duration, cancel: &AtomicBool) -> Outcome<Piece> {
+    let since = Instant::now();
+    loop {
+        check(cancel)?;
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(piece) => return piece,
+            Err(RecvTimeoutError::Timeout) if since.elapsed() < silence => {}
+            Err(_) => return Err(INTERRUPTED.into()),
+        }
+    }
+}
+/// Keep what one request answers with in the Originals folder. `download` has
+/// already decided that the address may be asked.
+pub(super) fn receive(
+    request: reqwest::blocking::RequestBuilder,
+    root: &Path,
+    silence: Duration,
+    cancel: &AtomicBool,
+    progress: impl Fn(f64),
+) -> Outcome<(PathBuf, String)> {
+    let rx = network(request);
+    let Piece::Start {
+        status,
+        length,
+        mime,
+        name,
+    } = next(&rx, silence, cancel)?
+    else {
+        return Err(INTERRUPTED.into());
+    };
+    // No range is ever asked for, so anything but the whole file is not wanted.
+    if status != reqwest::StatusCode::OK {
         return Err(format!(
-            "Source returned {}. Use a direct file link without redirects.",
-            response.status()
+            "Source returned {status}. Use a direct file link without redirects."
         ));
     }
-    let len = response.content_length();
-    let mime = response
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .split(';')
-        .next()
-        .unwrap_or("");
-    let ext = match mime {
+    let ext = match mime.as_str() {
         "video/mp4" => "mp4",
         "video/quicktime" => "mov",
         "audio/mpeg" => "mp3",
         "audio/mp4" => "m4a",
         "audio/wav" | "audio/x-wav" => "wav",
-        _ => file_name.rsplit('.').next().unwrap_or(""),
+        _ => name.rsplit('.').next().unwrap_or(""),
     }
     .to_ascii_lowercase();
     if !matches!(
@@ -126,30 +228,29 @@ pub fn download(
         return Err("The link must point directly to media.".into());
     }
     let dir = root.join("Originals");
-    fs::create_dir_all(&dir).map_err(msg)?;
-    let mut file = tempfile::NamedTempFile::new_in(&dir).map_err(msg)?;
-    let mut buf = [0; 65536];
+    fs::create_dir_all(&dir).map_err(own_trouble)?;
+    let mut file = tempfile::NamedTempFile::new_in(&dir).map_err(own_trouble)?;
     let mut size = 0u64;
     loop {
-        check(cancel)?;
-        let n = response
-            .read(&mut buf)
-            .map_err(|_| "Download interrupted. Check your connection and retry.")?;
-        if n == 0 {
-            break;
-        }
-        file.write_all(&buf[..n]).map_err(msg)?;
-        size += n as u64;
-        if let Some(len) = len.filter(|v| *v > 0) {
-            progress(size as f64 / len as f64);
+        match next(&rx, silence, cancel)? {
+            Piece::Body(bytes) => {
+                file.write_all(&bytes).map_err(own_trouble)?;
+                size += bytes.len() as u64;
+                if let Some(length) = length.filter(|v| *v > 0) {
+                    progress(size as f64 / length as f64);
+                }
+            }
+            Piece::End => break,
+            Piece::Start { .. } => return Err(INTERRUPTED.into()),
         }
     }
-    if size == 0 || len.is_some_and(|v| v != size) {
+    if size == 0 || length.is_some_and(|v| v != size) {
         return Err("The download was incomplete.".into());
     }
     let final_path = dir.join(format!("{}.{ext}", Uuid::new_v4()));
-    file.persist_noclobber(&final_path).map_err(msg)?;
-    Ok((final_path, file_name))
+    file.persist_noclobber(&final_path)
+        .map_err(|e| own_trouble(e.error))?;
+    Ok((final_path, name))
 }
 // Do not let demuxers open playlists, remote references or capture devices.
 use crate::shared::{MEDIA_FORMATS as FORMATS, PICTURE_FORMATS, STILL_SECONDS};

@@ -1,6 +1,6 @@
 use super::super::domain::{Layer, Plan, Source};
 use super::{io_error, title, Result};
-use crate::shared::{MEDIA_FORMATS, PICTURE_FORMATS};
+use crate::shared::{CANCELLED, MEDIA_FORMATS, PICTURE_FORMATS};
 use std::{
     fs,
     path::Path,
@@ -173,7 +173,7 @@ pub(super) fn compose(
     ));
     for (i, layer) in plan.layers.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
-            return Err("Export cancelled.".into());
+            return Err(CANCELLED.into());
         }
         let span = &layer.span;
         let length = span.end - span.start;

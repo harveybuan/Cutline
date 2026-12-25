@@ -1,6 +1,9 @@
 //! Decode the actual output of the local media tools. All sources are synthetic.
 use super::render;
-use crate::shared::{tool, Asset, Clip, Project};
+use crate::{
+    modules::media::infrastructure::probe,
+    shared::{tool, Asset, Clip, Project},
+};
 use std::{
     cell::Cell,
     collections::HashMap,
@@ -565,4 +568,274 @@ fn separate_picture_and_sound_export_like_the_whole_clip_and_move_on_their_own()
     color(&pixels(&moved, 1.5), 320, 160, 90, [0, 0, 254]);
     let quiet = audio(&run("quiet.mp4", vec![picture], &p));
     assert!(quiet.iter().all(|s| s.abs() < 1e-4));
+}
+
+#[test]
+fn a_cancelled_export_says_only_that_it_was_cancelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let tone = dir.path().join("tone.wav");
+    media(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=260:d=1",
+        tone.to_str().unwrap(),
+    ]);
+    let mut p = project();
+    (p.width, p.height) = (640, 360);
+    let mut clip = add(&mut p, "tone", 0, 0, true, 1.);
+    clip.start = 120.;
+    p.clips.push(clip);
+    let paths = HashMap::from([("tone".into(), tone)]);
+    let flag = AtomicBool::new(true);
+    let out = dir.path().join("cut.mp4");
+    // The app treats exactly this answer as the user's own choice, not an error.
+    let before = render(&p, &paths, &out, &flag, |_| {});
+    assert_eq!(before.unwrap_err(), "Cancelled");
+    flag.store(false, Ordering::Relaxed);
+    let during = render(&p, &paths, &out, &flag, |n| {
+        if n > 0. && n < 1. {
+            flag.store(true, Ordering::Relaxed);
+        }
+    });
+    assert_eq!(during.unwrap_err(), "Cancelled");
+}
+
+/// A white frame and a beep, each 0.2 s long, at every whole minute. The rates are
+/// ones that do not divide into the export's 30 frames and 48 kHz.
+fn marked(path: &Path, seconds: u32) {
+    let picture = format!(
+        "color=black:s=64x36:r=24000/1001:d={seconds},\
+        drawbox=0:0:iw:ih:white:t=fill:enable='lt(mod(t,60),0.2)'"
+    );
+    let sound = format!("aevalsrc='0.5*sin(2*PI*1000*t)*lt(mod(t,60),0.2)':s=44100:d={seconds}");
+    media(&[
+        "-f",
+        "lavfi",
+        "-i",
+        &picture,
+        "-f",
+        "lavfi",
+        "-i",
+        &sound,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-c:a",
+        "aac",
+        path.to_str().unwrap(),
+    ]);
+}
+
+/// How far each mark falls from where it should, in seconds.
+fn errors(marks: &[f64], want: &[f64]) -> Vec<f64> {
+    assert_eq!(marks.len(), want.len(), "{marks:?}");
+    marks.iter().zip(want).map(|(at, want)| at - want).collect()
+}
+
+/// Every mark is close, and the last is no worse than the first by more than `creep`.
+fn in_time(errors: &[f64], limit: f64, creep: f64) {
+    assert!(errors.iter().all(|e| e.abs() <= limit), "{errors:?}");
+    let (first, last) = (errors[0].abs(), errors[errors.len() - 1].abs());
+    assert!(last <= first + creep, "{errors:?}");
+}
+
+/// Decoding to raw samples begins with the first one, however late its stream
+/// says that is. This is the lateness, which the marks have to be moved by.
+fn late(path: &Path, stream: &str) -> f64 {
+    let out = Command::new(tool("ffprobe"))
+        .args(["-v", "error", "-select_streams", stream, "-of", "json"])
+        .args(["-read_intervals", "%+#1", "-show_entries"])
+        .arg("stream=codec_name,start_time,sample_rate:packet_side_data=skip_samples")
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let data: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let number = |v: &serde_json::Value| v.as_str().unwrap().parse::<f64>().unwrap();
+    let info = &data["streams"][0];
+    let mut start = number(&info["start_time"]);
+    // An MP3's start time counts the encoder's own delay, which the decoder then
+    // drops from the samples. Only what is left over would be heard as late.
+    if info["codec_name"] == "mp3" {
+        let skip = &data["packets"][0]["side_data_list"][0]["skip_samples"];
+        start -= skip.as_f64().unwrap() / number(&info["sample_rate"]);
+    }
+    start
+}
+
+fn beeps(path: &Path) -> Vec<f64> {
+    let pcm = media(&[
+        "-i",
+        path.to_str().unwrap(),
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "8000",
+        "-f",
+        "s16le",
+        "-",
+    ]);
+    let (mut marks, mut last, late) = (vec![], None, late(path, "a:0"));
+    for (i, s) in pcm.chunks_exact(2).enumerate() {
+        if i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 3000 {
+            if last.is_none_or(|l| i - l > 8000) {
+                marks.push(i as f64 / 8000. + late);
+            }
+            last = Some(i);
+        }
+    }
+    marks
+}
+
+fn flashes(path: &Path) -> Vec<f64> {
+    let grey = media(&[
+        "-i",
+        path.to_str().unwrap(),
+        "-an",
+        "-vf",
+        "scale=1:1",
+        "-pix_fmt",
+        "gray",
+        "-f",
+        "rawvideo",
+        "-",
+    ]);
+    let late = late(path, "v:0");
+    (0..grey.len())
+        .filter(|&i| grey[i] > 128 && (i == 0 || grey[i - 1] <= 128))
+        .map(|i| i as f64 / 30. + late)
+        .collect()
+}
+
+#[test]
+fn a_long_clip_stays_in_time_to_its_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("long.mp4");
+    marked(&source, 600);
+    let mut p = project();
+    (p.width, p.height) = (64, 36);
+    let clip = add(&mut p, "long", 64, 36, true, 600.);
+    p.clips.push(clip);
+    let paths = HashMap::from([("long".into(), source)]);
+    // The whole of it, then a selection that begins late in the source.
+    for (start, minutes) in [(0., 0..10), (430.5, 8..10)] {
+        p.start = start;
+        let count = minutes.len();
+        let minutes: Vec<f64> = minutes.map(|m| 60. * m as f64 - start).collect();
+        // The source cannot show a flash before its own next frame.
+        let frames: Vec<f64> = minutes
+            .iter()
+            .map(|m| ((m + start) * 24000. / 1001. - 1e-6).ceil() * 1001. / 24000. - start)
+            .collect();
+        for ext in ["mp4", "mp3"] {
+            let out = dir.path().join(format!("{count}.{ext}"));
+            render(&p, &paths, &out, &AtomicBool::new(false), |_| {}).unwrap();
+            in_time(&errors(&beeps(&out), &minutes), 0.005, 0.001);
+            if ext == "mp4" {
+                let shown = flashes(&out);
+                in_time(&errors(&shown, &minutes), 0.1, 0.1);
+                in_time(&errors(&shown, &frames), 1. / 30. + 1e-6, 1. / 30. + 1e-6);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_late_stream_is_seen_by_the_measuring() {
+    let dir = tempfile::tempdir().unwrap();
+    let (source, late) = (dir.path().join("marked.mp4"), dir.path().join("late.mp4"));
+    marked(&source, 2);
+    let from = source.to_str().unwrap();
+    media(&[
+        "-i",
+        from,
+        "-itsoffset",
+        "0.5",
+        "-i",
+        from,
+        "-map",
+        "0:v",
+        "-map",
+        "1:a",
+        "-c",
+        "copy",
+        late.to_str().unwrap(),
+    ]);
+    in_time(&errors(&beeps(&source), &[0.]), 0.005, 0.001);
+    let error = errors(&beeps(&late), &[0.])[0];
+    assert!((error - 0.5).abs() < 0.005, "{error}");
+}
+
+#[test]
+fn a_4k_original_exports_at_full_and_half_size_with_a_timed_title() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("uhd.mp4");
+    media(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "color=red:s=3840x2160:r=30:d=1,drawbox=1920:0:1920:2160:blue:t=fill",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        source.to_str().unwrap(),
+    ]);
+    let asset = probe(&source, &AtomicBool::new(false)).unwrap();
+    assert_eq!((asset.width, asset.height), (3840, 2160));
+    let paths = HashMap::from([("uhd".into(), source)]);
+    for (w, h) in [(1920, 1080), (3840, 2160)] {
+        let mut p = project();
+        (p.width, p.height) = (w, h);
+        let clip = add(&mut p, "uhd", 3840, 2160, false, 1.);
+        let mut title = add(&mut p, "", 0, 0, false, 0.4);
+        (title.track, title.start, title.y) = (1, 0.3, 0.25);
+        title.text = "Title".into();
+        title.font_size = 200;
+        p.clips = vec![clip, title];
+        let out = dir.path().join(format!("{w}.mp4"));
+        render(&p, &paths, &out, &AtomicBool::new(false), |_| {}).unwrap();
+        let white = |t| {
+            let rgb = pixels(&out, t);
+            assert_eq!(rgb.len(), (w * h * 3) as usize);
+            let (w, h) = (w as usize, h as usize);
+            for (x, rgb_wanted) in [(w / 4, [254, 0, 0]), (3 * w / 4, [0, 0, 254])] {
+                color(&rgb, w, x, 3 * h / 4, rgb_wanted);
+            }
+            rgb.chunks_exact(3)
+                .filter(|p| p.iter().all(|v| *v > 220))
+                .count()
+        };
+        assert_eq!(white(0.2), 0);
+        assert!(white(0.5) > 1000);
+        assert_eq!(white(0.8), 0);
+    }
+}
+
+#[test]
+fn a_file_name_is_not_taken_for_a_full_drive() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("No space left on device.wav");
+    // Fails because the container is not one that is allowed.
+    media(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=400:d=1",
+        "-c:a",
+        "pcm_s16le",
+        "-f",
+        "nut",
+        path.to_str().unwrap(),
+    ]);
+    let mut p = project();
+    let clip = add(&mut p, "sound", 0, 0, true, 1.);
+    p.clips.push(clip);
+    let paths = HashMap::from([("sound".into(), path)]);
+    let out = dir.path().join("sound.mp3");
+    let error = render(&p, &paths, &out, &AtomicBool::new(false), |_| {}).unwrap_err();
+    assert!(error.starts_with("FFmpeg failed"), "{error}");
 }

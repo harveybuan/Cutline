@@ -4,7 +4,7 @@
 use super::infrastructure::Store;
 use crate::{
     modules::editor::application::validate,
-    shared::{msg, Outcome, Project},
+    shared::{msg, trouble, Outcome, Project},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -35,15 +35,6 @@ struct Media {
     asset_id: String,
     file: String,
     digest: String,
-}
-
-fn trouble(e: std::io::Error) -> String {
-    match e.raw_os_error() {
-        Some(libc::ENOSPC) => {
-            "There is not enough free space there. Choose another drive or free some up.".into()
-        }
-        _ => msg(e),
-    }
 }
 
 pub fn read(path: &Path) -> Outcome<Package> {

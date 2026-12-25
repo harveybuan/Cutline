@@ -4,7 +4,7 @@ use crate::{
         discovery::domain::valid_id,
         editor::application::validate,
         media::{
-            infrastructure::{download, fingerprint, probe},
+            infrastructure::{download, fingerprint, fingerprint_unless, probe},
             search::original,
         },
     },
@@ -168,7 +168,7 @@ pub async fn import_media(
         };
         let result = (|| {
             job.set(0.8);
-            let digest = fingerprint(&path)?;
+            let digest = fingerprint_unless(&path, &job.cancel)?;
             let mut asset = if let Some(a) = replace {
                 let known = db.source(&a.id);
                 let same = known

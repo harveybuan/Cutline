@@ -39,3 +39,15 @@ test('timeline waits for YouTube to buffer, then follows the time it reached', a
   clock.follow(50);
   assert.ok(clock.read() < 2);
 });
+test('three hours of screen frames add no drift', async () => {
+  const { EditorClock } = await import('../src/sections/editor/editor-clock.ts');
+  const clock = new EditorClock();
+  const started = now;
+  clock.play(86400);
+  for (let i = 0; i < 3 * 3600 * 60; i++) run(1000 / 60);
+  // A last frame long enough that the clock is sure to report it.
+  run(20);
+  assert.ok(Math.abs(clock.read() - (now - started) / 1000) < 0.001);
+  assert.ok(Math.abs(clock.read() - (3 * 3600 + 0.02)) < 0.001);
+  clock.stop();
+});

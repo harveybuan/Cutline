@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+#[cfg(test)]
+pub mod testing;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Project {
@@ -96,6 +99,28 @@ pub fn tool(name: &str) -> PathBuf {
 pub type Outcome<T> = Result<T, String>;
 pub fn msg(e: impl std::fmt::Display) -> String {
     e.to_string()
+}
+/// The whole answer when the user stopped a job. The app shows it as no error.
+pub const CANCELLED: &str = "Cancelled";
+/// The answer when a drive has no room for what was being written.
+pub const NO_SPACE: &str =
+    "There is not enough free space there. Choose another drive or free some up.";
+/// The same, when it is the Mac's own drive that is full. Choosing another is no help.
+pub const MAC_FULL: &str = "Your Mac is out of free space. Free some up and try again.";
+/// What to tell the user about a file that could not be read or written.
+pub fn trouble(e: std::io::Error) -> String {
+    // By kind, because `tempfile` wraps the system's error and drops its number.
+    match e.kind() {
+        std::io::ErrorKind::StorageFull => NO_SPACE.into(),
+        _ => msg(e),
+    }
+}
+/// `trouble`, for the app's own files, which are always on the Mac.
+pub fn own_trouble(e: std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::StorageFull => MAC_FULL.into(),
+        _ => msg(e),
+    }
 }
 pub type Sources = std::collections::HashMap<String, PathBuf>;
 /// A picture has no length of its own, so it gets one nobody will reach.

@@ -1,5 +1,8 @@
 use super::{infrastructure::*, package};
-use crate::{modules::media::infrastructure::fingerprint, shared::Project};
+use crate::{
+    modules::media::infrastructure::fingerprint,
+    shared::{testing::Volume, Project, MAC_FULL},
+};
 use std::{fs, path::Path, sync::atomic::AtomicBool};
 #[test]
 fn saves_last_revision() {
@@ -177,4 +180,14 @@ fn a_file_from_someone_else_cannot_reach_outside_itself() {
     let newer = text.replace("\"Format\": 1", "\"Format\": 2");
     fs::write(file.join("project.json"), newer).unwrap();
     assert!(package::read(&file).err().unwrap().contains("newer"));
+}
+#[test]
+fn a_save_onto_a_full_drive_says_so() {
+    let drive = Volume::new();
+    let store = Store::open(drive.path()).unwrap();
+    drive.fill(0);
+    let text =
+        r#"{"Id":"a","Name":"n","Width":2,"Height":2,"In":0,"Out":0,"Assets":[],"Clips":[]}"#;
+    let project: Project = serde_json::from_str(text).unwrap();
+    assert_eq!(store.save(&project).unwrap_err(), MAC_FULL);
 }

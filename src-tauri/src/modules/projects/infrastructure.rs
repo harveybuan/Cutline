@@ -1,9 +1,16 @@
-use crate::shared::{msg, Asset, Outcome, Project};
+use crate::shared::{msg, Asset, Outcome, Project, MAC_FULL};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 pub struct Store(Connection);
+/// A failed write. The database is on the Mac's own drive.
+fn unwritten(e: rusqlite::Error) -> String {
+    match e.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DiskFull) => MAC_FULL.into(),
+        _ => msg(e),
+    }
+}
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Summary {
@@ -27,7 +34,7 @@ impl Store {
     }
     pub fn save(&self, p: &Project) -> Outcome<()> {
         let json = serde_json::to_string(p).map_err(msg)?;
-        self.0.execute("INSERT INTO projects VALUES (?1,?2,unixepoch(),?3) ON CONFLICT(id) DO UPDATE SET name=excluded.name,updated=excluded.updated,doc=excluded.doc",params![p.id,p.name,json]).map_err(msg)?;
+        self.0.execute("INSERT INTO projects VALUES (?1,?2,unixepoch(),?3) ON CONFLICT(id) DO UPDATE SET name=excluded.name,updated=excluded.updated,doc=excluded.doc",params![p.id,p.name,json]).map_err(unwritten)?;
         Ok(())
     }
     pub fn list(&self) -> Outcome<Vec<Summary>> {
@@ -109,7 +116,14 @@ impl Store {
                 "INSERT INTO renders VALUES (?1,?2,?3,?4)",
                 params![id, path, digest, project],
             )
-            .map_err(msg)?;
+            .map_err(unwritten)?;
+        Ok(())
+    }
+    /// Take back the receipt of an export that never reached its place.
+    pub fn forget(&self, id: &str) -> Outcome<()> {
+        self.0
+            .execute("DELETE FROM renders WHERE id=?1", [id])
+            .map_err(unwritten)?;
         Ok(())
     }
     pub fn renders(&self, project: &str) -> Outcome<Vec<(String, String)>> {

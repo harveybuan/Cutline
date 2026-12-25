@@ -7,6 +7,10 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 ### Fixed
 
 - `tauri dev` starts again. It failed before it could open the window.
+- A cancelled export no longer shows an error.
+- Cancel works while your footage is being checked, before an export or an import. No save window opens after it.
+- A full drive during an export, a download or a save says so in plain words. An export never replaces an earlier file unless it could also be recorded.
+- Cancel works while a download's server is sending nothing. A download also gives up after a minute of silence, and a slow one has no time limit.
 
 ## [0.2.0] - 2026-12-26
 
