@@ -3,7 +3,7 @@ import type { PointerEvent } from 'react';
 import type { EditorClock } from './editor-clock';
 import type { Clip, Asset, Project } from '../studio/types';
 
-import { varAlpha } from 'minimal-shared/utils';
+import { tint as shade } from 'src/ui/theme';
 import { useRef, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
@@ -13,7 +13,7 @@ import Slider from '@mui/material/Slider';
 import Divider from '@mui/material/Divider';
 import Typography from '@mui/material/Typography';
 
-import { Iconify } from 'src/components/iconify';
+import { Icon } from 'src/ui/icon';
 
 import { Waveform } from './editor-waveform';
 import { usePosition } from './editor-clock';
@@ -122,7 +122,7 @@ function Playhead({
         pointerEvents: 'none',
         bgcolor: 'primary.main',
         willChange: 'transform',
-        boxShadow: '0 0 7px ' + varAlpha(theme.vars.palette.primary.mainChannel, 0.25),
+        boxShadow: '0 0 7px ' + shade(theme.vars.palette.primary.mainChannel, 0.25),
         '&::before': {
           content: '""',
           position: 'absolute',
@@ -186,12 +186,12 @@ function ClipBlock({
           backgroundColor: theme.vars.palette.background.paper,
           backgroundImage:
             'linear-gradient(' +
-            varAlpha(hue.mainChannel, 0.24) +
+            shade(hue.mainChannel, 0.24) +
             ', ' +
-            varAlpha(hue.mainChannel, 0.2) +
+            shade(hue.mainChannel, 0.2) +
             ')',
           border: '1px solid',
-          borderColor: active ? 'primary.main' : varAlpha(hue.mainChannel, 0.47),
+          borderColor: active ? 'primary.main' : shade(hue.mainChannel, 0.47),
           boxShadow: active ? 'inset 0 0 0 1px ' + theme.vars.palette.primary.main : 'none',
           '&:hover': { borderColor: hue.light },
           '&:active': { cursor: 'grabbing' },
@@ -212,7 +212,7 @@ function ClipBlock({
           pointerEvents: 'none',
         }}
       >
-        <Iconify
+        <Icon
           width={14}
           icon={
             item.Text
@@ -561,7 +561,7 @@ export function Timeline(props: Props) {
             onClick={onRemove}
           />
           <Button
-            startIcon={<Iconify icon="material-symbols:title-rounded" width={18} />}
+            startIcon={<Icon icon="material-symbols:title-rounded" width={18} />}
             color="inherit"
             size="small"
             title="Add title · T"
@@ -773,7 +773,7 @@ export function Timeline(props: Props) {
                     gap: 0.75,
                   }}
                 >
-                  <Iconify
+                  <Icon
                     icon={
                       type === 'Title'
                         ? 'material-symbols:title-rounded'
@@ -819,7 +819,7 @@ export function Timeline(props: Props) {
                     flex: 1,
                     backgroundImage:
                       'linear-gradient(to right, ' +
-                      varAlpha(theme.vars.palette.grey['500Channel'], 0.075) +
+                      shade(theme.vars.palette.text.secondaryChannel, 0.075) +
                       ' 1px, transparent 1px)',
                     backgroundSize: step * scale + 'px 100%',
                     bgcolor: selected?.Track === track ? 'action.hover' : 'transparent',
@@ -833,7 +833,7 @@ export function Timeline(props: Props) {
                         bottom: 0,
                         left: scale * project.In,
                         width: scale * ((project.Out || end) - project.In) + 'px',
-                        bgcolor: varAlpha(theme.vars.palette.primary.mainChannel, 0.055),
+                        bgcolor: shade(theme.vars.palette.primary.mainChannel, 0.055),
                         pointerEvents: 'none',
                       })}
                     />

@@ -4,6 +4,15 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ## [Unreleased]
 
+### Changed
+
+- Cutline has its own theme, icons and form fields in `frontend/src/ui`. They replace files from a commercial template, which should not have been part of this repository.
+- About twenty unused packages are gone.
+
+### Fixed
+
+- The window no longer flashes white while the app starts.
+
 ## [0.1.1] - 2026-12-26
 
 ### Added

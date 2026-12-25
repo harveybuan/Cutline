@@ -4,7 +4,7 @@ import type { EditorClock } from './editor-clock';
 import type { Clip, Asset, Project } from '../studio/types';
 
 import { createPortal } from 'react-dom';
-import { varAlpha } from 'minimal-shared/utils';
+import { tint } from 'src/ui/theme';
 import { useRef, useMemo, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
@@ -13,7 +13,7 @@ import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 
-import { Iconify } from 'src/components/iconify';
+import { Icon } from 'src/ui/icon';
 
 import { pose } from './editor-motion';
 import { upcoming } from './editor-cues';
@@ -248,11 +248,7 @@ function Layer({
           bgcolor: 'background.default',
         }}
       >
-        <Iconify
-          icon="material-symbols:link-off-rounded"
-          width={26}
-          sx={{ color: 'warning.main' }}
-        />
+        <Icon icon="material-symbols:link-off-rounded" width={26} sx={{ color: 'warning.main' }} />
         <Typography variant="body2">{error || 'Original offline'}</Typography>
         <Typography variant="caption" color="text.secondary">
           {asset?.Name}
@@ -547,9 +543,9 @@ function EmptyStage({ onDiscover, onImport }: Pick<Props, 'onDiscover' | 'onImpo
         borderColor: 'divider',
         backgroundImage:
           'radial-gradient(ellipse at 50% 10%, ' +
-          varAlpha(theme.vars.palette.primary.mainChannel, 0.07) +
+          tint(theme.vars.palette.primary.mainChannel, 0.07) +
           ', transparent 70%), radial-gradient(' +
-          varAlpha(theme.vars.palette.grey['500Channel'], 0.12) +
+          tint(theme.vars.palette.text.secondaryChannel, 0.12) +
           ' 0.8px, transparent 0.8px)',
         backgroundSize: '100% 100%, 16px 16px',
       })}
@@ -581,19 +577,19 @@ function EmptyStage({ onDiscover, onImport }: Pick<Props, 'onDiscover' | 'onImpo
                 'px) rotate(' +
                 angle +
                 'deg)',
-              borderColor: varAlpha(theme.vars.palette.primary.mainChannel, angle ? 0.35 : 0.75),
+              borderColor: tint(theme.vars.palette.primary.mainChannel, angle ? 0.35 : 0.75),
               bgcolor: 'background.paper',
               display: 'grid',
               placeItems: 'center',
               color: 'primary.main',
               backgroundImage:
                 'linear-gradient(140deg, ' +
-                varAlpha(theme.vars.palette.primary.mainChannel, angle ? 0.07 : 0.22) +
+                tint(theme.vars.palette.primary.mainChannel, angle ? 0.07 : 0.22) +
                 ', transparent)',
               boxShadow: angle ? 0 : 6,
             })}
           >
-            {!angle && <Iconify icon="material-symbols:play-arrow-rounded" width={32} />}
+            {!angle && <Icon icon="material-symbols:play-arrow-rounded" width={32} />}
           </Box>
         ))}
       </Box>
@@ -613,7 +609,7 @@ function EmptyStage({ onDiscover, onImport }: Pick<Props, 'onDiscover' | 'onImpo
           variant="contained"
           size="small"
           onClick={onImport}
-          startIcon={<Iconify icon="material-symbols:add-rounded" width={17} />}
+          startIcon={<Icon icon="material-symbols:add-rounded" width={17} />}
         >
           Import media
         </Button>
@@ -622,7 +618,7 @@ function EmptyStage({ onDiscover, onImport }: Pick<Props, 'onDiscover' | 'onImpo
           variant="outlined"
           size="small"
           onClick={onDiscover}
-          startIcon={<Iconify icon="material-symbols:youtube-video-rounded" width={18} />}
+          startIcon={<Icon icon="material-symbols:youtube-video-rounded" width={18} />}
         >
           Find on YouTube
         </Button>
@@ -703,7 +699,7 @@ export function Preview(props: Props) {
               color={mode === item ? 'primary' : 'inherit'}
               onClick={() => onMode(item)}
               startIcon={
-                <Iconify
+                <Icon
                   width={17}
                   icon={
                     item === 'youtube'
@@ -775,7 +771,7 @@ export function Preview(props: Props) {
               '&.Mui-disabled': { bgcolor: 'action.disabledBackground', color: 'text.secondary' },
             }}
           >
-            <Iconify
+            <Icon
               icon={
                 playing ? 'material-symbols:pause-rounded' : 'material-symbols:play-arrow-rounded'
               }

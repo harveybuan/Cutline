@@ -1,6 +1,6 @@
 // Compact editor controls shared by the preview, inspector and tracks.
 import type { ReactNode } from 'react';
-import type { IconifyName } from 'src/components/iconify';
+import type { IconName } from 'src/ui/icon';
 
 import { useState } from 'react';
 
@@ -10,7 +10,7 @@ import Tooltip from '@mui/material/Tooltip';
 import InputBase from '@mui/material/InputBase';
 import IconButton from '@mui/material/IconButton';
 
-import { Iconify } from 'src/components/iconify';
+import { Icon } from 'src/ui/icon';
 
 import { clamp, parseTime, formatTime } from './editor-timeline';
 
@@ -25,7 +25,7 @@ export function Tool({
   size = 19,
 }: {
   label: string;
-  icon: IconifyName;
+  icon: IconName;
   onClick: () => void;
   active?: boolean;
   disabled?: boolean;
@@ -48,7 +48,7 @@ export function Tool({
             '&:hover': { color: active ? 'primary.main' : 'text.primary' },
           }}
         >
-          <Iconify icon={icon} width={size} />
+          <Icon icon={icon} width={size} />
         </IconButton>
       </span>
     </Tooltip>
@@ -60,7 +60,7 @@ export function PanelBar({
   title,
   children,
 }: {
-  icon: IconifyName;
+  icon: IconName;
   title: string;
   children?: ReactNode;
 }) {
@@ -71,7 +71,7 @@ export function PanelBar({
       spacing={1}
       sx={{ flexShrink: 0, height: 47, px: 2 }}
     >
-      <Iconify icon={icon} width={18} sx={{ color: 'text.secondary' }} />
+      <Icon icon={icon} width={18} sx={{ color: 'text.secondary' }} />
       <Box component="h2" sx={{ flex: 1, m: 0, fontSize: 13, fontWeight: 700 }}>
         {title}
       </Box>

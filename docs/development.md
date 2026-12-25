@@ -116,7 +116,7 @@ Useful variations:
 
 - `SKIP_FRONTEND=1 bash scripts/package-macos.sh` reuses an existing up-to-date `frontend/out` and skips the Next build.
 - If you want a debug app, `source scripts/env.sh && tauri build --debug --bundles app` (still requires `frontend/out` or Tauri's `beforeBuildCommand` running the frontend build).
-- `frontend/scripts/icons.mjs` generates `frontend/src/components/iconify/icon-sets.ts` from `@iconify-json/material-symbols` before Next compiles; `yarn build` does this for you, but run it manually if you invoke `next build` directly.
+- `frontend/scripts/icons.mjs` generates `frontend/src/ui/icons.ts` from `@iconify-json/material-symbols` before Next compiles; `yarn build` does this for you, but run it manually if you invoke `next build` directly.
 
 **Signing status**: builds are ad-hoc signed (`codesign --sign -`) and not notarized. Rebuilding changes the signature, so macOS may prompt again for access to protected folders/external drives. Expect Gatekeeper confirmation on other Macs.
 

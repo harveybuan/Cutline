@@ -22,7 +22,7 @@ import {
   LinearProgress,
 } from '@mui/material';
 
-import { Iconify } from 'src/components/iconify';
+import { Icon } from 'src/ui/icon';
 
 import { Settings } from './settings';
 import { Editor } from '../../editor/view/editor';
@@ -415,9 +415,8 @@ export function Studio() {
   }
   if (!ready)
     return (
-      <Box sx={{ height: '100dvh', bgcolor: 'background.default' }}>
-        <LinearProgress />
-      </Box>
+      // Drawn before the theme is there, so it brings its own colour.
+      <div style={{ height: '100dvh', background: '#111419' }} />
     );
   return (
     <Stack
@@ -454,7 +453,7 @@ export function Studio() {
           size="small"
           onClick={openProjects}
           disabled={!!busy}
-          startIcon={<Iconify icon="material-symbols:folder-open-rounded" />}
+          startIcon={<Icon icon="material-symbols:folder-open-rounded" />}
         >
           Projects
         </Button>
@@ -465,7 +464,7 @@ export function Studio() {
               size="small"
               onClick={() => saveFile()}
               disabled={!!busy}
-              startIcon={<Iconify icon="material-symbols:save-outline-rounded" />}
+              startIcon={<Icon icon="material-symbols:save-outline-rounded" />}
             >
               Save
             </Button>
@@ -514,7 +513,7 @@ export function Studio() {
           />
           <Tooltip title={saved}>
             <span>
-              <Iconify
+              <Icon
                 icon="material-symbols:check-circle-outline-rounded"
                 width={16}
                 sx={{
@@ -540,7 +539,7 @@ export function Studio() {
           aria-pressed={agentOpen}
           size="small"
           onClick={() => showAgent(!agentOpen)}
-          startIcon={<Iconify icon="material-symbols:terminal-rounded" />}
+          startIcon={<Icon icon="material-symbols:terminal-rounded" />}
         >
           Terminal
         </Button>
@@ -550,7 +549,7 @@ export function Studio() {
           sx={{ px: 2.25 }}
           disabled={!p.Clips.length || !!busy}
           onClick={openExport}
-          startIcon={<Iconify icon="material-symbols:ios-share-rounded" />}
+          startIcon={<Icon icon="material-symbols:ios-share-rounded" />}
         >
           Export
         </Button>

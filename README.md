@@ -326,13 +326,13 @@ Contributions are welcome — especially fixes for the unverified areas above, p
 
 Cutline is released under the [MIT License](LICENSE). © 2026 Cutline contributors.
 
-Third-party software and assets keep their own licenses: FFmpeg is invoked as an external executable and is not included in this repository; the demo video includes CC-BY 3.0 footage and original generated music; the UI scaffolding follows the Minimals (Minimal UI) template structure (MIT). See [Credits](#credits) and [`docs/demo-script.md`](docs/demo-script.md).
+Third-party software and assets keep their own licenses: FFmpeg is invoked as an external executable and is not included in this repository; the demo video includes CC-BY 3.0 footage and original generated music; the interface uses MUI components (MIT) with a theme written for Cutline, and icons from Material Symbols (Apache 2.0). See [Credits](#credits) and [`docs/demo-script.md`](docs/demo-script.md).
 
 ## Credits
 
 - **Demo footage:** *Sintel* and *Big Buck Bunny* © Blender Foundation, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) via [durian.blender.org](https://durian.blender.org/) / [peach.blender.org](https://peach.blender.org/). Jellyfish clip via [test-videos.co.uk](https://test-videos.co.uk/), licensed CC BY 3.0. Demo music and edit animation are original, generated for the demo.
-- **Fonts:** Public Sans (SIL Open Font License 1.1), Barlow (SIL Open Font License 1.1).
-- **UI foundation:** [Minimal UI / Minimals](https://github.com/minimal-ui-kit/material-kit-react) template structure and theme conventions (MIT), adapted for Cutline's studio UI.
+- **Font:** Public Sans (SIL Open Font License 1.1).
+- **Interface:** [MUI](https://mui.com/material-ui/) components (MIT) with Cutline's own theme, and [Material Symbols](https://fonts.google.com/icons) icons (Apache License 2.0).
 - **Built with:** [Tauri](https://tauri.app/), [Rust](https://www.rust-lang.org/), [Next.js](https://nextjs.org/), [React](https://react.dev/), [MUI](https://mui.com/), [FFmpeg](https://ffmpeg.org/), [xterm.js](https://xtermjs.org/), and the [Model Context Protocol](https://modelcontextprotocol.io/).
 - **Agents tested:** [Claude Code](https://www.anthropic.com/claude-code), [OpenAI Codex](https://openai.com/codex/), [OpenCode](https://opencode.ai/).
 

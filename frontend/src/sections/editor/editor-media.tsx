@@ -3,7 +3,7 @@ import type { PointerEvent } from 'react';
 import type { Clip, Asset, Project } from '../studio/types';
 
 import { useRef, useState } from 'react';
-import { varAlpha } from 'minimal-shared/utils';
+import { tint } from 'src/ui/theme';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -11,7 +11,7 @@ import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Typography from '@mui/material/Typography';
 
-import { Iconify } from 'src/components/iconify';
+import { Icon } from 'src/ui/icon';
 
 import { clamp, formatTime } from './editor-timeline';
 import { Tool, mono, PanelBar } from './editor-controls';
@@ -89,10 +89,10 @@ export function MediaBin({
               borderColor: 'text.disabled',
               p: 2.5,
               borderRadius: 1.5,
-              bgcolor: varAlpha(theme.vars.palette.common.whiteChannel, 0.015),
+              bgcolor: tint(theme.vars.palette.common.onBackgroundChannel, 0.015),
               '&:hover': {
                 borderColor: 'primary.main',
-                bgcolor: varAlpha(theme.vars.palette.primary.mainChannel, 0.04),
+                bgcolor: tint(theme.vars.palette.primary.mainChannel, 0.04),
               },
             })}
           >
@@ -103,12 +103,12 @@ export function MediaBin({
                 width: 42,
                 height: 42,
                 borderRadius: 1.5,
-                bgcolor: varAlpha(theme.vars.palette.primary.mainChannel, 0.1),
+                bgcolor: tint(theme.vars.palette.primary.mainChannel, 0.1),
                 color: 'primary.main',
                 mb: 0.5,
               })}
             >
-              <Iconify icon="material-symbols:upload-file-outline-rounded" width={25} />
+              <Icon icon="material-symbols:upload-file-outline-rounded" width={25} />
             </Box>
             <Typography variant="subtitle2" sx={{ fontSize: 13 }}>
               Import media
@@ -163,7 +163,7 @@ export function MediaBin({
                     borderRadius: 1.25,
                     pr: 0.25,
                     bgcolor: active
-                      ? varAlpha(theme.vars.palette.primary.mainChannel, 0.1)
+                      ? tint(theme.vars.palette.primary.mainChannel, 0.1)
                       : 'transparent',
                     '&:hover': { bgcolor: 'action.hover' },
                   })}
@@ -245,7 +245,7 @@ export function MediaBin({
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         />
                       ) : (
-                        <Iconify
+                        <Icon
                           icon={
                             url
                               ? 'material-symbols:graphic-eq-rounded'
@@ -307,7 +307,7 @@ export function MediaBin({
             variant="outlined"
             size="small"
             sx={{ m: 1.5, fontSize: 12, flexShrink: 0 }}
-            startIcon={<Iconify icon="material-symbols:upload-rounded" width={17} />}
+            startIcon={<Icon icon="material-symbols:upload-rounded" width={17} />}
           >
             Import media
           </Button>

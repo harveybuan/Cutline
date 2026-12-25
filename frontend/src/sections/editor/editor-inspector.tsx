@@ -6,7 +6,7 @@ import type { Clip, Project } from '../studio/types';
 import { z } from 'zod';
 import { useRef, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
-import { varAlpha } from 'minimal-shared/utils';
+import { tint } from 'src/ui/theme';
 import { zodResolver } from '@hookform/resolvers/zod';
 
 import Box from '@mui/material/Box';
@@ -19,8 +19,8 @@ import MenuItem from '@mui/material/MenuItem';
 import ButtonBase from '@mui/material/ButtonBase';
 import Typography from '@mui/material/Typography';
 
-import { Iconify } from 'src/components/iconify';
-import { Form, RHFTextField } from 'src/components/hook-form';
+import { Icon } from 'src/ui/icon';
+import { Form, FormField } from 'src/ui/form';
 
 import { DRIFTS, ARRIVALS } from './editor-motion';
 import { Tool, mono, Value, PanelBar } from './editor-controls';
@@ -126,7 +126,7 @@ function ProjectSettings({ project, onChange }: Pick<Props, 'project' | 'onChang
                   color: active ? 'primary.main' : 'text.secondary',
                   borderColor: active ? 'primary.main' : 'divider',
                   bgcolor: active
-                    ? varAlpha(theme.vars.palette.primary.mainChannel, 0.08)
+                    ? tint(theme.vars.palette.primary.mainChannel, 0.08)
                     : 'transparent',
                   '&:hover': { borderColor: 'primary.main' },
                 })}
@@ -167,7 +167,7 @@ function ProjectSettings({ project, onChange }: Pick<Props, 'project' | 'onChang
       <Group
         title="Keyboard shortcuts"
         action={
-          <Iconify
+          <Icon
             icon="material-symbols:keyboard-outline-rounded"
             width={18}
             sx={{ color: 'text.secondary' }}
@@ -270,7 +270,7 @@ function TitleText({ clip, onClip }: { clip: Clip; onClip: Props['onClip'] }) {
   }, [clip.Text, reset]);
   return (
     <Form methods={form}>
-      <RHFTextField
+      <FormField
         name="text"
         multiline
         minRows={2}
@@ -372,7 +372,7 @@ function ClipSettings({
   return (
     <>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pb: 1.5 }}>
-        <Iconify
+        <Icon
           width={17}
           icon={
             clip.Text
@@ -411,7 +411,7 @@ function ClipSettings({
               variant="soft"
               color="primary"
               onClick={() => onLink?.(asset.Id)}
-              startIcon={<Iconify icon="material-symbols:link-rounded" width={17} />}
+              startIcon={<Icon icon="material-symbols:link-rounded" width={17} />}
             >
               Link original
             </Button>
@@ -420,7 +420,7 @@ function ClipSettings({
               variant="outlined"
               color="inherit"
               onClick={() => onWatch(asset.YouTube!, clip.Offset - (asset.Shift ?? 0))}
-              startIcon={<Iconify icon="material-symbols:smart-display-rounded" width={17} />}
+              startIcon={<Icon icon="material-symbols:smart-display-rounded" width={17} />}
             >
               Watch this moment
             </Button>
@@ -678,7 +678,7 @@ function ClipSettings({
             color="inherit"
             variant="outlined"
             sx={{ fontSize: 12 }}
-            startIcon={<Iconify icon="material-symbols:transition-dissolve-rounded" width={17} />}
+            startIcon={<Icon icon="material-symbols:transition-dissolve-rounded" width={17} />}
             onClick={() => {
               const incoming = dissolve(clip, previous);
               onChange(
@@ -720,7 +720,7 @@ export function Inspector({
             size="small"
             color="inherit"
             onClick={onClear}
-            startIcon={<Iconify icon="material-symbols:aspect-ratio-rounded" width={16} />}
+            startIcon={<Icon icon="material-symbols:aspect-ratio-rounded" width={16} />}
             sx={{ fontSize: 11.5, color: 'text.secondary' }}
           >
             Canvas

@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 
 import { Box, Alert, Stack, Button, Typography } from '@mui/material';
 
-import { Form, RHFTextField } from 'src/components/hook-form';
+import { Form, FormField } from 'src/ui/form';
 
 import { Sheet } from '../studio-controls';
 import { channel, settings, errorText, type Channel, type Credentials } from '../studio-api';
@@ -51,13 +51,13 @@ export function Settings({ close }: { close: () => void }) {
       {error && <Alert severity="error">{error}</Alert>}
       <Form methods={methods} onSubmit={save}>
         <Stack spacing={2}>
-          <RHFTextField
+          <FormField
             name="client"
             label="Desktop OAuth client ID"
             autoComplete="off"
             disabled={!!account}
           />
-          <RHFTextField
+          <FormField
             name="secret"
             label="Desktop OAuth client secret"
             type="password"

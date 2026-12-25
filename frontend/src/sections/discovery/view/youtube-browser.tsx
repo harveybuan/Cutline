@@ -6,7 +6,7 @@ import { useRef, useState, useEffect } from 'react';
 
 import { Box, Stack, Button, Typography } from '@mui/material';
 
-import { Iconify } from 'src/components/iconify';
+import { Icon } from 'src/ui/icon';
 
 import { useNativeView } from '../native-view';
 import { Tool, mono } from '../../editor/editor-controls';
@@ -155,7 +155,7 @@ export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
           disabled={!ready}
           onClick={clipping ? finish : begin}
           startIcon={
-            <Iconify
+            <Icon
               icon={
                 clipping ? 'material-symbols:add-rounded' : 'material-symbols:content-cut-rounded'
               }

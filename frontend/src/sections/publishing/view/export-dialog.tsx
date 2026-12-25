@@ -16,8 +16,8 @@ import {
   ToggleButtonGroup,
 } from '@mui/material';
 
-import { Iconify } from 'src/components/iconify';
-import { Form, RHFSelect, RHFTextField } from 'src/components/hook-form';
+import { Icon } from 'src/ui/icon';
+import { Form, FormField } from 'src/ui/form';
 
 import { Sheet } from '../../studio/studio-controls';
 import { duration, timecode, prepareRender } from '../../studio/project';
@@ -91,7 +91,7 @@ export function ExportDialog({
         </Typography>
         {missing.map((asset) => (
           <Stack key={asset.Id} direction="row" alignItems="center" spacing={1.5}>
-            <Iconify
+            <Icon
               icon="material-symbols:smart-display-rounded"
               sx={{ color: 'text.secondary', flexShrink: 0 }}
             />
@@ -212,7 +212,7 @@ export function ExportDialog({
         <Button
           color={upload ? 'primary' : 'inherit'}
           variant={upload ? 'soft' : 'outlined'}
-          startIcon={<Iconify icon="material-symbols:video-call-outline-rounded" />}
+          startIcon={<Icon icon="material-symbols:video-call-outline-rounded" />}
           onClick={() => setUpload(!upload)}
         >
           {upload
@@ -231,20 +231,20 @@ export function ExportDialog({
           <Form methods={methods} onSubmit={submit}>
             <Stack spacing={2}>
               <Typography variant="subtitle2">Upload to {account.Name}</Typography>
-              <RHFTextField name="title" label="Title" required inputProps={{ maxLength: 100 }} />
-              <RHFTextField name="description" label="Description" multiline minRows={2} />
+              <FormField name="title" label="Title" required inputProps={{ maxLength: 100 }} />
+              <FormField name="description" label="Description" multiline minRows={2} />
               <Stack direction="row" spacing={1}>
-                <RHFSelect name="privacy" label="Visibility">
+                <FormField select name="privacy" label="Visibility">
                   {['Private', 'Unlisted', 'Public'].map((v) => (
                     <MenuItem key={v} value={v.toLowerCase()}>
                       {v}
                     </MenuItem>
                   ))}
-                </RHFSelect>
-                <RHFSelect name="audience" label="Made for kids?" required>
+                </FormField>
+                <FormField select name="audience" label="Made for kids?" required>
                   <MenuItem value="yes">Yes</MenuItem>
                   <MenuItem value="no">No</MenuItem>
-                </RHFSelect>
+                </FormField>
               </Stack>
               <Alert severity="info">
                 Only upload content you have the right to publish. YouTube’s Terms of Service and

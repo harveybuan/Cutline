@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { IconifyName } from 'src/components/iconify';
+import type { IconName } from 'src/ui/icon';
 
 import {
   Box,
@@ -12,7 +12,7 @@ import {
   DialogContent,
 } from '@mui/material';
 
-import { Iconify } from 'src/components/iconify';
+import { Icon } from 'src/ui/icon';
 
 export function Action({
   icon,
@@ -20,7 +20,7 @@ export function Action({
   action,
   disabled = false,
 }: {
-  icon: IconifyName;
+  icon: IconName;
   label: string;
   action: () => void;
   disabled?: boolean;
@@ -35,7 +35,7 @@ export function Action({
           onClick={action}
           sx={{ borderRadius: 1, width: 32, height: 32, color: 'text.secondary' }}
         >
-          <Iconify icon={icon} width={20} />
+          <Icon icon={icon} width={20} />
         </IconButton>
       </span>
     </Tooltip>
