@@ -4,6 +4,8 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
 ### Added
 
 - The picture and sound of a video, imported or from YouTube, are now two linked clips. The sound has its own track, audio graph, volume and fades. Linked clips move, trim, split, copy and go together until you choose Unlink. Older projects are converted when they open, if a track is free.
