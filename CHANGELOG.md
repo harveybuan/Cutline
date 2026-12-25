@@ -4,6 +4,8 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-26
+
 ### Added
 
 - Public open-source repository setup: README, MIT license, architecture/agent/development/demo documentation, contributing guide, security policy, code of conduct, and a 70-second demo video.
