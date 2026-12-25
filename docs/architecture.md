@@ -250,3 +250,7 @@ Commands and environment details are in [`development.md`](development.md).
 - **New export format or codec**: extend `Plan`/`graph.rs` and the encoder layer; keep the never-overwrite and cancellation guarantees.
 - **Platform support**: the export title rasteriser, `.cutline` package declaration, child webviews and Keychain code are macOS-specific today; porting to other platforms requires native equivalents.
 - **Known one-off preview freeze** when launched hidden (`open -g`) is undocumented; keep an eye on it when changing clock/player synchronization.
+
+## Linked picture and sound
+
+A clip can show only the picture (`Part: "video"`) or play only the sound (`Part: "audio"`) of its source. Clips with the same `Link` change together. `frontend/src/sections/editor/editor-links.ts` holds these rules, and `separate()` applies them to every edit. The renderer treats each part as its own layer.

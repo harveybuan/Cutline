@@ -17,6 +17,7 @@ import { Icon } from 'src/ui/icon';
 
 import { Waveform } from './editor-waveform';
 import { usePosition } from './editor-clock';
+import { follow, sounds, partners, pictured } from './editor-links';
 import { Tool, mono, Value } from './editor-controls';
 import {
   trim,
@@ -154,10 +155,12 @@ function ClipBlock({
   onPick: () => void;
 }) {
   const width = Math.max(3, item.Duration * scale);
-  const tint = item.Text ? 'secondary' : asset?.Width ? 'info' : 'primary';
-  const volume = asset?.HasAudio && asset.Peaks.length > 0;
-  // YouTube does not share its sound, so its graph appears with the linked original.
-  const silent = !!asset?.YouTube && !asset.Peaks.length;
+  const seen = pictured(item, asset);
+  const heard = sounds(item, asset);
+  const tint = item.Text ? 'secondary' : seen ? 'info' : 'primary';
+  const volume = heard && !!asset?.Peaks.length;
+  // A graph is drawn from a file. YouTube gives Cutline none.
+  const silent = heard && !!asset?.YouTube && !volume;
   return (
     <Box
       role="button"
@@ -217,11 +220,11 @@ function ClipBlock({
           icon={
             item.Text
               ? 'material-symbols:title-rounded'
-              : silent
+              : seen && asset?.YouTube
                 ? 'material-symbols:smart-display-rounded'
                 : asset?.Still
                   ? 'material-symbols:image-outline-rounded'
-                  : asset?.Width
+                  : seen
                     ? 'material-symbols:movie-outline-rounded'
                     : 'material-symbols:graphic-eq-rounded'
           }
@@ -244,7 +247,7 @@ function ClipBlock({
           noWrap
           sx={{ px: 1.25, fontSize: 10.5, color: 'text.secondary', pointerEvents: 'none' }}
         >
-          Link your original to see its audio graph
+          The audio graph needs a file of this video
         </Typography>
       )}
       {volume && (
@@ -451,7 +454,9 @@ export function Timeline(props: Props) {
     const anchors = [
       0,
       now,
-      ...project.Clips.filter((c) => c.Id !== id).flatMap((c) => [c.Start, endOf(c)]),
+      ...project.Clips.filter(
+        (c) => c.Id !== id && !(clip && partners(project.Clips, clip).includes(c))
+      ).flatMap((c) => [c.Start, endOf(c)]),
     ];
     e.currentTarget.setPointerCapture(e.pointerId);
     gesture.current = {
@@ -504,10 +509,7 @@ export function Timeline(props: Props) {
               snap(start + delta, anchors, threshold) - start,
               assets.get(clip.AssetId)
             );
-      state.next = withClips(
-        original,
-        original.Clips.map((c) => (c.Id === item.Id ? item : c))
-      );
+      state.next = withClips(original, follow(original.Clips, item));
       clock.seek(
         mode === 'move'
           ? item.Start + grab
@@ -740,9 +742,9 @@ export function Timeline(props: Props) {
           {Array.from({ length: count }, (_, i) => {
             const track = count - 1 - i;
             const items = project.Clips.filter((c) => c.Track === track);
-            const sounding = items.filter((c) => assets.get(c.AssetId)?.HasAudio);
+            const sounding = items.filter((c) => sounds(c, assets.get(c.AssetId)));
             const muted = sounding.length > 0 && sounding.every((c) => !c.Volume);
-            const video = items.some((c) => assets.get(c.AssetId)?.Width);
+            const video = items.some((c) => pictured(c, assets.get(c.AssetId)));
             const type = items.length
               ? video
                 ? 'Video'

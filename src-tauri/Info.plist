@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Cutline looks here for your own files of the YouTube videos in your edit, so that you can export it.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Cutline looks here for your own files of the YouTube videos in your edit, so that you can export it.</string>
   <key>UTExportedTypeDeclarations</key>
   <array>
     <dict>

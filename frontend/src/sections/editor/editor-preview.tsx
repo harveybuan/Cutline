@@ -17,6 +17,7 @@ import { Icon } from 'src/ui/icon';
 
 import { pose } from './editor-motion';
 import { upcoming } from './editor-cues';
+import { sounds, loudness, partners, pictured } from './editor-links';
 import { Tool, mono, Value } from './editor-controls';
 import { RawVideo } from '../discovery/view/raw-video';
 import { usePlaying, usePosition } from './editor-clock';
@@ -153,7 +154,8 @@ function Layer({
   const opacity = alpha(clip, time);
   const shouldPlay = visible && playing;
   const target = clip.Offset + clamp(time - clip.Start, 0, clip.Duration);
-  const volume = asset?.HasAudio ? opacity * clip.Volume : 0;
+  const seen = pictured(clip, asset);
+  const volume = sounds(clip, asset) ? opacity * clip.Volume : 0;
 
   useEffect(() => {
     const el = media.current;
@@ -224,6 +226,8 @@ function Layer({
         {clip.Text}
       </div>
     );
+  // The view behind the page plays the sound of a YouTube clip.
+  if (asset?.YouTube && !url && !seen) return null;
   if (asset?.YouTube && !url)
     return (
       <Cover
@@ -237,7 +241,7 @@ function Layer({
       />
     );
   if (!url || error)
-    return visible ? (
+    return visible && (seen || !clip.Part) ? (
       <Stack
         alignItems="center"
         spacing={1}
@@ -292,7 +296,7 @@ function Layer({
       src={url}
       playsInline
       preload="auto"
-      data-layer={asset?.Width ? clip.Id : undefined}
+      data-layer={seen ? clip.Id : undefined}
       onError={() => {
         if (!retry) setRetry(true);
         else setError('Cannot preview this format');
@@ -305,8 +309,8 @@ function Layer({
         width: '100%',
         height: '100%',
         transform: 'translate(-50%,-50%) scale(' + clip.Scale + ')',
-        opacity: asset?.Width ? opacity : 0,
-        pointerEvents: asset?.Width && visible ? 'auto' : 'none',
+        opacity: seen ? opacity : 0,
+        pointerEvents: seen && visible ? 'auto' : 'none',
         cursor: 'move',
         touchAction: 'none',
         background: 'transparent',
@@ -363,13 +367,20 @@ function Composition({
     return () => clearInterval(timer);
   }, [scale]);
   const isTube = (c: Clip) => !!sources.get(c.AssetId)?.asset.YouTube && !mediaUrl(c.AssetId);
-  const tube = layers.findLast((c) => isTube(c) && time >= c.Start && time < endOf(c));
+  const under = (c: Clip) => time >= c.Start && time < endOf(c);
+  const tube = layers.findLast((c) => isTube(c) && c.Part !== 'audio' && under(c));
+  // Sound whose picture is gone still plays, only unseen.
+  const heard = tube ?? layers.findLast((c) => isTube(c) && c.Part === 'audio' && under(c));
   const tubeAsset = tube && sources.get(tube.AssetId)?.asset;
   const whole = tube && tubeAsset && placed(tube, tubeAsset, project);
   const hole = live && whole ? visiblePart(whole) : undefined;
   const [wide, high] = [scale * project.Width, scale * project.Height];
   const cut = hole && around(hole, '%');
-  const coming = upcoming(layers.filter(isTube), tube, time);
+  const coming = upcoming(
+    layers.filter((c) => isTube(c) && (c.Part !== 'audio' || !partners(project.Clips, c).length)),
+    heard,
+    time
+  );
   /** A YouTube clip with its place on the page. */
   const showing = (clip?: Clip) => {
     const asset = clip && sources.get(clip.AssetId)?.asset;
@@ -381,7 +392,8 @@ function Composition({
       width: box.width * wide,
       height: box.height * high,
     };
-    return { clip, asset, area };
+    const volume = (at: number) => loudness(project.Clips, clip, (c) => alpha(c, at));
+    return { clip, asset, area, volume };
   };
   const pageCut =
     hole &&
@@ -513,7 +525,7 @@ function Composition({
           {layers.some(isTube) && (
             <RawVideo
               clock={clock}
-              now={showing(tube)}
+              now={showing(heard)}
               next={showing(coming)}
               time={time}
               playing={playing}

@@ -64,6 +64,12 @@ pub struct Clip {
     pub exit: String,
     #[serde(default)]
     pub drift: String,
+    /// "video" for only the picture of a source, "audio" for only its sound.
+    #[serde(default)]
+    pub part: String,
+    /// Clips with the same link are changed together in the editor.
+    #[serde(default)]
+    pub link: String,
 }
 
 impl Asset {

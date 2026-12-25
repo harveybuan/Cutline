@@ -35,6 +35,10 @@ export type Clip = {
   Enter?: string;
   Exit?: string;
   Drift?: string;
+  /** Only the picture or only the sound of its source. Empty means both. */
+  Part?: '' | 'video' | 'audio';
+  /** Clips with the same link move and change together. */
+  Link?: string;
 };
 export type Project = {
   Id: string;

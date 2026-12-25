@@ -23,6 +23,7 @@ import { Icon } from 'src/ui/icon';
 import { Form, FormField } from 'src/ui/form';
 
 import { DRIFTS, ARRIVALS } from './editor-motion';
+import { sounds, unlink, partners, pictured, swapLinked, dissolveLinked } from './editor-links';
 import { Tool, mono, Value, PanelBar } from './editor-controls';
 import {
   move,
@@ -30,11 +31,9 @@ import {
   clamp,
   endOf,
   MAX_END,
-  dissolve,
   MAX_TRACK,
   clipLabel,
   withClips,
-  swapClips,
   MIN_LENGTH,
   formatTime,
 } from './editor-timeline';
@@ -353,7 +352,7 @@ function ClipSettings({
   const previous = lane[index - 1];
   const next = lane[index + 1];
   const swap = (first: Clip, second: Clip) => {
-    const updated = swapClips(project.Clips, first, second);
+    const updated = swapLinked(project.Clips, first, second);
     onChange(withClips(project, updated));
     const moved = updated.find((c) => c.Id === clip.Id);
     if (moved) clock.seek(moved.Start);
@@ -363,6 +362,7 @@ function ClipSettings({
     onClip(item);
     clock.seek(item.Start);
   };
+  const seen = pictured(clip, asset);
   const fill = asset?.Width
     ? Math.max(
         asset.Width / asset.Height / (project.Width / project.Height),
@@ -377,7 +377,7 @@ function ClipSettings({
           icon={
             clip.Text
               ? 'material-symbols:title-rounded'
-              : asset?.Width
+              : seen
                 ? 'material-symbols:movie-outline-rounded'
                 : 'material-symbols:graphic-eq-rounded'
           }
@@ -403,8 +403,8 @@ function ClipSettings({
         <>
           <Group title="From YouTube">
             <Typography variant="caption" color="text.secondary">
-              Shown as its cover picture while you edit. Link your original file to see and hear it
-              here, get its audio graph, and export.
+              Plays from YouTube while you edit. The audio graph and export need a file of this
+              video. Cutline looks for one in Downloads, Movies and Desktop.
             </Typography>
             <Button
               size="small"
@@ -413,7 +413,7 @@ function ClipSettings({
               onClick={() => onLink?.(asset.Id)}
               startIcon={<Icon icon="material-symbols:link-rounded" width={17} />}
             >
-              Link original
+              Choose file
             </Button>
             <Button
               size="small"
@@ -480,6 +480,30 @@ function ClipSettings({
               </Field>
             </Box>
           </Group>
+          <Divider />
+        </>
+      )}
+      {partners(project.Clips, clip).length > 0 && (
+        <>
+          <Stack
+            direction="row"
+            alignItems="center"
+            justifyContent="space-between"
+            sx={{ px: 2, py: 1 }}
+          >
+            <Typography variant="caption" color="text.secondary">
+              {clip.Part === 'audio' ? 'Linked to its picture' : 'Linked to its sound'}
+            </Typography>
+            <Button
+              size="small"
+              color="inherit"
+              onClick={() => onChange(withClips(project, unlink(project.Clips, clip)))}
+              startIcon={<Icon icon="material-symbols:link-off-rounded" width={16} />}
+              sx={{ fontSize: 11.5 }}
+            >
+              Unlink
+            </Button>
+          </Stack>
           <Divider />
         </>
       )}
@@ -551,7 +575,7 @@ function ClipSettings({
         </Box>
       </Group>
       <Divider />
-      {!!(clip.Text || asset?.Width) && (
+      {!!(clip.Text || seen) && (
         <>
           <Group
             title={clip.Text ? 'Position' : 'Crop & position'}
@@ -602,7 +626,7 @@ function ClipSettings({
           <Divider />
         </>
       )}
-      {asset?.HasAudio && (
+      {sounds(clip, asset) && (
         <>
           <Group
             title="Audio"
@@ -630,7 +654,7 @@ function ClipSettings({
           <Divider />
         </>
       )}
-      {!!(clip.Text || asset?.Width) && (
+      {!!(clip.Text || seen) && (
         <>
           <Group title="Animation">
             <Box sx={pair}>
@@ -680,20 +704,18 @@ function ClipSettings({
             sx={{ fontSize: 12 }}
             startIcon={<Icon icon="material-symbols:transition-dissolve-rounded" width={17} />}
             onClick={() => {
-              const incoming = dissolve(clip, previous);
-              onChange(
-                withClips(project, [...project.Clips.filter((c) => c.Id !== clip.Id), incoming])
-              );
-              clock.seek(incoming.Start);
+              const clips = dissolveLinked(project.Clips, clip, previous);
+              onChange(withClips(project, clips));
+              clock.seek(clips.at(-1)!.Start);
             }}
           >
-            {asset?.Width ? 'Dissolve' : 'Fade in'} over previous clip
+            {seen ? 'Dissolve' : 'Fade in'} over previous clip
           </Button>
         )}
         <Typography variant="caption" color="text.secondary">
           {previous
             ? 'Overlapping clips mix their audio. Adjust the previous fade out to crossfade.'
-            : 'Fades apply to picture and sound. Place a second clip on this track for a transition.'}
+            : 'Picture and sound fade separately. Place a second clip on this track for a transition.'}
         </Typography>
       </Group>
     </>

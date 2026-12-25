@@ -148,7 +148,9 @@ export function MediaBin({
               const tube = !url && !!asset.YouTube;
               const usable = !!url || tube;
               const active = selected?.AssetId === asset.Id;
-              const existing = project.Clips.find((c) => c.AssetId === asset.Id);
+              const existing = project.Clips.find(
+                (c) => c.AssetId === asset.Id && c.Part !== 'audio'
+              );
               const choose = () => {
                 if (!usable) onRelink?.(asset.Id);
                 else if (existing) onSelect(existing);

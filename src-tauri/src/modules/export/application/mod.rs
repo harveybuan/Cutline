@@ -77,7 +77,7 @@ pub(super) fn export(
                 .filter(|p| p.is_file())
                 .ok_or_else(|| format!("Reconnect {} before exporting.", asset.name))?;
             let picture = canvas
-                .filter(|_| asset.width > 0 && asset.height > 0)
+                .filter(|_| asset.width > 0 && asset.height > 0 && clip.part != "audio")
                 .map(|(w, h)| {
                     let scale = clip.scale
                         * (w as f64 / asset.width as f64).min(h as f64 / asset.height as f64);
@@ -86,7 +86,7 @@ pub(super) fn export(
                         y: Axis::fit(asset.height, h, clip.y, scale),
                     }
                 });
-            let sound = asset.has_audio && clip.volume > 0.;
+            let sound = asset.has_audio && clip.volume > 0. && clip.part != "video";
             if !sound && picture.is_none() {
                 continue;
             }

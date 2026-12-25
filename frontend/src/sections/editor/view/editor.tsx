@@ -18,12 +18,12 @@ import { Timeline } from '../editor-tracks';
 import { Preview } from '../editor-preview';
 import { Inspector } from '../editor-inspector';
 import { YouTubeBrowser } from '../../discovery/view/youtube-browser';
+import { follow, partners, copyLinked, splitLinked, removeLinked } from '../editor-links';
 import {
   FPS,
   mark,
   clamp,
   endOf,
-  split,
   clipAt,
   MAX_END,
   makeClip,
@@ -128,10 +128,7 @@ export function Editor({
 
   const changeClip = (updated: Clip, transient = false) => {
     clock.stop();
-    const result = withClips(
-      project,
-      project.Clips.map((c) => (c.Id === updated.Id ? updated : c))
-    );
+    const result = withClips(project, follow(project.Clips, updated));
     if (transient) preview(result);
     else commit(result);
   };
@@ -162,26 +159,33 @@ export function Editor({
     append(withDuration(clip, end - at >= 0.05 ? Math.min(4, end - at) : 4));
   };
   const duplicate = () => {
-    if (selected) append({ ...selected, Id: crypto.randomUUID(), Start: endOf(selected) });
+    if (!selected) return;
+    const copies = copyLinked(project.Clips, selected);
+    if (
+      copies.some((c) => endOf(c) > MAX_END) ||
+      project.Clips.length + copies.length > MAX_CLIPS
+    ) {
+      notify('A project can contain up to 1,000 clips and run for 24 hours.');
+      return;
+    }
+    const copy = copies.at(-1)!;
+    commit(withClips(project, [...project.Clips, ...copies]));
+    select(copy.Id);
+    clock.seek(copy.Start);
   };
   const remove = () => {
     if (!selected) return;
-    const clips = project.Clips.filter((c) => c.Id !== selected.Id);
     select(undefined);
-    commit(withClips(project, clips));
+    commit(withClips(project, removeLinked(project.Clips, selected)));
   };
   const cut = () => {
     const time = clock.read();
     const target = selected ?? clipAt(project.Clips, time);
-    if (!target || !canSplit(target, time) || project.Clips.length >= MAX_CLIPS) return;
-    const halves = split(target, time);
-    select(halves[1].Id);
-    commit(
-      withClips(
-        project,
-        project.Clips.flatMap((c) => (c.Id === target.Id ? halves : [c]))
-      )
-    );
+    if (!target || !canSplit(target, time)) return;
+    if (project.Clips.length + 1 + partners(project.Clips, target).length > MAX_CLIPS) return;
+    const clips = splitLinked(project.Clips, target, time);
+    select(clips[clips.findIndex((c) => c.Id === target.Id) + 1].Id);
+    commit(withClips(project, clips));
   };
   const setMark = (side: 'In' | 'Out', time = clock.read()) => {
     if (end) {

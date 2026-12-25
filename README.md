@@ -77,6 +77,7 @@ The app is local-first: projects live in a local SQLite database and autosave as
 - **16 tracks** (higher tracks draw on top), up to **1,000 clips**, a **24-hour** timeline, fixed **30 fps** editing grid.
 - Canvas presets: **16:9** (1920×1080), **9:16** (1080×1920), **1:1** (1080×1080) and **4:5** (1080×1350).
 - Trim, split, move, duplicate, delete, drag and drop across tracks; per-clip volume and mute; fade in/out; cross-dissolves by overlapping clips with a fade; real waveforms for audio and video; still images.
+- **Linked picture and sound**: every video lies on the timeline as two clips with their own track, volume and fades. They change together until you unlink them.
 - **Titles** on their own tracks with font size, colour, position, fades and animation.
 - **Motion** for clips, titles and graphics: `Enter` / `Exit` (`slide_up`, `slide_down`, `slide_left`, `slide_right`, `pop`) and `Drift` (`zoom_in`, `zoom_out`, `pan_left`, `pan_right`), shared between preview and export.
 - **SVG graphics**: `create_graphic` rasterises an agent-authored SVG into a layered image asset. Scripts and external files are not loaded; transparent areas stay transparent.
@@ -87,6 +88,7 @@ The app is local-first: projects live in a local SQLite database and autosave as
 ### Originals-first footage policy
 
 - Imported media is whatever you give Cutline: `mp4, mov, m4v, webm, mkv, mp3, wav, m4a, aac, flac, aif, aiff, png, jpg, jpeg, webp`.
+- Cutline looks in Downloads, Movies and Desktop for your file of a YouTube video. One named with the video's ID is linked by itself; one with the same title and length needs your confirmation.
 - A YouTube clip stays a reference until you link an original file for that source. Exporting requires every YouTube source to be linked.
 - If the original's duration differs from the YouTube reference by more than 1.5 s, Cutline asks for the offset (`Shift`) so the right moment stays aligned. Linking is confirmed, not guessed.
 - Linked originals are checked by SHA-256; a changed or wrong file with the same name is refused. Audio graphs for YouTube clips are built from the linked original, never faked.

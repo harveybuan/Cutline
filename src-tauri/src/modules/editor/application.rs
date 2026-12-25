@@ -57,6 +57,8 @@ pub fn validate(p: &Project, render: bool) -> Outcome<()> {
                 .iter()
                 .all(|m| ARRIVE.contains(&m.as_str()))
             || !DRIFT.contains(&c.drift.as_str())
+            || !["", "video", "audio"].contains(&c.part.as_str())
+            || c.link.len() > 64
         {
             return Err("Check clip timing, position, track or audio levels.".into());
         }

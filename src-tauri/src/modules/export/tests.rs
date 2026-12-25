@@ -71,6 +71,8 @@ fn add(p: &mut Project, id: &str, w: u32, h: u32, audio: bool, duration: f64) ->
         enter: String::new(),
         exit: String::new(),
         drift: String::new(),
+        part: String::new(),
+        link: String::new(),
     }
 }
 
@@ -510,4 +512,57 @@ fn animated_pictures_land_where_the_preview_shows_them() {
             }
         }
     }
+}
+
+#[test]
+fn separate_picture_and_sound_export_like_the_whole_clip_and_move_on_their_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clip.mp4");
+    media(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "color=red:s=320x180:r=30:d=2[a];color=blue:s=320x180:r=30:d=2[b];[a][b]concat[out0];\
+        sine=f=440:d=2[c];sine=f=880:d=2[d];[c][d]concat=v=0:a=1[out1]",
+        "-pix_fmt",
+        "yuv420p",
+        path.to_str().unwrap(),
+    ]);
+    let run = |name: &str, clips: Vec<Clip>, p: &Project| {
+        let dst = dir.path().join(name);
+        let p = Project { clips, ..p.clone() };
+        let paths = HashMap::from([("a".into(), path.clone())]);
+        render(&p, &paths, &dst, &AtomicBool::new(false), |_| {}).unwrap();
+        dst
+    };
+    let mut p = project();
+    let mut whole = add(&mut p, "a", 320, 180, true, 4.);
+    (whole.offset, whole.duration, whole.volume) = (1., 2., 0.5);
+    let part = |part: &str, track| Clip {
+        id: part.into(),
+        part: part.into(),
+        track,
+        ..whole.clone()
+    };
+    let (sound, picture) = (part("audio", 0), part("video", 1));
+    let one = run("one.mp4", vec![whole.clone()], &p);
+    let two = run("two.mp4", vec![sound.clone(), picture.clone()], &p);
+    let (a, b) = (audio(&one), audio(&two));
+    assert_eq!(a.len(), b.len());
+    assert!(a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 1e-3));
+    for t in [0.5, 1.5] {
+        assert_eq!(pixels(&one, t), pixels(&two, t));
+    }
+    // Sound that is moved half a second later leaves its picture where it was.
+    let late = Clip {
+        start: 0.5,
+        ..sound
+    };
+    let moved = run("moved.mp4", vec![late, picture.clone()], &p);
+    let pcm = audio(&moved);
+    assert!(level(&pcm, 0.2, 440.) < 0.002 && level(&pcm, 1.3, 440.) > 0.02);
+    color(&pixels(&moved, 0.5), 320, 160, 90, [254, 0, 0]);
+    color(&pixels(&moved, 1.5), 320, 160, 90, [0, 0, 254]);
+    let quiet = audio(&run("quiet.mp4", vec![picture], &p));
+    assert!(quiet.iter().all(|s| s.abs() < 1e-4));
 }

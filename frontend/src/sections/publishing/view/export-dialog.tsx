@@ -28,6 +28,10 @@ type Props = {
   /** YouTube videos in this edit that still need the user's own file. */
   missing: Asset[];
   onLink: (assetId: string) => void;
+  /** Where the file of each asset is. */
+  files: Record<string, string>;
+  /** Files that may be the right one for a missing asset. */
+  found: Record<string, string>;
   busy: boolean;
   receipt?: Receipt;
   close: () => void;
@@ -38,6 +42,8 @@ export function ExportDialog({
   project,
   missing,
   onLink,
+  files,
+  found,
   busy,
   receipt,
   close,
@@ -85,9 +91,13 @@ export function ExportDialog({
     return (
       <Sheet title="Export project" close={close}>
         <Typography variant="body2" color="text.secondary">
-          Before Cutline can render your video, it needs your own copy of the footage that is
-          playing from YouTube. You choose it once, and your cuts, titles and animations stay as
-          they are.
+          {busy
+            ? 'Getting your footage ready…'
+            : missing.every((a) => found[a.Id])
+              ? 'Cutline found a file on your Mac that looks right. Check it once and export.'
+              : 'Cutline found no file of this video in Downloads, Movies or Desktop. YouTube only ' +
+                'plays it and does not hand over a file, so choose your own copy once. Next time ' +
+                'it is found by itself if it is in one of those folders.'}
         </Typography>
         {missing.map((asset) => (
           <Stack key={asset.Id} direction="row" alignItems="center" spacing={1.5}>
@@ -104,7 +114,7 @@ export function ExportDialog({
               disabled={busy}
               onClick={() => onLink(asset.Id)}
             >
-              Choose file
+              {found[asset.Id] ? 'Check file' : 'Choose file'}
             </Button>
           </Stack>
         ))}
@@ -189,6 +199,16 @@ export function ExportDialog({
               </MenuItem>
             ))}
           </TextField>
+          {project.Assets.filter((a) => a.YouTube && files[a.Id]).map((a) => (
+            <Stack key={a.Id} direction="row" alignItems="center" spacing={1}>
+              <Typography variant="caption" color="text.secondary" noWrap sx={{ flex: 1 }}>
+                {a.Name} uses {files[a.Id].split('/').pop()}
+              </Typography>
+              <Button size="small" color="inherit" disabled={busy} onClick={() => onLink(a.Id)}>
+                Change
+              </Button>
+            </Stack>
+          ))}
           {previous.length > 0 && (
             <TextField
               select

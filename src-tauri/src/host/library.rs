@@ -1,8 +1,12 @@
 use super::{blocking, Desktop};
 use crate::{
     modules::{
+        discovery::domain::valid_id,
         editor::application::validate,
-        media::infrastructure::{download, fingerprint, probe},
+        media::{
+            infrastructure::{download, fingerprint, probe},
+            search::original,
+        },
     },
     shared::{msg, Asset, Outcome, Project},
 };
@@ -82,6 +86,34 @@ pub async fn pick_media() -> Outcome<Vec<String>> {
             .iter()
             .filter_map(|p| p.to_str().map(String::from))
             .collect())
+    })
+    .await
+}
+/// Look in the usual folders for the user's file of a YouTube video. macOS asks the
+/// user before it lets Cutline see each folder; one it may not see counts as empty.
+#[tauri::command]
+pub async fn find_original(
+    app: AppHandle,
+    id: String,
+    title: String,
+    duration: f64,
+) -> Outcome<Value> {
+    blocking(move || {
+        if !valid_id(&id) || !duration.is_finite() {
+            return Err("Invalid YouTube clip".into());
+        }
+        let dirs = app.path();
+        let movies = dirs.video_dir().map_err(msg)?;
+        let exports = movies.join("Cutline");
+        let folders: Vec<_> = [dirs.download_dir(), dirs.desktop_dir(), Ok(movies)]
+            .into_iter()
+            .flatten()
+            .collect();
+        Ok(match original(&folders, &exports, &id, &title, duration) {
+            // The page shows it, so that the user can compare it with the video.
+            Some(m) => json!({"Path":grant(&app, &m.path)?,"Certain":m.certain}),
+            None => Value::Null,
+        })
     })
     .await
 }

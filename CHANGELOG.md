@@ -4,6 +4,15 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ## [Unreleased]
 
+### Added
+
+- The picture and sound of a video, imported or from YouTube, are now two linked clips. The sound has its own track, audio graph, volume and fades. Linked clips move, trim, split, copy and go together until you choose Unlink. Older projects are converted when they open, if a track is free.
+- Cutline looks in Downloads, Movies and Desktop for your file of each YouTube video. A file named with that video's ID is used by itself. A file that only shares the title and length is shown next to the video, and used after one click.
+
+### Changed
+
+- Export goes straight to its options once the footage is known, and names the file it uses.
+
 ## [0.1.2] - 2026-12-26
 
 ### Changed

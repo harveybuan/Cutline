@@ -3,10 +3,10 @@
 import type { Clip, Asset, Project } from '../studio/types';
 
 import { DRIFTS, ARRIVALS } from '../editor/editor-motion';
+import { follow, splitLinked, removeLinked } from '../editor/editor-links';
 import {
   endOf,
   round,
-  split,
   MAX_END,
   canSplit,
   makeClip,
@@ -98,6 +98,8 @@ export function clipOut(c: Clip) {
     start: c.Start,
     end: endOf(c),
     duration: c.Duration,
+    ...(c.Part && { part: c.Part === 'audio' ? 'sound' : 'picture' }),
+    ...(c.Link && { link: c.Link }),
     fade_in: c.FadeIn,
     fade_out: c.FadeOut,
     x: c.X,
@@ -160,10 +162,20 @@ export function applyEdit(p: Project, tool: string, args: Args): Project | undef
         p.Assets.find((a) => a.Id === clip.AssetId),
         args
       );
-      return withClips(
-        p,
-        p.Clips.map((c) => (c.Id === clip.Id ? next : c))
+      // Volume and fades given for a picture are meant for its sound as well.
+      const clips = follow(p.Clips, next).map((c) =>
+        clip.Part === 'video' && clip.Link && c.Link === clip.Link && c.Id !== clip.Id
+          ? {
+              ...c,
+              ...(args.volume !== undefined && { Volume: next.Volume }),
+              ...((args.fade_in !== undefined || args.fade_out !== undefined) && {
+                FadeIn: Math.min(next.FadeIn, c.Duration),
+                FadeOut: Math.min(next.FadeOut, Math.max(0, c.Duration - next.FadeIn)),
+              }),
+            }
+          : c
       );
+      return withClips(p, clips);
     }
     case 'split_clip': {
       const clip = find(p, args);
@@ -173,17 +185,11 @@ export function applyEdit(p: Project, tool: string, args: Args): Project | undef
           'time must fall inside the clip, from ' + clip.Start + ' to ' + endOf(clip) + '.'
         );
       if (p.Clips.length >= MAX_CLIPS) throw Error('The timeline is full.');
-      return withClips(
-        p,
-        p.Clips.flatMap((c) => (c.Id === clip.Id ? split(c, time) : [c]))
-      );
+      return withClips(p, splitLinked(p.Clips, clip, time));
     }
     case 'delete_clip': {
       const clip = find(p, args);
-      return withClips(
-        p,
-        p.Clips.filter((c) => c.Id !== clip.Id)
-      );
+      return withClips(p, removeLinked(p.Clips, clip));
     }
     case 'add_clip': {
       if (p.Clips.length >= MAX_CLIPS) throw Error('The timeline is full.');

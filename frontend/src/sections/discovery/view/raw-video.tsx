@@ -11,10 +11,16 @@ import { Stack, Button, Typography } from '@mui/material';
 
 import { VideoDeck } from '../video-deck';
 import { call } from '../../studio/studio-api';
-import { alpha, clamp } from '../../editor/editor-timeline';
+import { clamp } from '../../editor/editor-timeline';
 
 /** A clip, and where its whole picture lies in page pixels. */
-export type Showing = { clip: Clip; asset: Asset; area: Area };
+export type Showing = {
+  clip: Clip;
+  asset: Asset;
+  area: Area;
+  /** How loud it is at a time on the timeline. */
+  volume: (time: number) => number;
+};
 type Props = {
   clock: EditorClock;
   now?: Showing;
@@ -69,7 +75,7 @@ export function RawVideo({ clock, now, next, time, playing, live, onLive }: Prop
     deck.wish = {
       id,
       play: playing,
-      volume: at.clip.Volume * alpha(at.clip, playing ? clock.read() : frame),
+      volume: Math.min(1, at.volume(playing ? clock.read() : frame)),
       time: () => clamp(playing ? clock.read() : frame, from, to) + shift,
     };
     deck.send();
@@ -139,7 +145,7 @@ export function RawVideo({ clock, now, next, time, playing, live, onLive }: Prop
         else {
           // Never back over the cut, or the clip before it would return for a moment.
           clock.follow(Math.max(reached, at.clip.Start));
-          const volume = at.clip.Volume * alpha(at.clip, clock.read());
+          const volume = Math.min(1, at.volume(clock.read()));
           if (Math.abs(deck.sentVolume - volume) > 0.02) {
             deck.wish = { ...deck.wish!, volume };
             deck.send();

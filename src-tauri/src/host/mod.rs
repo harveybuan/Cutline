@@ -52,6 +52,7 @@ pub fn run() {
             library::projects,
             library::import_media,
             library::pick_media,
+            library::find_original,
             library::save_graphic,
             jobs::cancel,
             jobs::progress,

@@ -27,6 +27,7 @@ import { Icon } from 'src/ui/icon';
 import { Settings } from './settings';
 import { Editor } from '../../editor/view/editor';
 import { EditorClock } from '../../editor/editor-clock';
+import { separate } from '../../editor/editor-links';
 import { withClips } from '../../editor/editor-timeline';
 import { AgentPanel } from '../../agent/view/agent-panel';
 import { Sheet, Action, LinkField } from '../studio-controls';
@@ -43,7 +44,7 @@ import {
   needOriginals,
 } from '../project';
 
-type Modal = 'projects' | 'link' | 'export' | 'settings' | 'align' | 'version' | '';
+type Modal = 'projects' | 'link' | 'export' | 'settings' | 'align' | 'version' | 'found' | '';
 type History = { current: Project; past: Project[]; future: Project[] };
 const fresh = (current: Project): History => ({ current, past: [], future: [] });
 export function Studio() {
@@ -69,6 +70,9 @@ export function Studio() {
   const [after, resume] = useState<Modal>('');
   const [receipt, review] = useState<Receipt>();
   const [settingsFrom, back] = useState<Modal>('');
+  /** Files that match a YouTube video by title only, by asset. */
+  const [found, setFound] = useState<Record<string, string>>({});
+  const [comparing, compare] = useState('');
   const [version, setVersion] = useState<Opened>();
   const writes = useRef(Promise.resolve());
   const ticket = useRef(0);
@@ -89,7 +93,8 @@ export function Studio() {
       });
   }, []);
   const edit = useCallback(
-    (next: Project) => {
+    (changed: Project) => {
+      const next = separate(changed);
       // An agent's next call can arrive before this one is drawn.
       latest.current = next;
       setHistory((old) => ({
@@ -120,7 +125,7 @@ export function Studio() {
     await writes.current;
     const loaded = await projects<Loaded>('open', id);
     setPaths(loaded.Paths);
-    setHistory(fresh(loaded.Project));
+    setHistory(fresh(separate(loaded.Project)));
     setSaved('Saved on Mac');
     show('');
     review(undefined);
@@ -245,7 +250,7 @@ export function Studio() {
     const path = await call<string | null>('opened_file');
     if (path) await openFile(path);
   };
-  const link = (file: Imported, by: number) => {
+  const link = (file: Imported, by: number, message = 'File linked') => {
     // Undo should step through edits, never back to a clip without its file.
     const swap = (item: Project) => linkOriginal(item, file.Asset, by);
     setHistory((old) => ({
@@ -256,8 +261,39 @@ export function Studio() {
     setPaths((old) => ({ ...old, [file.Asset.Id]: file.Path }));
     save(swap(latest.current));
     stage(undefined);
-    note('Original linked');
+    note(message);
   };
+  const takeFile = (asset: Asset, path: string) =>
+    run('Preparing ' + asset.Name, async () => {
+      const file = await importFile(undefined, asset, path);
+      link(file, 0, 'Using ' + path.split('/').pop() + ' for this video');
+    });
+  // Look for the user's own file of every YouTube video in the edit, so that its graph appears and
+  // exporting needs no questions. Each video is looked up once, and again when Export opens.
+  const looked = useRef(new Set<string>());
+  const wanted = p.Assets.find(
+    (a) => a.YouTube && !paths[a.Id] && !a.Linked && !looked.current.has(p.Id + a.Id)
+  );
+  const lookUp = useRef(async () => {});
+  lookUp.current = async () => {
+    const asset = wanted;
+    if (!asset) return;
+    looked.current.add(p.Id + asset.Id);
+    const project = p.Id;
+    const match = await call<{ Path: string; Certain: boolean } | null>('find_original', {
+      id: asset.YouTube,
+      title: asset.Name,
+      duration: asset.Duration,
+    }).catch(() => null);
+    if (!match || latest.current.Id !== project) return;
+    if (match.Certain) await takeFile(asset, match.Path);
+    else setFound((old) => ({ ...old, [asset.Id]: match.Path }));
+  };
+  const wantedId = wanted?.Id;
+  useEffect(() => {
+    if (desktop() && ready && !busy && wantedId) lookUp.current();
+    // One video at a time: the next one follows when this job is done.
+  }, [ready, busy, wantedId, modal]);
   /** Add files one after another. One that cannot be read does not stop the rest. */
   const addFiles = (choose: () => Promise<string[]>) =>
     run('Importing', async () => {
@@ -334,11 +370,20 @@ export function Studio() {
         show('align');
       }
     });
-  const relink = (id: string) =>
+  const choose = (id: string) =>
     pick(
       undefined,
       p.Assets.find((a) => a.Id === id)
     );
+  const relink = (id: string) => {
+    if (!found[id] || paths[id]) {
+      choose(id);
+      return;
+    }
+    compare(id);
+    resume(modal);
+    show('found');
+  };
   const addFromYouTube = (video: Playback, start: number, end: number) => {
     try {
       edit(addYouTube(latest.current, video, start, end));
@@ -391,11 +436,13 @@ export function Studio() {
   };
   const getUrl = useCallback((id: string) => media(paths[id]), [paths]);
   const openExport = () => {
+    looked.current.clear();
     review(undefined);
     show('export');
   };
   const close = () => show('');
   const linking = pending && p.Assets.find((a) => a.Id === pending.Asset.Id);
+  const compared = p.Assets.find((a) => a.Id === comparing);
   const firstMoment =
     (p.Clips.find((c) => c.AssetId === linking?.Id)?.Offset ?? 0) - (linking?.Shift ?? 0);
   const openProjects = () =>
@@ -666,6 +713,68 @@ export function Studio() {
           <LinkField disabled={!!busy} onPick={(url) => pick(url)} />
         </Sheet>
       )}
+      {modal === 'found' && compared && (
+        <Sheet title="Is this the same video?" close={() => show(after)}>
+          <Typography variant="body2" color="text.secondary">
+            This file on your Mac has the same title and length, but it can be another video of the
+            same song or talk. Your edit will show whatever is in the file.
+          </Typography>
+          <Stack direction="row" spacing={2}>
+            <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
+              <Typography variant="caption" color="text.secondary">
+                On YouTube
+              </Typography>
+              <Box
+                component="img"
+                alt=""
+                src={'https://i.ytimg.com/vi/' + compared.YouTube + '/mqdefault.jpg'}
+                sx={{ width: 1, aspectRatio: '16/9', objectFit: 'cover', borderRadius: 1 }}
+              />
+              <Typography variant="caption" noWrap title={compared.Name}>
+                {compared.Name}
+              </Typography>
+            </Stack>
+            <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
+              <Typography variant="caption" color="text.secondary">
+                Your file
+              </Typography>
+              <Box
+                component="video"
+                src={media(found[comparing]) + '#t=5'}
+                controls
+                muted
+                sx={{ width: 1, aspectRatio: '16/9', borderRadius: 1, bgcolor: '#000' }}
+              />
+              <Typography variant="caption" noWrap title={found[comparing]}>
+                {found[comparing].split('/').pop()}
+              </Typography>
+            </Stack>
+          </Stack>
+          <Stack direction="row" justifyContent="flex-end" spacing={1}>
+            <Button
+              color="inherit"
+              disabled={!!busy}
+              onClick={() => {
+                show(after);
+                choose(comparing);
+              }}
+            >
+              Choose another
+            </Button>
+            <Button
+              variant="contained"
+              color="primary"
+              disabled={!!busy}
+              onClick={() => {
+                show(after);
+                takeFile(compared, found[comparing]);
+              }}
+            >
+              Use this file
+            </Button>
+          </Stack>
+        </Sheet>
+      )}
       {modal === 'align' && pending && (
         <Sheet title="Line up your original" close={() => show(after)}>
           <Typography variant="body2" color="text.secondary">
@@ -707,6 +816,8 @@ export function Studio() {
         <ExportDialog
           project={p}
           missing={needOriginals(p, paths)}
+          files={paths}
+          found={found}
           onLink={relink}
           busy={!!busy}
           receipt={receipt}
