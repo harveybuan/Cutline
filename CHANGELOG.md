@@ -10,6 +10,8 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ### Changed
 
+- The Export dialog explains why it asks for your own footage and shows the export step that follows.
+- Packaged apps no longer contain the folder names of the Mac they were built on.
 - `scripts/env.sh` now defaults `BUILD` to a repo-local `.build/` directory (override with `BUILD=/path`) and creates the cache directories it exports.
 - Documented test isolation fix for zsh tests launched from Terminal.app sessions.
 

@@ -194,3 +194,9 @@ When launching the app for manual tests from a terminal that belongs to another 
 ## Demo video
 
 The demo video and its production details live in [`demo-script.md`](demo-script.md), with the final file at [`docs/media/cutline-demo.mp4`](media/cutline-demo.mp4). The capture harness used a scripted browser-side host bridge for the Tauri IPC surface; it is not part of the app build and no live LLM/YouTube credentials are used. README screenshots are clean captures from the same scripted session.
+
+## Versions and releases
+
+- One change per commit, named by what it does (`feat:`, `fix:`, `docs:`), with a line under "Unreleased" in `CHANGELOG.md`.
+- `scripts/version.sh 0.2.0` sets the number everywhere, moves the changelog lines under it, commits and adds the tag `v0.2.0`. It does not push.
+- Package with `scripts/package-macos.sh` after that, so the app carries the new number.

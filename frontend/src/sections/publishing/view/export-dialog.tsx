@@ -83,10 +83,11 @@ export function ExportDialog({
   });
   if (!review && missing.length)
     return (
-      <Sheet title="Link your originals" close={close}>
+      <Sheet title="Export project" close={close}>
         <Typography variant="body2" color="text.secondary">
-          Your edit is ready. Choose your own file for each YouTube video in it. You only do this
-          once per video, and your cuts stay where they are.
+          Before Cutline can render your video, it needs your own copy of the footage that is
+          playing from YouTube. You choose it once, and your cuts, titles and animations stay as
+          they are.
         </Typography>
         {missing.map((asset) => (
           <Stack key={asset.Id} direction="row" alignItems="center" spacing={1.5}>
@@ -107,6 +108,18 @@ export function ExportDialog({
             </Button>
           </Stack>
         ))}
+        <Typography variant="body2" color="text.secondary">
+          Next, pick MP4 or MP3 and where to save it. This edit is {timecode(seconds)} long
+          {' • ' + cut.Width + ' × ' + cut.Height}.
+        </Typography>
+        <Stack direction="row" justifyContent="flex-end" spacing={1}>
+          <Button color="inherit" onClick={close}>
+            Cancel
+          </Button>
+          <Button variant="contained" color="primary" disabled>
+            Choose location & export
+          </Button>
+        </Stack>
       </Sheet>
     );
   return (
