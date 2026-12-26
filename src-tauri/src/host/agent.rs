@@ -359,6 +359,12 @@ mod tests {
             .args(["-l", "-i", "-c", line])
             .env("HOME", home)
             .env("ZDOTDIR", startup(&root, &dir).unwrap())
+            // Terminal.app exports session variables that make /etc/zshrc print a
+            // "Restored session" banner before the command's own output.
+            .env_remove("TERM_SESSION_ID")
+            .env_remove("SHELL_SESSION_HISTORY")
+            .env_remove("TERM_PROGRAM")
+            .env_remove("TERM_PROGRAM_VERSION")
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();

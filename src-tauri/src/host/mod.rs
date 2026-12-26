@@ -1,6 +1,7 @@
 pub mod agent;
 mod browser;
 mod config;
+mod files;
 mod jobs;
 mod library;
 mod menu;
@@ -45,6 +46,9 @@ pub fn run() {
             agent::agent_write,
             agent::agent_resize,
             config::credentials,
+            files::save_file,
+            files::open_file,
+            files::opened_file,
             library::projects,
             library::import_media,
             library::pick_media,
@@ -57,6 +61,8 @@ pub fn run() {
             jobs::reveal
         ]);
     tauri::Builder::default()
+        // Before anything else, because a file that starts the app arrives before setup.
+        .manage(files::Opened::default())
         .menu(menu::build)
         .on_menu_event(menu::dispatch)
         .setup(|app| {
@@ -101,6 +107,11 @@ pub fn run() {
                 handler(invoke)
             }
         })
-        .run(tauri::generate_context!())
-        .expect("Cutline desktop runtime failed");
+        .build(tauri::generate_context!())
+        .expect("Cutline desktop runtime failed")
+        .run(|app, event| {
+            if let tauri::RunEvent::Opened { urls } = event {
+                files::receive(app, &urls);
+            }
+        });
 }

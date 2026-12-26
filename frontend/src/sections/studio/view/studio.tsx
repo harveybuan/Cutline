@@ -3,7 +3,7 @@
 import type { Asset, Project } from '../types';
 import type { Mode } from '../../editor/editor-preview';
 import type { Playback } from '../../discovery/view/youtube-browser';
-import type { Loaded, Status, Publish, Receipt, Summary, Imported } from '../studio-api';
+import type { Loaded, Opened, Status, Publish, Receipt, Summary, Imported } from '../studio-api';
 
 import { listen } from '@tauri-apps/api/event';
 import { useRef, useState, useEffect, useCallback } from 'react';
@@ -43,7 +43,7 @@ import {
   needOriginals,
 } from '../project';
 
-type Modal = 'projects' | 'link' | 'export' | 'settings' | 'align' | '';
+type Modal = 'projects' | 'link' | 'export' | 'settings' | 'align' | 'version' | '';
 type History = { current: Project; past: Project[]; future: Project[] };
 const fresh = (current: Project): History => ({ current, past: [], future: [] });
 export function Studio() {
@@ -69,6 +69,7 @@ export function Studio() {
   const [after, resume] = useState<Modal>('');
   const [receipt, review] = useState<Receipt>();
   const [settingsFrom, back] = useState<Modal>('');
+  const [version, setVersion] = useState<Opened>();
   const writes = useRef(Promise.resolve());
   const ticket = useRef(0);
   const save = useCallback((project: Project) => {
@@ -213,6 +214,37 @@ export function Studio() {
     setMode('edit');
     show('');
   };
+  /** Keep the edit and everything in it as one file. */
+  const saveFile = (ask = false) =>
+    run('Saving project', async () => {
+      await writes.current;
+      const project = latest.current;
+      const { Path, Missing } = await call<{ Path: string; Missing: string[] }>('save_file', {
+        project,
+        ask,
+      });
+      note('Saved ' + Path.split('/').pop());
+      if (Missing.length)
+        throw Error(
+          'Saved, but these originals were missing or changed: ' +
+            Missing.join(', ') +
+            '. Reconnect them and save again.'
+        );
+    });
+  const openFile = (path?: string, choice = '') =>
+    run('Opening project', async () => {
+      await writes.current;
+      const found = await call<Opened>('open_file', { path: path ?? null, choice });
+      if (found.Id) await openProject(found.Id);
+      else {
+        setVersion(found);
+        show('version');
+      }
+    });
+  const openedFile = async () => {
+    const path = await call<string | null>('opened_file');
+    if (path) await openFile(path);
+  };
   const link = (file: Imported, by: number) => {
     // Undo should step through edits, never back to a clip without its file.
     const swap = (item: Project) => linkOriginal(item, file.Asset, by);
@@ -241,8 +273,28 @@ export function Studio() {
       }
       if (failed.length) throw Error(failed.join(' '));
     });
-  const dropped = useRef(addFiles);
-  dropped.current = addFiles;
+  const dropped = useRef((_: string[]) => {});
+  dropped.current = (files) => {
+    const project = files.find((f) => f.toLowerCase().endsWith('.cutline'));
+    if (project) openFile(project);
+    else addFiles(async () => files);
+  };
+  const fileCommand = useRef((_: string) => {});
+  fileCommand.current = (command) => {
+    if (command === 'opened') openedFile().catch((e) => fail(errorText(e)));
+    else if (modal && modal !== 'projects') return;
+    else if (command === 'open') openFile();
+    else saveFile(command === 'save-as');
+  };
+  useEffect(() => {
+    if (!desktop() || !ready) return undefined;
+    // A project opened from the Finder may have started the app.
+    fileCommand.current('opened');
+    const unsub = listen<string>('file-command', ({ payload }) => fileCommand.current(payload));
+    return () => {
+      unsub.then((f) => f()).catch(() => {});
+    };
+  }, [ready]);
   useEffect(() => {
     if (!desktop()) return undefined;
     // Files dragged in from the Finder arrive as an app event, with their paths.
@@ -251,7 +303,7 @@ export function Studio() {
       listen('tauri://drag-leave', () => hover(false)),
       listen<{ paths: string[] }>('tauri://drag-drop', ({ payload }) => {
         hover(false);
-        if (payload.paths?.length) dropped.current(async () => payload.paths);
+        if (payload.paths?.length) dropped.current(payload.paths);
       }),
     ];
     return () => events.forEach((u) => u.then((f) => f()).catch(() => {}));
@@ -406,6 +458,19 @@ export function Studio() {
         >
           Projects
         </Button>
+        <Tooltip title="Save the edit and its media as one file (⌘S)">
+          <span>
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => saveFile()}
+              disabled={!!busy}
+              startIcon={<Iconify icon="material-symbols:save-outline-rounded" />}
+            >
+              Save
+            </Button>
+          </span>
+        </Tooltip>
         <Stack direction="row">
           <Action
             label="Undo (⌘Z)"
@@ -526,6 +591,9 @@ export function Studio() {
           <Button variant="contained" color="primary" onClick={newProject} disabled={!!busy}>
             New project
           </Button>
+          <Button variant="outlined" color="inherit" onClick={() => openFile()} disabled={!!busy}>
+            Open project file…
+          </Button>
           {summary.map((s) => (
             <Button
               key={s.Id}
@@ -547,6 +615,31 @@ export function Studio() {
               Your first edit will be saved here automatically.
             </Typography>
           )}
+        </Sheet>
+      )}
+      {modal === 'version' && version && (
+        <Sheet title="Which version do you want?" close={close}>
+          <Typography variant="body2" color="text.secondary">
+            “{version.Name}” is already on this Mac and is different from this file.
+          </Typography>
+          {[
+            { label: 'Open the one on this Mac', at: version.Updated, choice: 'here' },
+            { label: 'Open the file as a copy', at: version.Saved, choice: 'copy' },
+          ].map((o) => (
+            <Button
+              key={o.choice}
+              color="inherit"
+              variant="outlined"
+              disabled={!!busy}
+              onClick={() => openFile(version.Path, o.choice)}
+              sx={{ justifyContent: 'space-between', gap: 2 }}
+            >
+              {o.label}
+              <Typography variant="caption" color="text.secondary">
+                {new Date(o.at * 1000).toLocaleString()}
+              </Typography>
+            </Button>
+          ))}
         </Sheet>
       )}
       {dropping && (

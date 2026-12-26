@@ -21,6 +21,7 @@ impl Store {
  CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,updated INTEGER NOT NULL,doc TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY,path TEXT NOT NULL,digest TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS renders(id TEXT PRIMARY KEY,path TEXT NOT NULL,digest TEXT NOT NULL,project TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS files(project TEXT PRIMARY KEY,path TEXT NOT NULL);
  PRAGMA user_version=1;").map_err(msg)?;
         Ok(Self(db))
     }
@@ -64,6 +65,34 @@ impl Store {
             })
             .map_err(|_| "Relink the missing original before exporting.".to_string())?;
         Ok((PathBuf::from(p), h))
+    }
+}
+impl Store {
+    /// The project file the user saves this project to.
+    pub fn file(&self, project: &str) -> Option<PathBuf> {
+        self.0
+            .query_row("SELECT path FROM files WHERE project=?1", [project], |r| {
+                r.get::<_, String>(0)
+            })
+            .ok()
+            .map(PathBuf::from)
+    }
+    pub fn set_file(&self, project: &str, path: &Path) -> Outcome<()> {
+        self.0.execute("INSERT INTO files VALUES (?1,?2) ON CONFLICT(project) DO UPDATE SET path=excluded.path",params![project,path.to_str().ok_or("Unsupported filename")?]).map_err(msg)?;
+        Ok(())
+    }
+    /// This project as it was last saved here, and when.
+    pub fn find(&self, id: &str) -> Outcome<Option<(Project, i64)>> {
+        use rusqlite::OptionalExtension;
+        let row: Option<(String, i64)> = self
+            .0
+            .query_row("SELECT doc,updated FROM projects WHERE id=?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()
+            .map_err(msg)?;
+        row.map(|(doc, at)| Ok((serde_json::from_str(&doc).map_err(msg)?, at)))
+            .transpose()
     }
 }
 impl Store {

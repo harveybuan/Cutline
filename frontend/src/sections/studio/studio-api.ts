@@ -12,6 +12,8 @@ export type Receipt = { Id: string; Path: string };
 export type Imported = { Asset: Asset; Path: string };
 export type Summary = { Id: string; Name: string; Updated: number };
 export type Loaded = { Project: Project; Paths: Record<string, string> };
+/** What opening a project file led to: a project, or a newer version here to choose from. */
+export type Opened = { Id?: string; Path: string; Name: string; Updated: number; Saved: number };
 export type Channel = { Id: string; Name: string };
 export type Publish = {
   channelId: string;
