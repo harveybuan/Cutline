@@ -36,3 +36,17 @@ fn playback_keeps_only_usable_values_from_the_page() {
     assert!(read("null").is_err());
     assert!(read(r#"{"Title":"x"}"#).is_err());
 }
+#[test]
+fn results_must_belong_to_the_search_and_name_real_videos() {
+    let reply = r#"{"Query":"cats","Items":[
+        {"Url":"https://www.youtube.com/watch?v=abcdefghij1&pp=x","Title":"Cats","Channel":"C","Length":"1:02"},
+        {"Url":"https://evil.example/watch?v=abcdefghij1","Title":"No","Channel":"","Length":""}]}"#;
+    let found = Found::read("cats", reply).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].id.as_str(), found[0].length.as_str()),
+        ("abcdefghij1", "1:02")
+    );
+    assert!(Found::read("dogs", reply).unwrap().is_empty());
+    assert!(Found::read("cats", "null").is_err());
+}

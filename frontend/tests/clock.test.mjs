@@ -1,10 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { register } from 'node:module';
-register(
-  'data:text/javascript,' +
-    encodeURIComponent("export const resolve=(s,c,n)=>n(s==='./editor-timeline'?s+'.ts':s,c)")
-);
+import './extensionless.mjs';
 let now = 0;
 let frame;
 globalThis.requestAnimationFrame = (fn) => ((frame = fn), 1);

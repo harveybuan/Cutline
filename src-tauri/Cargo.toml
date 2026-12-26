@@ -22,6 +22,8 @@ rand = "0.8"
 base64 = "0.22"
 tempfile = "3"
 rfd = "0.15"
+portable-pty = "0.9"
+libc = "0.2"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

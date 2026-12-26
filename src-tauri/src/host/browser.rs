@@ -1,5 +1,5 @@
 use crate::{
-    modules::discovery::domain::{embedded, valid_id, video_url, youtube, Cue, Playback},
+    modules::discovery::domain::{embedded, valid_id, video_url, youtube, Cue, Found, Playback},
     shared::{msg, Outcome},
 };
 use serde::Deserialize;
@@ -8,6 +8,7 @@ use tauri::{
     webview::{NewWindowResponse, WebviewBuilder},
     AppHandle, LogicalPosition, LogicalSize, Manager, Rect, Webview, WebviewUrl,
 };
+use url::Url;
 const TAB: &str = "discovery";
 const PLAYER: &str = "player";
 const HOME: &str = "https://www.youtube.com/";
@@ -16,6 +17,19 @@ const ZOOM: f64 = 0.8;
 /// The largest loaded video is the one being watched, on watch pages and Shorts.
 const FIND: &str = "[...document.querySelectorAll('video')].filter(v => v.readyState > 0)\
     .sort((a, b) => b.offsetWidth * b.offsetHeight - a.offsetWidth * a.offsetHeight)[0]";
+const RESULTS: &str = "(() => ({
+    Query: new URLSearchParams(location.search).get('search_query') || '',
+    Items: [...document.querySelectorAll('ytd-video-renderer')].slice(0, 12).map(e => {
+        const text = s => (e.querySelector(s)?.textContent || '').trim();
+        const link = e.querySelector('a#video-title');
+        return {
+            Url: link ? link.href : '',
+            Title: link ? link.textContent.trim() : '',
+            Channel: text('ytd-channel-name #text'),
+            Length: (e.querySelector('ytd-thumbnail')?.innerText.match(/(\\d+:)?\\d+:\\d+/) || [''])[0],
+        };
+    }),
+}))()";
 #[derive(Deserialize)]
 pub struct Bounds {
     x: f64,
@@ -120,6 +134,42 @@ pub async fn browser_state(app: AppHandle) -> Outcome<Option<Playback>> {
          Ad: !!document.querySelector('.ad-showing') }}; }})()"
     );
     Playback::read(id, &ask(w, script).await?).map(Some)
+}
+/// Take the browsing view to a video or to search results.
+#[tauri::command]
+pub async fn browser_open(
+    app: AppHandle,
+    video: Option<String>,
+    time: f64,
+    query: Option<String>,
+) -> Outcome<Option<String>> {
+    let w = view(&app, TAB)?;
+    let mut url = Url::parse(HOME).map_err(msg)?;
+    let id = match (video, query) {
+        (Some(v), _) => {
+            let id = if valid_id(&v) { v } else { video_url(&v)?.0 };
+            let start = format!("{}s", time.clamp(0., 86400.) as u64);
+            url.set_path("watch");
+            url.query_pairs_mut()
+                .append_pair("v", &id)
+                .append_pair("t", &start);
+            Some(id)
+        }
+        (None, Some(q)) if !q.trim().is_empty() && q.len() <= 300 => {
+            url.set_path("results");
+            url.query_pairs_mut().append_pair("search_query", q.trim());
+            None
+        }
+        _ => return Err("Enter something to search for.".into()),
+    };
+    w.navigate(url).map_err(msg)?;
+    Ok(id)
+}
+/// Read the results of one search, or nothing while they load.
+#[tauri::command]
+pub async fn browser_results(app: AppHandle, query: String) -> Outcome<Vec<Found>> {
+    let reply = ask(view(&app, TAB)?, RESULTS.to_string()).await?;
+    Found::read(query.trim(), &reply)
 }
 #[tauri::command]
 pub async fn browser_action(app: AppHandle, action: String) -> Outcome<()> {

@@ -38,6 +38,10 @@ export const upload = (id: string, s: Publish) =>
       MadeForKids: s.madeForKids,
     },
   });
-export const importFile = (link?: string, replace?: Asset) =>
-  call<Imported>('import_media', { link: link || null, replace: replace ?? null });
+export const importFile = (link?: string, replace?: Asset, path?: string) =>
+  call<Imported>('import_media', {
+    link: link || null,
+    path: path ?? null,
+    replace: replace ?? null,
+  });
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));

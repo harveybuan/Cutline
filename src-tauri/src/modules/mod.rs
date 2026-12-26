@@ -1,3 +1,4 @@
+pub mod agents;
 pub mod discovery;
 pub mod editor;
 pub mod export;

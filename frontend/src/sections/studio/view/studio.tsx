@@ -26,6 +26,9 @@ import { Iconify } from 'src/components/iconify';
 
 import { Settings } from './settings';
 import { Editor } from '../../editor/view/editor';
+import { EditorClock } from '../../editor/editor-clock';
+import { AgentPanel } from '../../agent/view/agent-panel';
+import { useAgentTools } from '../../agent/use-agent-tools';
 import { ExportDialog } from '../../publishing/view/export-dialog';
 import { Sheet, Action, OriginalPicker } from '../studio-controls';
 import { call, media, upload, desktop, projects, errorText, importFile } from '../studio-api';
@@ -49,6 +52,8 @@ export function Studio() {
   latest.current = p;
   const [paths, setPaths] = useState<Record<string, string>>({});
   const [modal, show] = useState<Modal>('');
+  const [clock] = useState(() => new EditorClock());
+  const [agentOpen, showAgent] = useState(false);
   const [ready, setReady] = useState(false);
   const [saved, setSaved] = useState('Local project');
   const [error, fail] = useState('');
@@ -82,6 +87,8 @@ export function Studio() {
   }, []);
   const edit = useCallback(
     (next: Project) => {
+      // An agent's next call can arrive before this one is drawn.
+      latest.current = next;
       setHistory((old) => ({
         current: next,
         past: [...old.past.slice(-79), old.current],
@@ -95,13 +102,14 @@ export function Studio() {
     (forward: boolean) => {
       const src = forward ? history.future : history.past;
       const next = src.at(-1);
-      if (!next) return;
+      if (!next) return false;
       setHistory({
         current: next,
         past: forward ? [...history.past, p] : src.slice(0, -1),
         future: forward ? src.slice(0, -1) : [...history.future, p],
       });
       save(next);
+      return true;
     },
     [history, p, save]
   );
@@ -250,11 +258,27 @@ export function Studio() {
       fail(errorText(e));
     }
   };
+  useAgentTools({
+    project: () => latest.current,
+    paths,
+    clock,
+    waiting: !!modal,
+    busy,
+    setBusy,
+    setMode,
+    edit,
+    restore,
+    receive,
+    reconnect: (file) => setPaths((old) => ({ ...old, [file.Asset.Id]: file.Path })),
+    link,
+    note,
+  });
   const send = (cut: Project, format: string, publish?: Publish, existing?: Receipt) => {
     const projectId = p.Id;
     show('');
     run(existing ? 'Uploading' : 'Rendering', async () => {
-      const file = existing ?? (await call<Receipt>('export_media', { project: cut, format }));
+      const file =
+        existing ?? (await call<Receipt>('export_media', { project: cut, format, auto: false }));
       if (publish) {
         setBusy('Uploading');
         update(null);
@@ -403,6 +427,16 @@ export function Studio() {
           action={openSettings}
         />
         <Button
+          color={agentOpen ? 'primary' : 'inherit'}
+          variant={agentOpen ? 'soft' : 'text'}
+          aria-pressed={agentOpen}
+          size="small"
+          onClick={() => showAgent(!agentOpen)}
+          startIcon={<Iconify icon="material-symbols:terminal-rounded" />}
+        >
+          Terminal
+        </Button>
+        <Button
           variant="contained"
           color="primary"
           sx={{ px: 2.25 }}
@@ -413,26 +447,31 @@ export function Studio() {
           Export
         </Button>
       </Stack>
-      <Box sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
-        <Editor
-          key={p.Id}
-          project={p}
-          onChange={edit}
-          mediaUrl={getUrl}
-          onRelink={relink}
-          onImport={() => show('import')}
-          onExport={openExport}
-          onDiscover={() => setMode('youtube')}
-          undo={() => restore(false)}
-          redo={() => restore(true)}
-          canUndo={!!history.past.length}
-          canRedo={!!history.future.length}
-          paused={!!modal}
-          mode={mode}
-          onMode={setMode}
-          onYouTube={addFromYouTube}
-        />
-      </Box>
+      <Stack direction="row" sx={{ flex: 1, minHeight: 0 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Editor
+            key={p.Id}
+            project={p}
+            clock={clock}
+            compact={agentOpen}
+            onChange={edit}
+            mediaUrl={getUrl}
+            onRelink={relink}
+            onImport={() => show('import')}
+            onExport={openExport}
+            onDiscover={() => setMode('youtube')}
+            undo={() => restore(false)}
+            redo={() => restore(true)}
+            canUndo={!!history.past.length}
+            canRedo={!!history.future.length}
+            paused={!!modal}
+            mode={mode}
+            onMode={setMode}
+            onYouTube={addFromYouTube}
+          />
+        </Box>
+        <AgentPanel open={agentOpen} close={() => showAgent(false)} />
+      </Stack>
       {modal === 'settings' && <Settings close={() => show(settingsFrom)} />}
       {modal === 'projects' && (
         <Sheet title="Projects on this Mac" close={close}>

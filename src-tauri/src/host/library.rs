@@ -67,6 +67,7 @@ pub async fn projects(
 pub async fn import_media(
     app: AppHandle,
     link: Option<String>,
+    path: Option<String>,
     replace: Option<Asset>,
 ) -> Outcome<Value> {
     blocking(move || {
@@ -77,6 +78,12 @@ pub async fn import_media(
         let (path, name) = if let Some(u) = link {
             let (p, n) = download(&state.root, &u, &job.cancel, |v| job.set(v * 0.75))?;
             (p, Some(n))
+        } else if let Some(p) = path {
+            let p = Path::new(&p);
+            if !p.is_absolute() || !p.is_file() {
+                return Err("There is no file at that path.".into());
+            }
+            (p.canonicalize().map_err(msg)?, None)
         } else {
             let p = rfd::FileDialog::new()
                 .set_title(if replace.is_some() {

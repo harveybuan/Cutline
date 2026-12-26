@@ -1,3 +1,4 @@
+pub mod agent;
 mod browser;
 mod config;
 mod jobs;
@@ -12,6 +13,7 @@ use tauri::{webview::WebviewBuilder, window::WindowBuilder, LogicalPosition, Man
 pub struct Desktop {
     pub root: PathBuf,
     pub jobs: jobs::Jobs,
+    pub agents: agent::Agents,
 }
 impl Desktop {
     pub fn store(&self) -> Outcome<Store> {
@@ -31,6 +33,14 @@ pub fn run() {
             browser::browser_action,
             browser::cue_player,
             browser::player_state,
+            browser::browser_open,
+            browser::browser_results,
+            agent::agent_reply,
+            agent::agent_launch,
+            agent::agent_start,
+            agent::agent_stop,
+            agent::agent_write,
+            agent::agent_resize,
             config::credentials,
             library::projects,
             library::import_media,
@@ -50,7 +60,12 @@ pub fn run() {
             app.manage(Desktop {
                 root,
                 jobs: jobs::Jobs::default(),
+                agents: agent::Agents::default(),
             });
+            // The editor works without agents, so a failure here must not stop it.
+            if let Err(e) = agent::listen(app.handle()) {
+                eprintln!("Agents are unavailable: {e}");
+            }
             let window = WindowBuilder::new(app, "workspace")
                 .title("Cutline")
                 .inner_size(1440., 900.)

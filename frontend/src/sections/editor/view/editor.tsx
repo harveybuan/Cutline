@@ -3,6 +3,7 @@
 'use client';
 
 import type { Mode } from '../editor-preview';
+import type { EditorClock } from '../editor-clock';
 import type { Clip, Asset, Project } from '../../studio/types';
 import type { Playback } from '../../discovery/view/youtube-browser';
 
@@ -15,7 +16,6 @@ import Snackbar from '@mui/material/Snackbar';
 import { MediaBin } from '../editor-media';
 import { Timeline } from '../editor-tracks';
 import { Preview } from '../editor-preview';
-import { EditorClock } from '../editor-clock';
 import { Inspector } from '../editor-inspector';
 import { YouTubeBrowser } from '../../discovery/view/youtube-browser';
 import {
@@ -39,6 +39,9 @@ import {
 
 type Props = {
   project: Project;
+  clock: EditorClock;
+  /** The agent panel needs the room, so leave the inspector out. */
+  compact: boolean;
   onChange: (next: Project) => void;
   mediaUrl: (assetId: string) => string;
   onRelink?: (assetId: string) => void;
@@ -57,6 +60,8 @@ type Props = {
 
 export function Editor({
   project,
+  clock,
+  compact,
   onChange,
   mediaUrl,
   onRelink,
@@ -67,7 +72,6 @@ export function Editor({
   onMode,
   onYouTube,
 }: Props) {
-  const [clock] = useState(() => new EditorClock());
   const [selectedId, select] = useState<string | undefined>(() => project.Clips[0]?.Id);
   const [draft, preview] = useState<Project>();
   const [message, notify] = useState('');
@@ -257,7 +261,9 @@ export function Editor({
         display: 'grid',
         minHeight: 0,
         overflow: 'hidden',
-        gridTemplateColumns: 'clamp(200px, 16vw, 280px) minmax(0, 1fr) clamp(248px, 19vw, 326px)',
+        gridTemplateColumns:
+          'clamp(200px, 16vw, 280px) minmax(0, 1fr)' +
+          (compact ? '' : ' clamp(248px, 19vw, 326px)'),
         gridTemplateRows: 'minmax(0, 1fr) clamp(224px, 31%, 420px)',
         gap: '1px',
         bgcolor: 'divider',
@@ -302,17 +308,19 @@ export function Editor({
         onMode={onMode}
         browser={<YouTubeBrowser clock={clock} paused={paused} onAdd={onYouTube} />}
       />
-      <Inspector
-        clock={clock}
-        project={working}
-        selected={selected}
-        onChange={commit}
-        onClip={changeClip}
-        onMute={(clip) => mute([clip], 'clip')}
-        mediaUrl={mediaUrl}
-        onLink={onRelink}
-        onClear={() => select(undefined)}
-      />
+      {!compact && (
+        <Inspector
+          clock={clock}
+          project={working}
+          selected={selected}
+          onChange={commit}
+          onClip={changeClip}
+          onMute={(clip) => mute([clip], 'clip')}
+          mediaUrl={mediaUrl}
+          onLink={onRelink}
+          onClear={() => select(undefined)}
+        />
+      )}
       <Timeline
         clock={clock}
         project={working}

@@ -7,7 +7,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
@@ -87,8 +87,26 @@ pub fn reveal(state: tauri::State<Desktop>, id: String) -> Outcome<()> {
         .map_err(msg)?;
     Ok(())
 }
+/// Agents export without a dialog, so they get a new file in one known folder.
+fn unused(movies: &Path, name: &str, format: &str) -> Outcome<PathBuf> {
+    let dir = movies.join("Cutline");
+    std::fs::create_dir_all(&dir).map_err(msg)?;
+    let name: String = name.trim_start_matches('.').chars().take(80).collect();
+    (1..1000)
+        .map(|n| match n {
+            1 => dir.join(format!("{name}.{format}")),
+            n => dir.join(format!("{name} {n}.{format}")),
+        })
+        .find(|p| !p.exists())
+        .ok_or("Clear out the Movies/Cutline folder first.".into())
+}
 #[tauri::command]
-pub async fn export_media(app: AppHandle, project: Project, format: String) -> Outcome<Value> {
+pub async fn export_media(
+    app: AppHandle,
+    project: Project,
+    format: String,
+    auto: bool,
+) -> Outcome<Value> {
     blocking(move || {
         validate(&project, true)?;
         if !matches!(format.as_str(), "mp3" | "mp4") {
@@ -115,12 +133,16 @@ pub async fn export_media(app: AppHandle, project: Project, format: String) -> O
             }
         }
         let safe = project.name.replace(['/', ':', '\\'], "-");
-        let path = rfd::FileDialog::new()
-            .set_title("Export from Cutline")
-            .set_file_name(format!("{safe}.{format}"))
-            .add_filter(format.to_uppercase(), &[&format])
-            .save_file()
-            .ok_or("Cancelled")?;
+        let path = if auto {
+            unused(&app.path().video_dir().map_err(msg)?, &safe, &format)?
+        } else {
+            rfd::FileDialog::new()
+                .set_title("Export from Cutline")
+                .set_file_name(format!("{safe}.{format}"))
+                .add_filter(format.to_uppercase(), &[&format])
+                .save_file()
+                .ok_or("Cancelled")?
+        };
         if path.extension().and_then(|s| s.to_str()) != Some(&format) {
             return Err(format!("Choose a .{format} filename."));
         }
@@ -193,4 +215,17 @@ pub async fn publish(
         )
     })
     .await
+}
+#[cfg(test)]
+mod tests {
+    use super::unused;
+    #[test]
+    fn automatic_exports_never_replace_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = unused(dir.path(), "My edit", "mp4").unwrap();
+        assert!(first.ends_with("Cutline/My edit.mp4"));
+        std::fs::write(&first, "x").unwrap();
+        let next = unused(dir.path(), "My edit", "mp4").unwrap();
+        assert!(next.ends_with("Cutline/My edit 2.mp4"));
+    }
 }

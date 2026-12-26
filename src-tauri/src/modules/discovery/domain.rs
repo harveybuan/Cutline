@@ -119,3 +119,49 @@ pub struct Cue {
     pub playing: bool,
     pub error: i32,
 }
+/// One search result. Its words come from strangers, so they are cut short and
+/// its address must still name a real video.
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Found {
+    pub id: String,
+    pub title: String,
+    pub channel: String,
+    pub length: String,
+}
+impl Found {
+    pub fn read(query: &str, reply: &str) -> Outcome<Vec<Self>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Row {
+            url: String,
+            title: String,
+            channel: String,
+            length: String,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Page {
+            query: String,
+            items: Vec<Row>,
+        }
+        let page: Page =
+            serde_json::from_str(reply).map_err(|_| "Cannot read YouTube's results.")?;
+        if page.query != query {
+            return Ok(vec![]);
+        }
+        let short = |s: String| s.chars().take(200).collect::<String>();
+        Ok(page
+            .items
+            .into_iter()
+            .filter_map(|r| {
+                Some(Self {
+                    id: video_url(&r.url).ok()?.0,
+                    title: short(r.title),
+                    channel: short(r.channel),
+                    length: short(r.length),
+                })
+            })
+            .collect())
+    }
+}
