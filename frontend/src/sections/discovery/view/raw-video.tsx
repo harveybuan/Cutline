@@ -1,167 +1,160 @@
-// Plays a YouTube clip as plain moving video, in a native view behind the page. The stage opens a
-// clear area over it once it shows the right moment. Until then the cover picture stays.
+// Plays YouTube clips as plain moving video, in native views behind the page. The stage opens a
+// clear area over them. Two take turns: while one plays, the other waits on the first frame of the
+// next clip, so a cut is only a change of view.
 import type { Clip, Asset } from '../../studio/types';
 import type { Box as Area } from '../../editor/editor-hole';
 import type { EditorClock } from '../../editor/editor-clock';
 
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useLayoutEffect } from 'react';
 
 import { Stack, Button, Typography } from '@mui/material';
 
+import { VideoDeck } from '../video-deck';
 import { call } from '../../studio/studio-api';
 import { alpha, clamp } from '../../editor/editor-timeline';
 
-type Cue = { id: string; time: number; play: boolean; volume: number };
-type State = {
-  Id: string;
-  Cued: boolean;
-  Time: number;
-  Playing: boolean;
-  Ready: boolean;
-  Ad: boolean;
-  Skip: boolean;
-};
+/** A clip, and where its whole picture lies in page pixels. */
+export type Showing = { clip: Clip; asset: Asset; area: Area };
 type Props = {
   clock: EditorClock;
-  clip?: Clip;
-  asset?: Asset;
-  /** The whole picture, in page pixels. */
-  area?: Area;
+  now?: Showing;
+  next?: Showing;
   time: number;
   playing: boolean;
   live: boolean;
   onLive: (live: boolean) => void;
 };
-let queue = Promise.resolve();
+/** Turns a time on the timeline into a time in the YouTube video. */
+const shiftOf = ({ clip, asset }: Showing) => clip.Offset - (asset.Shift ?? 0) - clip.Start;
 
-export function RawVideo({ clock, clip, asset, area, time, playing, live, onLive }: Props) {
+export function RawVideo({ clock, now, next, time, playing, live, onLive }: Props) {
+  const [decks] = useState(() => [new VideoDeck(0), new VideoDeck(1)]);
+  const front = useRef(0);
   const [ad, setAd] = useState<{ skip: boolean }>();
   const [slow, setSlow] = useState(false);
-  const id = asset?.YouTube ?? '';
-  const spot = area && [area.left, area.top, area.width, area.height].map(Math.round).join();
+  const showing = useRef(now);
+  showing.current = now;
 
-  useEffect(() => {
-    if (!spot) return;
-    const [x, y, width, height] = spot.split(',').map(Number);
-    const bounds = { x, y, width, height, viewport: window.innerHeight };
-    queue = queue.then(() => call('place_player', { bounds, visible: true })).catch(() => {});
-  }, [spot]);
-
-  const want = useRef<(Cue & { base: number }) | undefined>(undefined);
-  const base = clip ? clip.Start - clip.Offset + (asset?.Shift ?? 0) : 0;
-  const target = clip ? clamp(time, clip.Start, clip.Start + clip.Duration) - base : 0;
-  want.current = clip && {
-    id,
-    base,
-    time: target,
-    play: playing,
-    volume: clip.Volume * alpha(clip, time),
-  };
-
-  // Dragging the playhead asks for many frames. Send one at a time and always the latest.
-  const sending = useRef(false);
-  const again = useRef(false);
-  const last = useRef<Cue | undefined>(undefined);
-  const sent = useRef(0);
-  const send = useCallback(async () => {
-    if (sending.current) {
-      again.current = true;
+  // At a cut, before anything is drawn: turn to the video that already waits there.
+  const id = now?.asset.YouTube ?? '';
+  const clipId = now?.clip.Id ?? '';
+  useLayoutEffect(() => {
+    if (!clipId) {
+      // The clip is over. Nothing else would stop its sound.
+      decks[front.current].rest();
+      onLive(false);
       return;
     }
-    sending.current = true;
-    do {
-      again.current = false;
-      const w = want.current;
-      // While playing, the clock is ahead of what was last drawn.
-      const cue: Cue | undefined = w
-        ? {
-            id: w.id,
-            time: w.play ? clock.read() - w.base : w.time,
-            play: w.play,
-            volume: w.volume,
-          }
-        : last.current && { ...last.current, play: false };
-      if (cue) {
-        last.current = cue;
-        sent.current = Date.now();
-        await queue;
-        await call('cue_player', cue).catch(() => {});
-      }
-    } while (again.current);
-    sending.current = false;
-  }, [clock]);
+    const waiting = decks[1 - front.current];
+    if (decks[front.current].clip !== clipId && waiting.waitsFor(clipId)) {
+      const old = decks[front.current];
+      front.current = waiting.slot;
+      call('show_player', { slot: waiting.slot }).catch(() => {});
+      old.rest();
+    }
+    const deck = decks[front.current];
+    deck.clip = clipId;
+    // While a video looks for its new place it keeps its last frame, which beats a cover picture.
+    onLive(deck.shows(id));
+  }, [decks, clipId, id, onLive]);
 
-  // While playing, the video runs by itself and only cuts need a new cue.
-  const frame = playing ? 0 : target;
+  // The video in front follows the playhead. While playing it runs by itself.
+  const shift = now ? shiftOf(now) : 0;
+  const frame = playing ? 0 : time;
   useEffect(() => {
-    send();
-  }, [send, id, clip?.Id, playing, frame]);
+    const at = showing.current;
+    if (!at) return;
+    const deck = decks[front.current];
+    const [from, to] = [at.clip.Start, at.clip.Start + at.clip.Duration];
+    deck.wish = {
+      id,
+      play: playing,
+      volume: at.clip.Volume * alpha(at.clip, playing ? clock.read() : frame),
+      time: () => clamp(playing ? clock.read() : frame, from, to) + shift,
+    };
+    deck.send();
+  }, [decks, clock, clipId, id, shift, playing, frame]);
+  const area = now && [now.area.left, now.area.top, now.area.width, now.area.height].join();
+  useEffect(() => {
+    if (area) decks[front.current].place(showing.current!.area);
+  }, [decks, area, clipId]);
+
+  // The other one gets ready for the next cut.
+  const ahead = useRef(next);
+  ahead.current = next;
+  const nextId = next?.clip.Id ?? '';
+  const nextTime = next ? shiftOf(next) + next.clip.Start : 0;
+  const nextArea =
+    next && [next.area.left, next.area.top, next.area.width, next.area.height].join();
+  useEffect(() => {
+    const at = ahead.current;
+    if (!at) return;
+    const deck = decks[clipId ? 1 - front.current : front.current];
+    deck.place(at.area);
+    deck.park(at.clip.Id, at.asset.YouTube!, nextTime);
+  }, [decks, clipId, nextId, nextTime, nextArea, playing]);
+  useEffect(() => {
+    const at = ahead.current;
+    if (playing && at)
+      decks[clipId ? 1 - front.current : front.current].approach(at.clip.Start - time);
+  }, [decks, clipId, playing, time]);
+
   useEffect(
     () => () => {
-      want.current = undefined;
-      send();
-      const bounds = { x: 0, y: 0, width: 40, height: 24, viewport: window.innerHeight };
-      queue = queue.then(() => call('place_player', { bounds, visible: false })).catch(() => {});
+      decks.forEach((deck) => deck.close());
     },
-    [send]
+    [decks]
   );
 
-  const active = !!clip;
+  const active = !!now;
   useEffect(() => {
-    if (!active) {
-      onLive(false);
-      return undefined;
-    }
     let open = true;
     let reading = false;
-    let waits = 0;
-    if (playing) clock.hold(true);
+    if (active && playing) clock.hold(!decks[front.current].shows(showing.current!.asset.YouTube!));
     const timer = setInterval(async () => {
       if (reading) return;
       reading = true;
       try {
-        const now = await call<State>('player_state');
-        const w = want.current;
-        if (!open || !w) return;
-        const here = now.Id === w.id;
-        waits = here && now.Ready ? 0 : waits + 1;
-        setAd(here && now.Ad ? { skip: now.Skip } : undefined);
-        setSlow(waits > 100 && !now.Ad);
-        if (!here || !now.Cued) {
-          // A new address takes a moment to answer. Asking again too soon would restart it.
-          if (here || waits % 40 === 1) send();
-          onLive(false);
-          return;
-        }
-        if (now.Ready) onLive(true);
-        else if (now.Ad || waits > 10) onLive(false);
-        if (!w.play) return;
-        clock.hold(!now.Playing);
-        if (!now.Playing) {
-          if (waits % 10 === 9) send();
+        const slot = front.current;
+        const deck = decks[slot];
+        const [here] = await Promise.all([deck.read(), decks[1 - slot].read()]);
+        const at = showing.current;
+        // A cut can happen while waiting for the answers. They were about the old clip then.
+        if (!open || !at || slot !== front.current || deck.clip !== at.clip.Id) return;
+        const { state } = deck;
+        setAd(here && state?.Ad ? { skip: state.Skip } : undefined);
+        setSlow(deck.waits > 100 && !state?.Ad);
+        onLive(here && deck.shows(at.asset.YouTube!));
+        if (!playing) return;
+        clock.hold(!here || !state!.Playing);
+        if (!here) return;
+        if (!state!.Playing) {
+          if (deck.waits % 10 === 9) deck.send();
           return;
         }
         // A jump takes a moment to show. Until then the video still reports the old place.
-        if (Date.now() - sent.current < 600) return;
-        if (Math.abs(now.Time + w.base - clock.read()) > 3) send();
+        if (Date.now() - deck.sentAt < 500) return;
+        const reached = state!.Time - shiftOf(at);
+        if (Math.abs(reached - clock.read()) > 3) deck.send();
         else {
-          clock.follow(now.Time + w.base);
-          if (Math.abs((last.current?.volume ?? 0) - w.volume) > 0.02) send();
+          // Never back over the cut, or the clip before it would return for a moment.
+          clock.follow(Math.max(reached, at.clip.Start));
+          const volume = at.clip.Volume * alpha(at.clip, clock.read());
+          if (Math.abs(deck.sentVolume - volume) > 0.02) {
+            deck.wish = { ...deck.wish!, volume };
+            deck.send();
+          }
         }
-      } catch {
-        // Still loading. The next reading tries again.
-        waits += 1;
-        if (waits % 40 === 1) send();
       } finally {
         reading = false;
       }
-    }, 150);
+    }, 120);
     return () => {
       open = false;
       clearInterval(timer);
       clock.hold(false);
     };
-  }, [clock, send, active, playing, onLive]);
+  }, [decks, clock, active, playing, onLive]);
 
   if (!active || live || !(ad || slow)) return null;
   return (
@@ -187,7 +180,10 @@ export function RawVideo({ clock, clip, asset, area, time, playing, live, onLive
           : 'YouTube is not loading this clip. Try Watch this moment.'}
       </Typography>
       {ad?.skip && (
-        <Button size="small" onClick={() => call('skip_ad').catch(() => {})}>
+        <Button
+          size="small"
+          onClick={() => call('skip_ad', { slot: front.current }).catch(() => {})}
+        >
           Skip ad
         </Button>
       )}

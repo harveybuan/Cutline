@@ -152,6 +152,7 @@ pub struct Cue {
     #[serde(skip_deserializing)]
     pub id: String,
     pub cued: bool,
+    pub started: bool,
     pub time: f64,
     pub playing: bool,
     pub ready: bool,

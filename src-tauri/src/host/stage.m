@@ -7,8 +7,17 @@ void cutline_clear_background(void *handle) {
     view.underPageBackgroundColor = NSColor.clearColor;
 }
 
-// Puts a view behind the others in its window. Clicks then always reach the editor.
-void cutline_send_behind(void *handle) {
+// Two videos lie behind the editor, so clicks always reach the editor. The first is
+// at the very back and the second lies over it.
+void cutline_send_behind(void *handle, void *editor) {
     NSView *view = (__bridge NSView *)handle;
-    [view.superview addSubview:view positioned:NSWindowBelow relativeTo:nil];
+    NSView *front = (__bridge NSView *)editor;
+    [view.superview addSubview:view
+                    positioned:NSWindowBelow
+                    relativeTo:front];
+}
+
+// A clear view keeps playing, which a hidden one would not.
+void cutline_set_alpha(void *handle, double alpha) {
+    ((__bridge NSView *)handle).alphaValue = alpha;
 }

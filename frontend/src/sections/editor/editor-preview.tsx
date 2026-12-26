@@ -16,6 +16,7 @@ import Typography from '@mui/material/Typography';
 import { Iconify } from 'src/components/iconify';
 
 import { pose } from './editor-motion';
+import { upcoming } from './editor-cues';
 import { Tool, mono, Value } from './editor-controls';
 import { RawVideo } from '../discovery/view/raw-video';
 import { usePlaying, usePosition } from './editor-clock';
@@ -372,6 +373,20 @@ function Composition({
   const hole = live && whole ? visiblePart(whole) : undefined;
   const [wide, high] = [scale * project.Width, scale * project.Height];
   const cut = hole && around(hole, '%');
+  const coming = upcoming(layers.filter(isTube), tube, time);
+  /** A YouTube clip with its place on the page. */
+  const showing = (clip?: Clip) => {
+    const asset = clip && sources.get(clip.AssetId)?.asset;
+    if (!asset || !wide) return undefined;
+    const box = placed(clip, asset, project);
+    const area = {
+      left: spot.left + box.left * wide,
+      top: spot.top + box.top * high,
+      width: box.width * wide,
+      height: box.height * high,
+    };
+    return { clip, asset, area };
+  };
   const pageCut =
     hole &&
     around(
@@ -502,18 +517,8 @@ function Composition({
           {layers.some(isTube) && (
             <RawVideo
               clock={clock}
-              clip={tube}
-              asset={tubeAsset}
-              area={
-                whole && wide
-                  ? {
-                      left: spot.left + whole.left * wide,
-                      top: spot.top + whole.top * high,
-                      width: whole.width * wide,
-                      height: whole.height * high,
-                    }
-                  : undefined
-              }
+              now={showing(tube)}
+              next={showing(coming)}
               time={time}
               playing={playing}
               live={live}

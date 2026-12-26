@@ -24,9 +24,12 @@
     .find((b) => b.offsetWidth > 0);
   function apply() {
     const p = player();
-    if (!want || !p?.seekTo || ad()) return;
+    if (!want || !p?.seekTo) return;
+    // The player that waits for the next cut stays silent, also during an ad.
+    if (!want.volume || !want.play) p.mute();
+    if (ad()) return;
     p.setVolume(want.volume * 100);
-    if (want.volume && want.play) p.unMute(); else p.mute();
+    if (want.volume && want.play) p.unMute();
     // Pausing or seeking before the first frame leaves the player buffering forever.
     if (!started) { p.playVideo(); return; }
     if (Math.abs(p.getCurrentTime() - want.time) > (want.play ? 0.25 : 0.01)) p.seekTo(want.time, true);
@@ -42,8 +45,8 @@
     // WebKit can stop on one exact spot with the video already loaded. A slightly
     // later one starts it again.
     waited = status === 3 || status === -1 ? waited + 1 : 0;
-    if (waited && waited % 8 === 0) {
-      p.seekTo(want.time + 0.07 * (1 + (waited / 8) % 4), true);
+    if (waited && waited % 4 === 0) {
+      p.seekTo(want.time + 0.07 * (1 + (waited / 4) % 4), true);
       p.playVideo();
     }
   }, 250);
@@ -55,6 +58,7 @@
       const time = p?.getCurrentTime?.() || 0;
       return {
         Cued: !!want,
+        Started: started,
         Time: time,
         Playing: !ad() && p?.getPlayerState?.() === 1,
         Ready: started && !ad() && !!v && v.readyState >= 2 && Math.abs(time - (want?.time ?? 0)) < 1.5,

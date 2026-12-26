@@ -10,8 +10,8 @@ use tauri::{
 };
 use url::Url;
 const TAB: &str = "discovery";
-/// Plays YouTube clips behind the edit.
-const PLAYER: &str = "player";
+/// Two videos behind the edit. One plays while the other waits at the next cut.
+const PLAYERS: [&str; 2] = ["player", "player-next"];
 const HOME: &str = "https://www.youtube.com/";
 /// The dock is narrower than a browser window. This keeps YouTube's full search bar.
 const ZOOM: f64 = 0.8;
@@ -84,10 +84,33 @@ pub async fn place_browser(app: AppHandle, bounds: Bounds, visible: bool) -> Out
         .set_zoom(ZOOM)
         .map_err(msg)
 }
-/// Place the video that plays behind the editor. Only the part under a clear area
-/// of the page can be seen, so it may reach past the canvas.
+extern "C" {
+    fn cutline_clear_background(view: *mut std::ffi::c_void);
+    fn cutline_send_behind(view: *mut std::ffi::c_void, editor: *mut std::ffi::c_void);
+    fn cutline_set_alpha(view: *mut std::ffi::c_void, alpha: f64);
+}
+/// A view's address, to hand to the main thread. Both views live until the app ends.
+struct Handle(usize);
+fn slot_label(slot: usize) -> Outcome<&'static str> {
+    PLAYERS
+        .get(slot)
+        .copied()
+        .ok_or("Unknown player".to_string())
+}
+fn player(app: &AppHandle, slot: usize) -> Outcome<Webview> {
+    app.get_webview(slot_label(slot)?)
+        .ok_or("YouTube is not open yet.".into())
+}
+/// Place a video behind the editor. Only the part under a clear area of the page
+/// can be seen, so it may reach past the canvas.
 #[tauri::command]
-pub async fn place_player(app: AppHandle, bounds: Bounds, visible: bool) -> Outcome<()> {
+pub async fn place_player(
+    app: AppHandle,
+    slot: usize,
+    bounds: Bounds,
+    visible: bool,
+) -> Outcome<()> {
+    let label = slot_label(slot)?;
     let main = app.get_webview("main").ok_or("Window unavailable")?;
     let scale = main.window().scale_factor().map_err(msg)?;
     let native = main.size().map_err(msg)?.to_logical::<f64>(scale).height;
@@ -100,7 +123,7 @@ pub async fn place_player(app: AppHandle, bounds: Bounds, visible: bool) -> Outc
         )
         .into(),
     };
-    if let Some(w) = app.get_webview(PLAYER) {
+    if let Some(w) = app.get_webview(label) {
         w.set_bounds(rect).map_err(msg)?;
         return if visible { w.show() } else { w.hide() }.map_err(msg);
     }
@@ -108,7 +131,7 @@ pub async fn place_player(app: AppHandle, bounds: Bounds, visible: bool) -> Outc
         return Ok(());
     }
     let blank = "about:blank".parse().map_err(msg)?;
-    let builder = WebviewBuilder::new(PLAYER, WebviewUrl::External(blank))
+    let builder = WebviewBuilder::new(label, WebviewUrl::External(blank))
         .incognito(true)
         .initialization_script(include_str!("player.js"))
         .on_download(|_, _| false)
@@ -118,20 +141,50 @@ pub async fn place_player(app: AppHandle, bounds: Bounds, visible: bool) -> Outc
         .window()
         .add_child(builder, rect.position, rect.size)
         .map_err(msg)?;
-    extern "C" {
-        fn cutline_clear_background(view: *mut std::ffi::c_void);
-        fn cutline_send_behind(view: *mut std::ffi::c_void);
-    }
-    // SAFETY: wry hands out live WKWebViews on the main thread.
+    // The first goes behind the second when both are there, and both behind the editor.
+    let above = match (slot, app.get_webview(PLAYERS[1])) {
+        (0, Some(second)) => second,
+        _ => main.clone(),
+    };
+    let (tx, rx) = mpsc::channel();
+    // SAFETY: wry hands out live WKWebViews on the main thread, where all of these run.
     main.with_webview(|v| unsafe { cutline_clear_background(v.inner()) })
         .map_err(msg)?;
-    w.with_webview(|v| unsafe { cutline_send_behind(v.inner()) })
+    above
+        .with_webview(move |v| {
+            let _ = tx.send(Handle(v.inner() as usize));
+        })
+        .map_err(msg)?;
+    let front = super::blocking(move || {
+        rx.recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "The editor window did not answer.".into())
+    })
+    .await?;
+    w.with_webview(move |v| unsafe {
+        let Handle(front) = front;
+        cutline_send_behind(v.inner(), front as *mut _);
+        cutline_set_alpha(v.inner(), if slot == 0 { 1. } else { 0. });
+    })
+    .map_err(msg)
+}
+/// Show one of the two. The second lies on top, so only it has to change.
+#[tauri::command]
+pub async fn show_player(app: AppHandle, slot: usize) -> Outcome<()> {
+    slot_label(slot)?;
+    let Some(second) = app.get_webview(PLAYERS[1]) else {
+        return Ok(());
+    };
+    let alpha = if slot == 1 { 1. } else { 0. };
+    // SAFETY: as above.
+    second
+        .with_webview(move |v| unsafe { cutline_set_alpha(v.inner(), alpha) })
         .map_err(msg)
 }
-/// Move the video to the timeline's playhead, opening it first if needed.
+/// Move a video to a moment, opening it first if needed.
 #[tauri::command]
 pub async fn cue_player(
     app: AppHandle,
+    slot: usize,
     id: String,
     time: f64,
     play: bool,
@@ -141,7 +194,7 @@ pub async fn cue_player(
         return Err("Invalid YouTube clip".into());
     }
     let (time, volume) = (time.clamp(0., 86400.), volume.clamp(0., 1.));
-    let w = app.get_webview(PLAYER).ok_or("YouTube is not open yet.")?;
+    let w = player(&app, slot)?;
     if shown(&w).as_ref() != Some(&id) {
         let start = time as u64;
         let url = format!("{HOME}watch?v={id}&t={start}s");
@@ -154,9 +207,8 @@ pub async fn cue_player(
 }
 /// The user pressed Skip, and YouTube is offering to.
 #[tauri::command]
-pub async fn skip_ad(app: AppHandle) -> Outcome<()> {
-    app.get_webview(PLAYER)
-        .ok_or("YouTube is not open yet.")?
+pub async fn skip_ad(app: AppHandle, slot: usize) -> Outcome<()> {
+    player(&app, slot)?
         .eval("window.__cutline?.skip()")
         .map_err(msg)
 }
@@ -167,8 +219,8 @@ fn shown(w: &Webview) -> Option<String> {
     video_url(url.as_str()).ok().map(|(id, _)| id)
 }
 #[tauri::command]
-pub async fn player_state(app: AppHandle) -> Outcome<Cue> {
-    let w = app.get_webview(PLAYER).ok_or("YouTube is not open yet.")?;
+pub async fn player_state(app: AppHandle, slot: usize) -> Outcome<Cue> {
+    let w = player(&app, slot)?;
     let id = shown(&w).ok_or("The video is still loading.")?;
     let reply = ask(w, "window.__cutline?.state() ?? null".to_string()).await?;
     let mut cue: Cue =

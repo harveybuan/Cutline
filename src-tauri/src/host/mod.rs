@@ -33,6 +33,7 @@ pub fn run() {
             browser::browser_action,
             browser::browser_open,
             browser::place_player,
+            browser::show_player,
             browser::cue_player,
             browser::player_state,
             browser::skip_ad,
