@@ -1,5 +1,7 @@
 [workspace]
 members = ["src-tauri"]
+# The editing engine has a workspace and a lock file of its own.
+exclude = ["engine"]
 resolver = "2"
 
 [profile.dev]

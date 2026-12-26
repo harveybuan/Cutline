@@ -1,0 +1,47 @@
+# Cutline's editing engine: a private helper program built on FilmCraft's crates.
+# It is its own workspace, so its dependencies never touch the app's lock file.
+[workspace]
+
+[package]
+name = "cutline-engine"
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[features]
+default = ["speech", "voices"]
+# Whisper speech to text on the CPU. The model is downloaded only when the user asks for it.
+speech = ["filmcraft-engine/whisper", "filmcraft-engine/speech-download"]
+# Natural voices for narration. They are downloaded only when the user asks for them, too.
+voices = ["filmcraft-engine/neural-voices"]
+
+[dependencies]
+filmcraft-engine = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+filmcraft-project = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+filmcraft-render = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+filmcraft-export = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+filmcraft-gpu = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+filmcraft-platform = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+filmcraft-audio-dsp = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+filmcraft-media = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+filmcraft-frame = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+filmcraft-time = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+# The GPU crate leaves the choice of a graphics system to the program. Without one it draws nothing.
+wgpu = { version = "30", default-features = false, features = ["metal", "wgsl"] }
+cpal = { git = "https://github.com/storytold/cpal", rev = "46a1628163deed5c3304e042897cf061df6e6ab1" }
+serde_json = "1"
+log = "0.4"
+base64 = "0.22"
+libc = "0.2"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+
+[profile.release]
+# Linking across more than 500 packages takes many minutes and gains little here.
+lto = "off"
+codegen-units = 16
+debug = 0
+strip = true
+
+[profile.release.build-override]
+strip = false
