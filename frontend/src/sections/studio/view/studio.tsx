@@ -27,10 +27,11 @@ import { Iconify } from 'src/components/iconify';
 import { Settings } from './settings';
 import { Editor } from '../../editor/view/editor';
 import { EditorClock } from '../../editor/editor-clock';
+import { withClips } from '../../editor/editor-timeline';
 import { AgentPanel } from '../../agent/view/agent-panel';
-import { useAgentTools } from '../../agent/use-agent-tools';
+import { Sheet, Action, LinkField } from '../studio-controls';
 import { ExportDialog } from '../../publishing/view/export-dialog';
-import { Sheet, Action, OriginalPicker } from '../studio-controls';
+import { browse, useAgentTools } from '../../agent/use-agent-tools';
 import { call, media, upload, desktop, projects, errorText, importFile } from '../studio-api';
 import {
   blank,
@@ -42,7 +43,7 @@ import {
   needOriginals,
 } from '../project';
 
-type Modal = 'projects' | 'import' | 'export' | 'settings' | 'align' | '';
+type Modal = 'projects' | 'link' | 'export' | 'settings' | 'align' | '';
 type History = { current: Project; past: Project[]; future: Project[] };
 const fresh = (current: Project): History => ({ current, past: [], future: [] });
 export function Studio() {
@@ -54,6 +55,7 @@ export function Studio() {
   const [modal, show] = useState<Modal>('');
   const [clock] = useState(() => new EditorClock());
   const [agentOpen, showAgent] = useState(false);
+  const [dropping, hover] = useState(false);
   const [ready, setReady] = useState(false);
   const [saved, setSaved] = useState('Local project');
   const [error, fail] = useState('');
@@ -223,6 +225,41 @@ export function Studio() {
     save(swap(latest.current));
     stage(undefined);
     note('Original linked');
+  };
+  /** Add files one after another. One that cannot be read does not stop the rest. */
+  const addFiles = (choose: () => Promise<string[]>) =>
+    run('Importing', async () => {
+      const chosen = await choose();
+      const failed: string[] = [];
+      for (const path of chosen) {
+        try {
+          receive(await importFile(undefined, undefined, path));
+        } catch (e) {
+          if (errorText(e) === 'Cancelled') break;
+          failed.push(path.split('/').pop() + ': ' + errorText(e));
+        }
+      }
+      if (failed.length) throw Error(failed.join(' '));
+    });
+  const dropped = useRef(addFiles);
+  dropped.current = addFiles;
+  useEffect(() => {
+    if (!desktop()) return undefined;
+    // Files dragged in from the Finder arrive as an app event, with their paths.
+    const events = [
+      listen('tauri://drag-enter', () => hover(true)),
+      listen('tauri://drag-leave', () => hover(false)),
+      listen<{ paths: string[] }>('tauri://drag-drop', ({ payload }) => {
+        hover(false);
+        if (payload.paths?.length) dropped.current(async () => payload.paths);
+      }),
+    ];
+    return () => events.forEach((u) => u.then((f) => f()).catch(() => {}));
+  }, []);
+  const removeMedia = (id: string) => {
+    const kept = p.Clips.filter((c) => c.AssetId !== id);
+    edit(withClips({ ...p, Assets: p.Assets.filter((a) => a.Id !== id) }, kept));
+    note('Removed from this project. Your file is untouched.');
   };
   const pick = (url?: string, replace?: Asset) =>
     run('Importing', async () => {
@@ -462,7 +499,9 @@ export function Studio() {
             onChange={edit}
             mediaUrl={getUrl}
             onRelink={relink}
-            onImport={() => show('import')}
+            onImport={() => addFiles(() => call<string[]>('pick_media'))}
+            onLinkImport={() => show('link')}
+            onRemove={removeMedia}
             onExport={openExport}
             onDiscover={() => setMode('youtube')}
             undo={() => restore(false)}
@@ -473,6 +512,9 @@ export function Studio() {
             mode={mode}
             onMode={setMode}
             onYouTube={addFromYouTube}
+            onWatch={(video, time) =>
+              browse({ setMode }, { video, time }).catch((e) => fail(errorText(e)))
+            }
           />
         </Box>
         <AgentPanel open={agentOpen} close={() => showAgent(false)} />
@@ -506,13 +548,29 @@ export function Studio() {
           )}
         </Sheet>
       )}
-      {modal === 'import' && (
-        <Sheet title="Import media" close={close}>
+      {dropping && (
+        <Box
+          sx={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1400,
+            display: 'grid',
+            placeItems: 'center',
+            pointerEvents: 'none',
+            border: '2px solid',
+            borderColor: 'primary.main',
+            bgcolor: 'rgba(17,20,25,0.72)',
+          }}
+        >
+          <Typography variant="h5">Drop to add to your project</Typography>
+        </Box>
+      )}
+      {modal === 'link' && (
+        <Sheet title="Add from a link" close={close}>
           <Typography variant="body2" color="text.secondary">
-            Choose video or audio on your Mac, or download a file you have permission to use from a
-            direct HTTPS address.
+            Paste the direct HTTPS address of a video, audio or picture file you may use.
           </Typography>
-          <OriginalPicker disabled={!!busy} onPick={(url) => pick(url)} />
+          <LinkField disabled={!!busy} onPick={(url) => pick(url)} />
         </Sheet>
       )}
       {modal === 'align' && pending && (

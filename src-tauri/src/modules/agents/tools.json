@@ -52,7 +52,7 @@
   },
   {
     "name": "add_youtube_clip",
-    "description": "Put a range of a YouTube video on the timeline. It plays from YouTube until the user links their own original file, which exporting needs. Until then nothing can be drawn on top of it, and its own fades and animation do not show. So for a designed look the user can see now, make it smaller with scale (0.9 or less) and put titles and graphics beside it, not over it.",
+    "description": "Put a range of a YouTube video on the timeline. In the edit it shows the video's cover picture until the user links their own original file, which exporting needs. It is a normal layer: scale it, move it, animate it and put titles or graphics over it.",
     "inputSchema": {
       "type": "object",
       "properties": {

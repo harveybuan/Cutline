@@ -15,17 +15,6 @@ pub fn youtube(u: &Url) -> bool {
             )
         )
 }
-/// The embedded player loads its own page, then YouTube's frame inside it.
-pub fn embedded(u: &Url) -> bool {
-    matches!(
-        u.as_str(),
-        "about:blank" | "https://studio.cutline.desktop/"
-    ) || u.scheme() == "https"
-        && matches!(
-            u.host_str(),
-            Some("www.youtube-nocookie.com" | "www.youtube.com")
-        )
-}
 pub fn valid_id(id: &str) -> bool {
     id.len() == 11
         && id
@@ -109,15 +98,6 @@ impl Playback {
         p.id = id;
         Ok(p)
     }
-}
-/// The embedded player that previews a YouTube clip on the timeline.
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct Cue {
-    pub id: String,
-    pub time: f64,
-    pub playing: bool,
-    pub error: i32,
 }
 /// One search result. Its words come from strangers, so they are cut short and
 /// its address must still name a real video.

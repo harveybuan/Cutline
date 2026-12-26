@@ -21,6 +21,8 @@ type Props = {
   selected?: Clip;
   mediaUrl: (assetId: string) => string;
   onImport: () => void;
+  onLinkImport: () => void;
+  onRemove: (assetId: string) => void;
   onRelink?: (assetId: string) => void;
   onAdd: (asset: Asset, time?: number, track?: number) => void;
   onSelect: (clip: Clip) => void;
@@ -47,6 +49,8 @@ export function MediaBin({
   selected,
   mediaUrl,
   onImport,
+  onLinkImport,
+  onRemove,
   onRelink,
   onAdd,
   onSelect,
@@ -60,6 +64,12 @@ export function MediaBin({
   return (
     <Stack component="aside" aria-label="Media library">
       <PanelBar icon="material-symbols:video-library-outline-rounded" title="Media">
+        <Tool
+          label="Add from a link"
+          icon="material-symbols:link-rounded"
+          onClick={onLinkImport}
+          size={18}
+        />
         <Tool
           label="Import media"
           icon="material-symbols:add-rounded"
@@ -104,7 +114,7 @@ export function MediaBin({
               Import media
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              Local file or HTTPS link
+              Choose files or drop them here
             </Typography>
           </ButtonBase>
           <Typography variant="caption" color="text.secondary" sx={{ px: 0.5, lineHeight: 1.6 }}>
@@ -220,6 +230,12 @@ export function MediaBin({
                           alt=""
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         />
+                      ) : tube ? (
+                        <img
+                          src={'https://i.ytimg.com/vi/' + asset.YouTube + '/mqdefault.jpg'}
+                          alt=""
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
                       ) : url && asset.Width ? (
                         <video
                           muted
@@ -270,6 +286,12 @@ export function MediaBin({
                       onClick={() => onRelink?.(asset.Id)}
                     />
                   )}
+                  <Tool
+                    label={'Remove ' + asset.Name + ' from this project'}
+                    icon="material-symbols:delete-outline-rounded"
+                    onClick={() => onRemove(asset.Id)}
+                    size={17}
+                  />
                 </Stack>
               );
             })}

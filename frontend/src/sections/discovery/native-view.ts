@@ -1,5 +1,5 @@
-// YouTube runs in separate native views with no access to the project. Each one is laid over an
-// empty box on the stage, so this hook keeps the view and its box in step.
+// YouTube runs in a separate native view with no access to the project. It is laid over an empty
+// box on the stage, so this hook keeps the view and its box in step.
 import type { RefObject } from 'react';
 
 import { useEffect } from 'react';
@@ -11,13 +11,11 @@ let queue = Promise.resolve();
 
 export function useNativeView(
   box: RefObject<HTMLDivElement | null>,
-  label: 'discovery' | 'player',
-  visible: boolean,
   onError: (message: string) => void
 ) {
   useEffect(() => {
     const el = box.current;
-    if (!el || !visible) return undefined;
+    if (!el) return undefined;
     let shown = false;
     let last = '';
     const where = () => {
@@ -29,7 +27,7 @@ export function useNativeView(
       last = where();
       const bounds = { x, y, width, height, viewport: window.innerHeight };
       queue = queue
-        .then(() => call('place_browser', { label, bounds, visible: show }))
+        .then(() => call('place_browser', { bounds, visible: show }))
         .catch((e) => onError(errorText(e)));
     };
     // A native view covers every HTML layer, so step aside for dialogs and menus.
@@ -58,5 +56,5 @@ export function useNativeView(
       observer.disconnect();
       place(false);
     };
-  }, [box, label, visible, onError]);
+  }, [box, onError]);
 }

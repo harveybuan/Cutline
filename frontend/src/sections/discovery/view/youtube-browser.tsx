@@ -52,7 +52,7 @@ export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
   const [video, setVideo] = useState<Playback | null>(null);
   const [start, setStart] = useState<{ id: string; at: number }>();
   const [error, fail] = useState('');
-  useNativeView(box, 'discovery', true, fail);
+  useNativeView(box, fail);
 
   useEffect(() => {
     let active = true;

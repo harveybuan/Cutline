@@ -91,7 +91,10 @@ async function paint(svg: string, width: number, height: number): Promise<string
   return canvas.toDataURL('image/png').split(',')[1];
 }
 /** Bring up the browsing view and take it somewhere. It may still be starting. */
-async function browse(host: Host, target: { video?: string; query?: string; time?: number }) {
+export async function browse(
+  host: Pick<Host, 'setMode'>,
+  target: { video?: string; query?: string; time?: number }
+) {
   host.setMode('youtube');
   let reason = 'YouTube did not open.';
   const id = await until(12, async () => {

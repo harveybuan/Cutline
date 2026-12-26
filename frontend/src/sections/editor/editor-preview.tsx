@@ -18,7 +18,6 @@ import { pose } from './editor-motion';
 import { Tool, mono, Value } from './editor-controls';
 import { usePlaying, usePosition } from './editor-clock';
 import { BrowserTools } from '../discovery/view/youtube-browser';
-import { YouTubePlayer } from '../discovery/view/youtube-player';
 import { FPS, clamp, alpha, endOf, formatTime, projectEnd } from './editor-timeline';
 
 /** The one stage shows either YouTube or the edit. */
@@ -42,10 +41,12 @@ type Props = {
   browser: ReactNode;
 };
 
+type Size = { Width: number; Height: number };
 type LayerProps = {
   clock: EditorClock;
   clip: Clip;
   asset?: Asset;
+  canvas: Size;
   url: string;
   scale: number;
   time: number;
@@ -53,7 +54,73 @@ type LayerProps = {
   onRelink?: (id: string) => void;
 };
 
-function Layer({ clock, clip, asset, url, scale, time, playing, onRelink }: LayerProps) {
+/** A YouTube clip in the edit: its cover picture and where in the video it is. */
+function Cover({
+  clip,
+  asset,
+  canvas,
+  time,
+  opacity,
+  visible,
+}: {
+  clip: Clip;
+  asset: Asset;
+  canvas: Size;
+  time: number;
+  opacity: number;
+  visible: boolean;
+}) {
+  const [sharp, setSharp] = useState(true);
+  const shape = asset.Width / asset.Height / (canvas.Width / canvas.Height);
+  const path = 'https://i.ytimg.com/vi/' + asset.YouTube;
+  return (
+    <div
+      data-layer={clip.Id}
+      style={{
+        position: 'absolute',
+        left: clip.X * 100 + '%',
+        top: clip.Y * 100 + '%',
+        width: clip.Scale * Math.min(1, shape) * 100 + '%',
+        height: clip.Scale * Math.min(1, 1 / shape) * 100 + '%',
+        transform: 'translate(-50%,-50%)',
+        overflow: 'hidden',
+        containerType: 'inline-size',
+        background: '#1C2026',
+        opacity,
+        pointerEvents: visible ? 'auto' : 'none',
+        cursor: 'move',
+        touchAction: 'none',
+      }}
+    >
+      <img
+        src={path + (sharp ? '/maxresdefault.jpg' : '/mqdefault.jpg')}
+        alt=""
+        draggable={false}
+        // A video without a large cover answers with a tiny grey one.
+        onLoad={(e) => sharp && e.currentTarget.naturalWidth < 200 && setSharp(false)}
+        onError={() => setSharp(false)}
+        style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
+      />
+      <span
+        style={{
+          position: 'absolute',
+          right: '2cqw',
+          bottom: '2cqw',
+          padding: '0.2em 0.5em',
+          borderRadius: '0.3em',
+          font: '600 max(9px, 3cqw) ' + mono,
+          color: '#fff',
+          background: 'rgba(0,0,0,0.65)',
+          pointerEvents: 'none',
+        }}
+      >
+        {formatTime(Math.max(0, time - (asset.Shift ?? 0)), 1)}
+      </span>
+    </div>
+  );
+}
+
+function Layer({ clock, clip, asset, canvas, url, scale, time, playing, onRelink }: LayerProps) {
   const media = useRef<HTMLVideoElement>(null);
   const gain = useRef<GainNode | undefined>(undefined);
   const [error, setError] = useState('');
@@ -132,6 +199,17 @@ function Layer({ clock, clip, asset, url, scale, time, playing, onRelink }: Laye
       >
         {clip.Text}
       </div>
+    );
+  if (asset?.YouTube && !url)
+    return (
+      <Cover
+        clip={clip}
+        asset={asset}
+        canvas={canvas}
+        time={target}
+        opacity={opacity}
+        visible={visible}
+      />
     );
   if (!url || error)
     return visible ? (
@@ -229,13 +307,6 @@ function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: P
     () => new Map(project.Assets.map((asset) => [asset.Id, { asset, url: mediaUrl(asset.Id) }])),
     [project.Assets, mediaUrl]
   );
-  const unlinked = (c: Clip) => !!sources.get(c.AssetId)?.asset.YouTube && !mediaUrl(c.AssetId);
-  // The player covers anything drawn above it, so graphics beside it do not replace it.
-  const top = layers.findLast((c) => {
-    const asset = sources.get(c.AssetId)?.asset;
-    return !!asset?.Width && !asset.Still && time >= c.Start && time < endOf(c);
-  });
-  const tube = top && unlinked(top) ? top : undefined;
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
       const rect = entry.contentRect;
@@ -292,7 +363,7 @@ function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: P
         onPointerCancel={() => finish(true)}
       >
         {layers
-          .filter((c) => c.Start <= time + 0.5 && endOf(c) > time - 0.1 && !unlinked(c))
+          .filter((c) => c.Start <= time + 0.5 && endOf(c) > time - 0.1)
           .map((clip) => {
             const source = sources.get(clip.AssetId);
             const at = pose(clip, time);
@@ -316,6 +387,7 @@ function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: P
                   clip={clip}
                   clock={clock}
                   asset={source?.asset}
+                  canvas={project}
                   url={source?.url ?? ''}
                   time={time}
                   playing={playing}
@@ -325,16 +397,6 @@ function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: P
               </div>
             );
           })}
-        {layers.some(unlinked) && (
-          <YouTubePlayer
-            clock={clock}
-            clip={tube}
-            asset={tube && sources.get(tube.AssetId)?.asset}
-            canvas={project}
-            time={time}
-            playing={playing}
-          />
-        )}
       </div>
     </Box>
   );

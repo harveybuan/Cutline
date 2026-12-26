@@ -46,6 +46,8 @@ type Props = {
   mediaUrl: (assetId: string) => string;
   onRelink?: (assetId: string) => void;
   onImport: () => void;
+  onLinkImport: () => void;
+  onRemove: (assetId: string) => void;
   onExport: () => void;
   onDiscover: () => void;
   undo: () => void;
@@ -55,6 +57,7 @@ type Props = {
   paused: boolean;
   mode: Mode;
   onMode: (mode: Mode) => void;
+  onWatch: (video: string, time: number) => void;
   onYouTube: (video: Playback, from: number, to: number) => void;
 };
 
@@ -66,11 +69,14 @@ export function Editor({
   mediaUrl,
   onRelink,
   onImport,
+  onLinkImport,
+  onRemove,
   onDiscover,
   paused,
   mode,
   onMode,
   onYouTube,
+  onWatch,
 }: Props) {
   const [selectedId, select] = useState<string | undefined>(() => project.Clips[0]?.Id);
   const [draft, preview] = useState<Project>();
@@ -281,6 +287,8 @@ export function Editor({
         selected={selected}
         mediaUrl={mediaUrl}
         onImport={onImport}
+        onLinkImport={onLinkImport}
+        onRemove={onRemove}
         onRelink={onRelink}
         onAdd={(asset, time, track) => {
           addMedia(asset, time, track);
@@ -318,6 +326,7 @@ export function Editor({
           onMute={(clip) => mute([clip], 'clip')}
           mediaUrl={mediaUrl}
           onLink={onRelink}
+          onWatch={onWatch}
           onClear={() => select(undefined)}
         />
       )}

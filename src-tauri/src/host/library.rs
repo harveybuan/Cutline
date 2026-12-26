@@ -63,6 +63,28 @@ pub async fn projects(
     .await
 }
 
+const MEDIA: [&str; 16] = [
+    "mp4", "mov", "m4v", "webm", "mkv", "mp3", "wav", "m4a", "aac", "flac", "aif", "aiff", "png",
+    "jpg", "jpeg", "webp",
+];
+fn files(title: &str) -> rfd::FileDialog {
+    rfd::FileDialog::new()
+        .set_title(title)
+        .add_filter("Video, audio and pictures", &MEDIA)
+}
+/// Let the user choose any number of files. Importing them is a separate step.
+#[tauri::command]
+pub async fn pick_media() -> Outcome<Vec<String>> {
+    blocking(|| {
+        Ok(files("Add media")
+            .pick_files()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|p| p.to_str().map(String::from))
+            .collect())
+    })
+    .await
+}
 /// Keep artwork that the page has drawn, so it can be imported like any other file.
 #[tauri::command]
 pub async fn save_graphic(app: AppHandle, data: String) -> Outcome<String> {
@@ -107,19 +129,7 @@ pub async fn import_media(
             }
             (p.canonicalize().map_err(msg)?, None)
         } else {
-            let p = rfd::FileDialog::new()
-                .set_title(if replace.is_some() {
-                    "Locate original media"
-                } else {
-                    "Import original media"
-                })
-                .add_filter(
-                    "Video, audio and pictures",
-                    &[
-                        "mp4", "mov", "m4v", "webm", "mkv", "mp3", "wav", "m4a", "aac", "flac",
-                        "aif", "aiff", "png", "jpg", "jpeg", "webp",
-                    ],
-                )
+            let p = files("Choose your original")
                 .pick_file()
                 .ok_or("Cancelled")?;
             (p.canonicalize().map_err(msg)?, None)

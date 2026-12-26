@@ -27,19 +27,6 @@ const SIDE: Record<string, [number, number]> = {
   slide_down: [0, 1],
 };
 
-/** The part of the canvas a clip covers, as fractions. The picture keeps its own shape. */
-export function covered(clip: Clip, asset: Size, canvas: Size) {
-  const shape = asset.Width / asset.Height / (canvas.Width / canvas.Height);
-  const side = (center: number, size: number) => {
-    const from = clamp(center - size / 2);
-    return [from, clamp(center + size / 2) - from];
-  };
-  const [left, width] = side(clip.X, clip.Scale * Math.min(1, shape));
-  const [top, height] = side(clip.Y, clip.Scale * Math.min(1, 1 / shape));
-  return { left, top, width, height };
-}
-
-type Size = { Width: number; Height: number };
 type Moving = Pick<Clip, 'Start' | 'Duration' | 'Enter' | 'Exit' | 'Drift'>;
 /** Offsets are fractions of the canvas. The clip scales around its own position. */
 export function pose(clip: Moving, time: number) {

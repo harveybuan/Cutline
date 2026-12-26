@@ -9,9 +9,6 @@ export class EditorClock {
   private playing = false;
   private frame = 0;
   private audio?: AudioContext;
-  private held = false;
-  private origin = 0;
-  private from = 0;
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -33,26 +30,6 @@ export class EditorClock {
     }
   };
 
-  /** Freeze time while a YouTube clip buffers, so the timeline never runs ahead of the picture. */
-  hold = (held: boolean) => {
-    if (this.held === held) return;
-    this.held = held;
-    this.rebase();
-  };
-
-  /** Follow the time the YouTube player really reached. */
-  follow = (time: number) => {
-    if (!this.playing || Math.abs(time - this.time) < 0.06) return;
-    this.time = round(Math.max(0, time));
-    this.rebase();
-    this.notify();
-  };
-
-  private rebase = () => {
-    this.origin = performance.now();
-    this.from = this.time;
-  };
-
   seek = (time: number) => {
     this.stop();
     this.time = round(Math.max(0, time));
@@ -69,9 +46,10 @@ export class EditorClock {
     }
     if (this.time >= end || this.time < start) this.time = start;
     this.playing = true;
-    this.rebase();
+    const origin = performance.now();
+    const from = this.time;
     const tick = (now: number) => {
-      const t = this.held ? this.time : Math.max(0, now - this.origin) / 1000 + this.from;
+      const t = Math.max(0, now - origin) / 1000 + from;
       if (t >= end) {
         this.seek(end);
         return;

@@ -68,58 +68,47 @@ export function Sheet({
     </Dialog>
   );
 }
-export function OriginalPicker({
+/** Download a file the user may use, from its direct address. */
+export function LinkField({
   onPick,
   disabled = false,
 }: {
-  onPick: (url?: string) => void;
+  onPick: (url: string) => void;
   disabled?: boolean;
 }) {
   return (
-    <Stack spacing={2}>
-      <Button
-        disabled={disabled}
-        variant="contained"
-        color="primary"
-        size="large"
-        startIcon={<Iconify icon="material-symbols:folder-open-rounded" />}
-        onClick={() => onPick()}
-      >
-        Choose original on Mac
-      </Button>
+    <Box
+      component="form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onPick(String(new FormData(e.currentTarget).get('link')).trim());
+      }}
+      sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
+    >
       <Box
-        component="form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onPick(String(new FormData(e.currentTarget).get('link')).trim());
+        component="input"
+        required
+        type="url"
+        pattern="https://.*"
+        name="link"
+        aria-label="Direct HTTPS file URL"
+        placeholder="https://…/original.mp4"
+        sx={{
+          flex: 1,
+          minWidth: 0,
+          font: 'inherit',
+          fontSize: 14,
+          color: 'text.primary',
+          bgcolor: 'background.default',
+          borderRadius: 1,
+          border: '1px solid',
+          borderColor: 'divider',
+          p: 1.25,
         }}
-        sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
-      >
-        <Box
-          component="input"
-          required
-          type="url"
-          pattern="https://.*"
-          name="link"
-          aria-label="Direct HTTPS file URL"
-          placeholder="https://…/original.mp4"
-          sx={{
-            flex: 1,
-            minWidth: 0,
-            font: 'inherit',
-            fontSize: 14,
-            color: 'text.primary',
-            bgcolor: 'background.default',
-            borderRadius: 1,
-            border: '1px solid',
-            borderColor: 'divider',
-            p: 1.25,
-          }}
-        />
-        <Button disabled={disabled} type="submit" variant="outlined">
-          Download
-        </Button>
-      </Box>
-    </Stack>
+      />
+      <Button disabled={disabled} type="submit" variant="outlined">
+        Download
+      </Button>
+    </Box>
   );
 }

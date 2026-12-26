@@ -49,6 +49,7 @@ type Props = {
   onMute: (clip: Clip) => void;
   mediaUrl: (assetId: string) => string;
   onLink?: (assetId: string) => void;
+  onWatch: (video: string, time: number) => void;
 };
 
 const ratios = [
@@ -342,6 +343,7 @@ function ClipSettings({
   onMute,
   mediaUrl,
   onLink,
+  onWatch,
 }: Omit<Props, 'selected' | 'onClear'> & { clip: Clip }) {
   const asset = project.Assets.find((a) => a.Id === clip.AssetId);
   const lane = project.Clips.filter((c) => c.Track === clip.Track).sort(
@@ -399,10 +401,10 @@ function ClipSettings({
       <Divider />
       {asset?.YouTube && !mediaUrl(asset.Id) && (
         <>
-          <Group title="Playing from YouTube">
+          <Group title="From YouTube">
             <Typography variant="caption" color="text.secondary">
-              Cut and arrange it now. Link your original file to see its audio graph, titles and
-              effects, and to export.
+              Shown as its cover picture while you edit. Link your original file to see and hear it
+              here, get its audio graph, and export.
             </Typography>
             <Button
               size="small"
@@ -412,6 +414,15 @@ function ClipSettings({
               startIcon={<Iconify icon="material-symbols:link-rounded" width={17} />}
             >
               Link original
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              color="inherit"
+              onClick={() => onWatch(asset.YouTube!, clip.Offset - (asset.Shift ?? 0))}
+              startIcon={<Iconify icon="material-symbols:smart-display-rounded" width={17} />}
+            >
+              Watch this moment
             </Button>
           </Group>
           <Divider />
@@ -699,6 +710,7 @@ export function Inspector({
   onMute,
   mediaUrl,
   onLink,
+  onWatch,
 }: Props) {
   return (
     <Stack component="aside" aria-label="Inspector">
@@ -726,6 +738,7 @@ export function Inspector({
             onMute={onMute}
             mediaUrl={mediaUrl}
             onLink={onLink}
+            onWatch={onWatch}
           />
         ) : (
           <ProjectSettings project={project} onChange={onChange} />
