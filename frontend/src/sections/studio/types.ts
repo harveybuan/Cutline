@@ -6,6 +6,12 @@ export type Asset = {
   Height: number;
   HasAudio: boolean;
   Peaks: number[];
+  /** The YouTube video this footage is from. Empty for ordinary files. */
+  YouTube?: string;
+  /** Seconds a moment falls later in the original than on YouTube. */
+  Shift?: number;
+  /** The user has lined their file up with the YouTube video. */
+  Linked?: boolean;
 };
 export type Clip = {
   Id: string;

@@ -2,7 +2,6 @@
   "name": "cutline-studio",
   "version": "0.1.0",
   "description": "Local-first video editing for macOS",
-  "license": "MIT",
   "private": true,
   "scripts": {
     "dev": "next dev -p 8082",
@@ -45,9 +44,7 @@
     "react-hook-form": "^7.58.1",
     "stylis": "^4.3.6",
     "zod": "^3.25.67",
-    "@tauri-apps/api": "^2.9.0",
-    "@xterm/addon-fit": "0.11.0",
-    "@xterm/xterm": "6.0.0"
+    "@tauri-apps/api": "^2.9.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.29.0",

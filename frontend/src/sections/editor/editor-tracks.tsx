@@ -156,6 +156,8 @@ function ClipBlock({
   const width = Math.max(3, item.Duration * scale);
   const tint = item.Text ? 'secondary' : asset?.Width ? 'info' : 'primary';
   const volume = asset?.HasAudio && asset.Peaks.length > 0;
+  // YouTube does not share its sound, so its graph appears with the linked original.
+  const silent = !!asset?.YouTube && !asset.Peaks.length;
   return (
     <Box
       role="button"
@@ -203,9 +205,9 @@ function ClipBlock({
         alignItems="center"
         spacing={0.75}
         sx={{
-          height: volume ? 22 : 1,
+          height: volume || silent ? 22 : 1,
           px: 1.25,
-          pt: volume ? 0.4 : 0,
+          pt: volume || silent ? 0.4 : 0,
           overflow: 'hidden',
           pointerEvents: 'none',
         }}
@@ -215,9 +217,11 @@ function ClipBlock({
           icon={
             item.Text
               ? 'material-symbols:title-rounded'
-              : asset?.Width
-                ? 'material-symbols:movie-outline-rounded'
-                : 'material-symbols:graphic-eq-rounded'
+              : silent
+                ? 'material-symbols:smart-display-rounded'
+                : asset?.Width
+                  ? 'material-symbols:movie-outline-rounded'
+                  : 'material-symbols:graphic-eq-rounded'
           }
         />
         <Typography
@@ -233,6 +237,14 @@ function ClipBlock({
           </Typography>
         )}
       </Stack>
+      {silent && width > 230 && (
+        <Typography
+          noWrap
+          sx={{ px: 1.25, fontSize: 10.5, color: 'text.secondary', pointerEvents: 'none' }}
+        >
+          Link your original to see its audio graph
+        </Typography>
+      )}
       {volume && (
         <Box
           sx={{

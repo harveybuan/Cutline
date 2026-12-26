@@ -1,4 +1,4 @@
-import type { Project } from '../../studio/types';
+import type { Asset, Project } from '../../studio/types';
 import type { Channel, Publish, Receipt } from '../../studio/studio-api';
 
 import { useForm } from 'react-hook-form';
@@ -25,12 +25,25 @@ import { call, media, channel, projects, errorText } from '../../studio/studio-a
 
 type Props = {
   project: Project;
+  /** YouTube videos in this edit that still need the user's own file. */
+  missing: Asset[];
+  onLink: (assetId: string) => void;
+  busy: boolean;
   receipt?: Receipt;
   close: () => void;
   settings: () => void;
   run: (p: Project, format: string, publish?: Publish, existing?: Receipt) => void;
 };
-export function ExportDialog({ project, receipt, close, settings, run }: Props) {
+export function ExportDialog({
+  project,
+  missing,
+  onLink,
+  busy,
+  receipt,
+  close,
+  settings,
+  run,
+}: Props) {
   const [review, setReview] = useState(receipt);
   const [previous, setPrevious] = useState<Receipt[]>([]);
   const [format, setFormat] = useState('mp4');
@@ -68,6 +81,34 @@ export function ExportDialog({ project, receipt, close, settings, run }: Props) 
       review
     );
   });
+  if (!review && missing.length)
+    return (
+      <Sheet title="Link your originals" close={close}>
+        <Typography variant="body2" color="text.secondary">
+          Your edit is ready. Choose your own file for each YouTube video in it. You only do this
+          once per video, and your cuts stay where they are.
+        </Typography>
+        {missing.map((asset) => (
+          <Stack key={asset.Id} direction="row" alignItems="center" spacing={1.5}>
+            <Iconify
+              icon="material-symbols:smart-display-rounded"
+              sx={{ color: 'text.secondary', flexShrink: 0 }}
+            />
+            <Typography variant="subtitle2" noWrap sx={{ flex: 1 }}>
+              {asset.Name}
+            </Typography>
+            <Button
+              variant="contained"
+              color="primary"
+              disabled={busy}
+              onClick={() => onLink(asset.Id)}
+            >
+              Choose file
+            </Button>
+          </Stack>
+        ))}
+      </Sheet>
+    );
   return (
     <Sheet title={review ? 'Review export' : 'Export project'} close={close}>
       {error && <Alert severity="error">{error}</Alert>}

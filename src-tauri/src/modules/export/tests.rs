@@ -46,6 +46,9 @@ fn add(p: &mut Project, id: &str, w: u32, h: u32, audio: bool, duration: f64) ->
             has_audio: audio,
             duration,
             peaks: vec![],
+            youtube: String::new(),
+            shift: 0.,
+            linked: false,
         });
     }
     Clip {

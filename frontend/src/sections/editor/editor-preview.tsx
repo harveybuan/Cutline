@@ -1,5 +1,5 @@
 // Composite live native media layers in the same order and output coordinates as export.
-import type { PointerEvent } from 'react';
+import type { ReactNode, PointerEvent } from 'react';
 import type { EditorClock } from './editor-clock';
 import type { Clip, Asset, Project } from '../studio/types';
 
@@ -16,7 +16,12 @@ import { Iconify } from 'src/components/iconify';
 
 import { Tool, mono, Value } from './editor-controls';
 import { usePlaying, usePosition } from './editor-clock';
+import { BrowserTools } from '../discovery/view/youtube-browser';
+import { YouTubePlayer } from '../discovery/view/youtube-player';
 import { FPS, clamp, alpha, endOf, formatTime, projectEnd } from './editor-timeline';
+
+/** The one stage shows either YouTube or the edit. */
+export type Mode = 'youtube' | 'edit';
 
 type Props = {
   project: Project;
@@ -30,6 +35,10 @@ type Props = {
   onClip: (clip: Clip, transient?: boolean) => void;
   onImport: () => void;
   onDiscover: () => void;
+  mode: Mode;
+  onMode: (mode: Mode) => void;
+  /** YouTube, shown on this same stage while the mode says so. */
+  browser: ReactNode;
 };
 
 type LayerProps = {
@@ -196,6 +205,11 @@ function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: P
     () => new Map(project.Assets.map((asset) => [asset.Id, { asset, url: mediaUrl(asset.Id) }])),
     [project.Assets, mediaUrl]
   );
+  const unlinked = (c: Clip) => !!sources.get(c.AssetId)?.asset.YouTube && !mediaUrl(c.AssetId);
+  const top = layers.findLast(
+    (c) => sources.get(c.AssetId)?.asset.Width && time >= c.Start && time < endOf(c)
+  );
+  const tube = top && unlinked(top) ? top : undefined;
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
       const rect = entry.contentRect;
@@ -252,7 +266,7 @@ function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: P
         onPointerCancel={() => finish(true)}
       >
         {layers
-          .filter((c) => c.Start <= time + 0.5 && endOf(c) > time - 0.1)
+          .filter((c) => c.Start <= time + 0.5 && endOf(c) > time - 0.1 && !unlinked(c))
           .map((clip) => {
             const source = sources.get(clip.AssetId);
             return (
@@ -269,6 +283,15 @@ function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: P
               />
             );
           })}
+        {layers.some(unlinked) && (
+          <YouTubePlayer
+            clock={clock}
+            clip={tube}
+            asset={tube && sources.get(tube.AssetId)?.asset}
+            time={time}
+            playing={playing}
+          />
+        )}
       </div>
     </Box>
   );
@@ -406,7 +429,7 @@ function Timecode({
 }
 
 export function Preview(props: Props) {
-  const { clock, project, onSeek, onToggle } = props;
+  const { clock, project, onSeek, onToggle, mode, onMode, browser } = props;
   const [expanded, expand] = useState(false);
   const playing = usePlaying(clock);
   const end = projectEnd(project.Clips);
@@ -423,7 +446,7 @@ export function Preview(props: Props) {
   return (
     <Stack
       component="section"
-      aria-label="Preview"
+      aria-label="Stage"
       sx={{
         '&&': { bgcolor: 'background.default' },
         ...(expanded && { position: 'fixed', inset: 0, zIndex: 1200 }),
@@ -435,25 +458,51 @@ export function Preview(props: Props) {
         justifyContent="space-between"
         sx={{ height: 46, px: 2, flexShrink: 0 }}
       >
-        <Typography component="h2" variant="subtitle2" sx={{ fontSize: 13 }}>
-          Preview
-        </Typography>
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          sx={{ fontVariantNumeric: 'tabular-nums' }}
-        >
-          {project.Width} × {project.Height} &nbsp; · &nbsp; {FPS} fps
-        </Typography>
+        <Stack direction="row" spacing={0.5}>
+          {(['youtube', 'edit'] as const).map((item) => (
+            <Button
+              key={item}
+              size="small"
+              aria-pressed={mode === item}
+              variant={mode === item ? 'soft' : 'text'}
+              color={mode === item ? 'primary' : 'inherit'}
+              onClick={() => onMode(item)}
+              startIcon={
+                <Iconify
+                  width={17}
+                  icon={
+                    item === 'youtube'
+                      ? 'material-symbols:smart-display-rounded'
+                      : 'material-symbols:movie-outline-rounded'
+                  }
+                />
+              }
+            >
+              {item === 'youtube' ? 'YouTube' : 'Your edit'}
+            </Button>
+          ))}
+        </Stack>
+        {mode === 'youtube' ? (
+          <BrowserTools />
+        ) : (
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ fontVariantNumeric: 'tabular-nums' }}
+          >
+            {project.Width} × {project.Height} &nbsp; · &nbsp; {FPS} fps
+          </Typography>
+        )}
       </Stack>
-      <Box sx={{ flex: 1, minHeight: 0, px: 2 }}>
-        {end ? <Composition {...props} /> : <EmptyStage {...props} />}
+      {mode === 'youtube' && browser}
+      <Box sx={{ flex: 1, minHeight: 0, px: 2, display: mode === 'edit' ? 'block' : 'none' }}>
+        {mode === 'edit' && (end ? <Composition {...props} /> : <EmptyStage {...props} />)}
       </Box>
       <Box
         sx={{
           height: 54,
           flexShrink: 0,
-          display: 'grid',
+          display: mode === 'edit' ? 'grid' : 'none',
           gridTemplateColumns: '1fr auto 1fr',
           alignItems: 'center',
           px: 1.5,

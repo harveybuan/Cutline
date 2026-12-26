@@ -296,5 +296,8 @@ pub fn probe(path: &Path, cancel: &AtomicBool) -> Outcome<Asset> {
         height,
         has_audio,
         peaks,
+        youtube: String::new(),
+        shift: 0.,
+        linked: false,
     })
 }

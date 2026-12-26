@@ -1,7 +1,8 @@
 'use client';
 
 import type { Asset, Project } from '../types';
-import type { Marks } from '../../discovery/view/youtube-dock';
+import type { Mode } from '../../editor/editor-preview';
+import type { Playback } from '../../discovery/view/youtube-browser';
 import type { Loaded, Status, Publish, Receipt, Summary, Imported } from '../studio-api';
 
 import { listen } from '@tauri-apps/api/event';
@@ -25,17 +26,21 @@ import { Iconify } from 'src/components/iconify';
 
 import { Settings } from './settings';
 import { Editor } from '../../editor/view/editor';
-import { YouTubeDock } from '../../discovery/view/youtube-dock';
 import { ExportDialog } from '../../publishing/view/export-dialog';
 import { Sheet, Action, OriginalPicker } from '../studio-controls';
-import { blank, timecode, editsText, parseTime, appendAsset } from '../project';
 import { call, media, upload, desktop, projects, errorText, importFile } from '../studio-api';
+import {
+  blank,
+  timecode,
+  editsText,
+  addYouTube,
+  appendAsset,
+  linkOriginal,
+  needOriginals,
+} from '../project';
 
 type Modal = 'projects' | 'import' | 'export' | 'settings' | 'align' | '';
 type History = { current: Project; past: Project[]; future: Project[] };
-/** The original behind a YouTube video, and how far its timing differs from the YouTube copy. */
-type Link = { asset: string; shift: number };
-const DOCK = 'cutline.youtube';
 const fresh = (current: Project): History => ({ current, past: [], future: [] });
 export function Studio() {
   const [history, setHistory] = useState(() => fresh(blank()));
@@ -51,12 +56,10 @@ export function Studio() {
   const [busy, setBusy] = useState('');
   const [progress, update] = useState<Status | null>(null);
   const [summary, list] = useState<Summary[]>([]);
-  const [marks, mark] = useState<Marks>();
-  const [links, setLinks] = useState<Record<string, Link>>({});
-  const [tube, setTube] = useState(false);
+  const [mode, setMode] = useState<Mode>('edit');
   const [pending, stage] = useState<Imported>();
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [shift, setShift] = useState('0');
+  const [after, resume] = useState<Modal>('');
   const [receipt, review] = useState<Receipt>();
   const [settingsFrom, back] = useState<Modal>('');
   const writes = useRef(Promise.resolve());
@@ -105,23 +108,16 @@ export function Studio() {
   const openProject = async (id: string) => {
     await writes.current;
     const loaded = await projects<Loaded>('open', id);
-    const stored = await projects<string | null>('marks', id);
-    setLinks((stored && JSON.parse(stored).links) || {});
     setPaths(loaded.Paths);
     setHistory(fresh(loaded.Project));
     setSaved('Saved on Mac');
     show('');
     review(undefined);
-    if (loaded.Project.Assets.some((a) => !loaded.Paths[a.Id]))
+    // An empty project starts at YouTube. Otherwise nothing loads from it until it is needed.
+    setMode(loaded.Project.Clips.length ? 'edit' : 'youtube');
+    if (loaded.Project.Assets.some((a) => !a.YouTube && !loaded.Paths[a.Id]))
       fail('Some originals are offline. Reconnect them in the media bin.');
   };
-  const dock = (open: boolean) => {
-    setTube(open);
-    localStorage.setItem(DOCK, open ? 'open' : 'closed');
-  };
-  useEffect(() => {
-    setTube(desktop() && localStorage.getItem(DOCK) !== 'closed');
-  }, []);
   useEffect(() => {
     let active = true;
     if (!desktop()) {
@@ -130,7 +126,9 @@ export function Studio() {
     }
     projects<Summary[]>('list')
       .then(async (entries) => {
-        if (active && entries.length) await openProject(entries[0].Id);
+        if (!active) return;
+        if (entries.length) await openProject(entries[0].Id);
+        else setMode('youtube');
       })
       .catch((e) => fail(errorText(e)))
       .finally(() => {
@@ -198,61 +196,60 @@ export function Studio() {
     back(modal);
     show('settings');
   };
-  const choose = (m?: Marks) => {
-    mark(m);
-    show('import');
-  };
-  const receive = (file: Imported, start = 0, end = file.Asset.Duration) => {
-    const next = appendAsset(latest.current, file.Asset, start, end);
+  const receive = (file: Imported) => {
+    const next = appendAsset(latest.current, file.Asset);
     setPaths((old) => ({ ...old, [file.Asset.Id]: file.Path }));
-    if (marks) {
-      const added = {
-        ...links,
-        [marks.id]: { asset: file.Asset.Id, shift: start - marks.from },
-      };
-      setLinks(added);
-      projects('marks', next.Id, undefined, JSON.stringify({ links: added })).catch((e) =>
-        fail(errorText(e))
-      );
-    }
     edit(next);
+    setMode('edit');
     show('');
+  };
+  const link = (file: Imported, by: number) => {
+    // Undo should step through edits, never back to a clip without its file.
+    const swap = (item: Project) => linkOriginal(item, file.Asset, by);
+    setHistory((old) => ({
+      current: swap(old.current),
+      past: old.past.map(swap),
+      future: old.future.map(swap),
+    }));
+    setPaths((old) => ({ ...old, [file.Asset.Id]: file.Path }));
+    save(swap(latest.current));
     stage(undefined);
-    mark(undefined);
+    note('Original linked');
   };
-  const original = (videoId: string) => {
-    const link = links[videoId];
-    const asset = link && p.Assets.find((a) => a.Id === link.asset);
-    return asset && paths[asset.Id] ? { asset, shift: link.shift } : undefined;
-  };
-  const addFromYouTube = (m: Marks) => {
-    const source = original(m.id);
-    if (!source) {
-      choose(m);
-      return;
-    }
+  const pick = (url?: string, replace?: Asset) =>
+    run('Importing', async () => {
+      const file = await importFile(url, replace);
+      if (!replace) {
+        receive(file);
+        return;
+      }
+      // The same file comes back as it was. Any other file has to be lined up again.
+      const same = replace.Linked && file.Asset.Linked;
+      if (!replace.YouTube || same) {
+        setPaths((old) => ({ ...old, [file.Asset.Id]: file.Path }));
+        note('Original reconnected');
+      } else if (Math.abs(file.Asset.Duration - replace.Duration) <= 1.5) link(file, 0);
+      else {
+        // A different length usually means an intro was added or removed.
+        stage(file);
+        setShift('0');
+        resume(modal);
+        show('align');
+      }
+    });
+  const relink = (id: string) =>
+    pick(
+      undefined,
+      p.Assets.find((a) => a.Id === id)
+    );
+  const addFromYouTube = (video: Playback, start: number, end: number) => {
     try {
-      edit(appendAsset(p, source.asset, m.from + source.shift, m.to + source.shift));
+      edit(addYouTube(latest.current, video, start, end));
       note('Clip added to the timeline');
     } catch (e) {
       fail(errorText(e));
     }
   };
-  const pick = (url?: string, replace?: Asset) =>
-    run('Importing', async () => {
-      const file = await importFile(url, replace);
-      if (replace) {
-        setPaths((old) => ({ ...old, [file.Asset.Id]: file.Path }));
-        note('Original reconnected');
-        return;
-      }
-      if (marks) {
-        stage(file);
-        setFrom(timecode(marks.from));
-        setTo(timecode(marks.to));
-        show('align');
-      } else receive(file);
-    });
   const send = (cut: Project, format: string, publish?: Publish, existing?: Receipt) => {
     const projectId = p.Id;
     show('');
@@ -281,6 +278,9 @@ export function Studio() {
     show('export');
   };
   const close = () => show('');
+  const linking = pending && p.Assets.find((a) => a.Id === pending.Asset.Id);
+  const firstMoment =
+    (p.Clips.find((c) => c.AssetId === linking?.Id)?.Offset ?? 0) - (linking?.Shift ?? 0);
   const openProjects = () =>
     run('Opening projects', async () => {
       await writes.current;
@@ -291,7 +291,7 @@ export function Studio() {
     const freshProject = blank();
     setHistory(fresh(freshProject));
     setPaths({});
-    setLinks({});
+    setMode('youtube');
     save(freshProject);
     show('');
   };
@@ -403,18 +403,6 @@ export function Studio() {
           action={openSettings}
         />
         <Button
-          color={tube ? 'primary' : 'inherit'}
-          variant={tube ? 'soft' : 'text'}
-          aria-pressed={tube}
-          size="small"
-          onClick={() => dock(!tube)}
-          startIcon={
-            <Iconify icon="material-symbols:smart-display-rounded" sx={{ color: '#ff6268' }} />
-          }
-        >
-          YouTube
-        </Button>
-        <Button
           variant="contained"
           color="primary"
           sx={{ px: 2.25 }}
@@ -431,32 +419,18 @@ export function Studio() {
           project={p}
           onChange={edit}
           mediaUrl={getUrl}
-          onRelink={(id) =>
-            pick(
-              undefined,
-              p.Assets.find((a) => a.Id === id)
-            )
-          }
-          onImport={() => choose()}
+          onRelink={relink}
+          onImport={() => show('import')}
           onExport={openExport}
-          onDiscover={() => dock(true)}
+          onDiscover={() => setMode('youtube')}
           undo={() => restore(false)}
           redo={() => restore(true)}
           canUndo={!!history.past.length}
           canRedo={!!history.future.length}
           paused={!!modal}
-          dock={
-            tube
-              ? (clock) => (
-                  <YouTubeDock
-                    clock={clock}
-                    linked={(id) => !!original(id)}
-                    onAdd={addFromYouTube}
-                    close={() => dock(false)}
-                  />
-                )
-              : undefined
-          }
+          mode={mode}
+          onMode={setMode}
+          onYouTube={addFromYouTube}
         />
       </Box>
       {modal === 'settings' && <Settings close={() => show(settingsFrom)} />}
@@ -489,71 +463,57 @@ export function Studio() {
         </Sheet>
       )}
       {modal === 'import' && (
-        <Sheet title={marks ? 'Link original footage' : 'Import media'} close={close}>
-          {marks && (
-            <Alert severity="info">
-              You marked {timecode(marks.from)} – {timecode(marks.to)}. Check the match before
-              adding this clip.
-            </Alert>
-          )}
+        <Sheet title="Import media" close={close}>
           <Typography variant="body2" color="text.secondary">
             Choose video or audio on your Mac, or download a file you have permission to use from a
             direct HTTPS address.
           </Typography>
           <OriginalPicker disabled={!!busy} onPick={(url) => pick(url)} />
-          {marks &&
-            p.Assets.filter((a) => paths[a.Id]).map((a) => (
-              <Button
-                key={a.Id}
-                onClick={() => {
-                  stage({ Asset: a, Path: paths[a.Id] });
-                  setFrom(timecode(marks.from));
-                  setTo(timecode(marks.to));
-                  show('align');
-                }}
-              >
-                Use {a.Name}
-              </Button>
-            ))}
         </Sheet>
       )}
       {modal === 'align' && pending && (
-        <Sheet title="Check the marked range" close={close}>
+        <Sheet title="Line up your original" close={() => show(after)}>
+          <Typography variant="body2" color="text.secondary">
+            Your file and the YouTube video have different lengths. Enter how many seconds later
+            your file reaches the same moment. Use a minus sign if it gets there earlier.
+          </Typography>
           <Box
             component="video"
+            ref={(el: HTMLVideoElement | null) => {
+              const at = firstMoment + (Number(shift) || 0);
+              if (el && Math.abs(el.currentTime - at) > 0.01 && at >= 0) el.currentTime = at;
+            }}
             src={media(pending.Path)}
             controls
             sx={{ maxHeight: 280 }}
-            onLoadedMetadata={(e) => {
-              if (parseTime(from) < pending.Asset.Duration)
-                e.currentTarget.currentTime = parseTime(from);
-            }}
           />
           <Typography variant="body2">
-            {pending.Asset.Name} · {timecode(pending.Asset.Duration)}
+            This should show {timecode(firstMoment)} of the YouTube video.
           </Typography>
-          <Stack direction="row" spacing={2}>
-            <TextField label="In" value={from} onChange={(e) => setFrom(e.target.value)} />
-            <TextField label="Out" value={to} onChange={(e) => setTo(e.target.value)} />
-          </Stack>
+          <TextField
+            label="Seconds later in your file"
+            value={shift}
+            onChange={(e) => setShift(e.target.value)}
+          />
           <Button
             variant="contained"
             color="primary"
+            disabled={!shift.trim() || !Number.isFinite(Number(shift))}
             onClick={() => {
-              try {
-                receive(pending, parseTime(from), parseTime(to));
-              } catch (e) {
-                fail(errorText(e));
-              }
+              link(pending, Number(shift));
+              show(after);
             }}
           >
-            Add range to timeline
+            Link original
           </Button>
         </Sheet>
       )}
       {modal === 'export' && (
         <ExportDialog
           project={p}
+          missing={needOriginals(p, paths)}
+          onLink={relink}
+          busy={!!busy}
           receipt={receipt}
           close={close}
           settings={openSettings}

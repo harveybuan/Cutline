@@ -2,8 +2,9 @@
 
 'use client';
 
-import type { ReactNode } from 'react';
+import type { Mode } from '../editor-preview';
 import type { Clip, Asset, Project } from '../../studio/types';
+import type { Playback } from '../../discovery/view/youtube-browser';
 
 import { useRef, useState, useEffect } from 'react';
 
@@ -16,6 +17,7 @@ import { Timeline } from '../editor-tracks';
 import { Preview } from '../editor-preview';
 import { EditorClock } from '../editor-clock';
 import { Inspector } from '../editor-inspector';
+import { YouTubeBrowser } from '../../discovery/view/youtube-browser';
 import {
   FPS,
   mark,
@@ -48,8 +50,9 @@ type Props = {
   canUndo: boolean;
   canRedo: boolean;
   paused: boolean;
-  /** Takes the media column and shares the playback clock. */
-  dock?: (clock: EditorClock) => ReactNode;
+  mode: Mode;
+  onMode: (mode: Mode) => void;
+  onYouTube: (video: Playback, from: number, to: number) => void;
 };
 
 export function Editor({
@@ -60,7 +63,9 @@ export function Editor({
   onImport,
   onDiscover,
   paused,
-  dock,
+  mode,
+  onMode,
+  onYouTube,
 }: Props) {
   const [clock] = useState(() => new EditorClock());
   const [selectedId, select] = useState<string | undefined>(() => project.Clips[0]?.Id);
@@ -176,6 +181,7 @@ export function Editor({
     }
   };
   const toggle = () => {
+    onMode('edit');
     if (clock.running()) clock.stop();
     else clock.play(end);
   };
@@ -231,6 +237,7 @@ export function Editor({
         default:
           return;
       }
+      onMode('edit');
       e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
@@ -240,18 +247,18 @@ export function Editor({
   return (
     <Box
       component="main"
+      onPointerDownCapture={(e) => {
+        // Touching a clip or the ruler means working on the edit, so bring it on stage.
+        if ((e.target as HTMLElement).closest('[data-clip], [data-ruler]')) onMode('edit');
+      }}
       sx={{
         width: 1,
         height: 1,
         display: 'grid',
         minHeight: 0,
         overflow: 'hidden',
-        gridTemplateColumns: dock
-          ? 'minmax(470px, 46vw) minmax(0, 1fr) clamp(248px, 19vw, 326px)'
-          : 'clamp(212px, 19vw, 302px) minmax(0, 1fr) clamp(248px, 21vw, 326px)',
-        gridTemplateRows: dock
-          ? 'minmax(0, 1fr) clamp(220px, 30%, 380px)'
-          : 'minmax(0, 1fr) clamp(240px, 37%, 450px)',
+        gridTemplateColumns: 'clamp(200px, 16vw, 280px) minmax(0, 1fr) clamp(248px, 19vw, 326px)',
+        gridTemplateRows: 'minmax(0, 1fr) clamp(224px, 31%, 420px)',
         gap: '1px',
         bgcolor: 'divider',
         userSelect: 'none',
@@ -263,22 +270,22 @@ export function Editor({
         },
       }}
     >
-      {dock ? (
-        dock(clock)
-      ) : (
-        <MediaBin
-          project={project}
-          selected={selected}
-          mediaUrl={mediaUrl}
-          onImport={onImport}
-          onRelink={onRelink}
-          onAdd={addMedia}
-          onSelect={(clip) => {
-            select(clip.Id);
-            seek(clip.Start);
-          }}
-        />
-      )}
+      <MediaBin
+        project={project}
+        selected={selected}
+        mediaUrl={mediaUrl}
+        onImport={onImport}
+        onRelink={onRelink}
+        onAdd={(asset, time, track) => {
+          addMedia(asset, time, track);
+          onMode('edit');
+        }}
+        onSelect={(clip) => {
+          select(clip.Id);
+          seek(clip.Start);
+          onMode('edit');
+        }}
+      />
       <Preview
         clock={clock}
         project={working}
@@ -291,6 +298,9 @@ export function Editor({
         onDiscover={onDiscover}
         onToggle={toggle}
         onSeek={seek}
+        mode={mode}
+        onMode={onMode}
+        browser={<YouTubeBrowser clock={clock} paused={paused} onAdd={onYouTube} />}
       />
       <Inspector
         clock={clock}
@@ -299,6 +309,8 @@ export function Editor({
         onChange={commit}
         onClip={changeClip}
         onMute={(clip) => mute([clip], 'clip')}
+        mediaUrl={mediaUrl}
+        onLink={onRelink}
         onClear={() => select(undefined)}
       />
       <Timeline

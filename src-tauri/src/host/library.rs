@@ -23,7 +23,6 @@ pub async fn projects(
     action: String,
     id: String,
     doc: Option<Project>,
-    marks: Option<String>,
 ) -> Outcome<Value> {
     blocking(move || {
         let state = app.state::<Desktop>();
@@ -36,19 +35,10 @@ pub async fn projects(
                 Ok(Value::Null)
             }
             "list" => Ok(json!(db.list()?)),
-            "marks" => {
-                if let Some(m) = marks {
-                    if m.len() > 65536 {
-                        return Err("Marker too large".into());
-                    }
-                    db.save_marks(&id, &m)?
-                }
-                Ok(json!(db.marks(&id)?))
-            }
             "open" => {
                 let project = db.read(&id)?;
                 let mut paths = json!({});
-                for asset in &project.assets {
+                for asset in project.assets.iter().filter(|a| a.exportable()) {
                     if let Ok((path, digest)) = db.source(&asset.id) {
                         if path.is_file() && fingerprint(&path).is_ok_and(|v| v == digest) {
                             paths[&asset.id] = json!(grant(&app, &path)?)
@@ -109,13 +99,26 @@ pub async fn import_media(
             job.set(0.8);
             let digest = fingerprint(&path)?;
             let mut asset = if let Some(a) = replace {
-                let (_, expected) = db.source(&a.id)?;
-                if digest != expected {
+                let known = db.source(&a.id);
+                let same = known
+                    .as_ref()
+                    .is_ok_and(|(_, expected)| *expected == digest);
+                // An abandoned attempt records the file but not its details, so read it again.
+                if same && a.exportable() {
+                    a
+                } else if !a.youtube.is_empty() {
+                    // The user says which file is behind a YouTube clip, and may correct it.
+                    Asset {
+                        id: a.id,
+                        youtube: a.youtube,
+                        ..probe(&path, &job.cancel)?
+                    }
+                } else {
+                    known?;
                     return Err(
                         "This is a different file. Locate the original to preserve timing.".into(),
                     );
                 }
-                a
             } else {
                 probe(&path, &job.cancel)?
             };

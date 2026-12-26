@@ -6,6 +6,9 @@ import {
   parseTime,
   timecode,
   editsText,
+  addYouTube,
+  linkOriginal,
+  needOriginals,
   prepareRender,
 } from '../src/sections/studio/project.ts';
 const file = {
@@ -48,4 +51,30 @@ test('mark times round trip and reject invalid clocks', () => {
   assert.equal(parseTime(timecode(3671.43)), 3671.43);
   assert.ok(Number.isNaN(parseTime('0:70')));
   assert.ok(Number.isNaN(parseTime('-1')));
+});
+const video = { Id: 'abcdefghij1', Title: 'Dr. Who talks', Duration: 100 };
+test('YouTube ranges become clips that share one asset per video', () => {
+  let p = addYouTube(blank(), video, 40, 30);
+  assert.equal(p.Name, 'Dr. Who talks');
+  assert.deepEqual([p.Clips[0].Offset, p.Clips[0].Duration], [30, 10]);
+  p = addYouTube(p, video, 95, 130);
+  assert.equal(p.Assets.length, 1);
+  assert.deepEqual([p.Clips[1].Start, p.Clips[1].Offset, p.Clips[1].Duration], [10, 95, 5]);
+  assert.equal(needOriginals(p, {}).length, 1);
+  assert.equal(needOriginals(p, { [p.Assets[0].Id]: '/x.mp4' }).length, 0);
+});
+test('linking an original keeps every clip on the same moment', () => {
+  const p = addYouTube(blank(), video, 30, 40);
+  const own = { ...file, Id: p.Assets[0].Id, Duration: 110 };
+  const linked = linkOriginal(p, own, 10);
+  assert.deepEqual([linked.Clips[0].Offset, linked.Clips[0].Duration], [40, 10]);
+  assert.equal(linked.Assets[0].Linked, true);
+  assert.equal(linked.Assets[0].YouTube, video.Id);
+  assert.equal(linked.Assets[0].Name, 'Dr. Who talks');
+  assert.deepEqual(linked.Assets[0].Peaks, [1, 0]);
+  // Later clips from YouTube land on the original with the same shift, and a correction moves them back.
+  assert.equal(addYouTube(linked, video, 50, 60).Clips[1].Offset, 60);
+  assert.equal(linkOriginal(linked, own, 4).Clips[0].Offset, 34);
+  // A shorter original trims a clip instead of pointing past its end.
+  assert.equal(linkOriginal(p, { ...own, Duration: 35 }, 0).Clips[0].Duration, 5);
 });

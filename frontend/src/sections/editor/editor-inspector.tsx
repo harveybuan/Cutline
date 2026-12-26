@@ -44,6 +44,8 @@ type Props = {
   onClip: (clip: Clip, transient?: boolean) => void;
   onClear: () => void;
   onMute: (clip: Clip) => void;
+  mediaUrl: (assetId: string) => string;
+  onLink?: (assetId: string) => void;
 };
 
 const ratios = [
@@ -303,6 +305,8 @@ function ClipSettings({
   onClip,
   onChange,
   onMute,
+  mediaUrl,
+  onLink,
 }: Omit<Props, 'selected' | 'onClear'> & { clip: Clip }) {
   const asset = project.Assets.find((a) => a.Id === clip.AssetId);
   const lane = project.Clips.filter((c) => c.Track === clip.Track).sort(
@@ -358,6 +362,26 @@ function ClipSettings({
         </Typography>
       </Stack>
       <Divider />
+      {asset?.YouTube && !mediaUrl(asset.Id) && (
+        <>
+          <Group title="Playing from YouTube">
+            <Typography variant="caption" color="text.secondary">
+              Cut and arrange it now. Link your original file to see its audio graph, titles and
+              effects, and to export.
+            </Typography>
+            <Button
+              size="small"
+              variant="soft"
+              color="primary"
+              onClick={() => onLink?.(asset.Id)}
+              startIcon={<Iconify icon="material-symbols:link-rounded" width={17} />}
+            >
+              Link original
+            </Button>
+          </Group>
+          <Divider />
+        </>
+      )}
       {clip.Text && (
         <>
           <Group title="Title">
@@ -603,7 +627,17 @@ function ClipSettings({
   );
 }
 
-export function Inspector({ project, selected, clock, onChange, onClip, onClear, onMute }: Props) {
+export function Inspector({
+  project,
+  selected,
+  clock,
+  onChange,
+  onClip,
+  onClear,
+  onMute,
+  mediaUrl,
+  onLink,
+}: Props) {
   return (
     <Stack component="aside" aria-label="Inspector">
       <PanelBar title="Inspector" icon="material-symbols:tune-rounded">
@@ -628,6 +662,8 @@ export function Inspector({ project, selected, clock, onChange, onClip, onClear,
             onChange={onChange}
             onClip={onClip}
             onMute={onMute}
+            mediaUrl={mediaUrl}
+            onLink={onLink}
           />
         ) : (
           <ProjectSettings project={project} onChange={onChange} />

@@ -49,6 +49,54 @@ function clipOf(a: Asset, start: number, from: number, to: number): Clip {
     FontSize: 64,
   };
 }
+/** Put a range of a YouTube video on the timeline. It previews there until its original is linked. */
+export function addYouTube(
+  p: Project,
+  video: { Id: string; Title: string; Duration: number },
+  a: number,
+  b: number
+): Project {
+  const known = p.Assets.find((item) => item.YouTube === video.Id);
+  const asset: Asset = known ?? {
+    Id: crypto.randomUUID(),
+    Name: video.Title || 'YouTube video',
+    Duration: video.Duration,
+    Width: 1920,
+    Height: 1080,
+    HasAudio: true,
+    Peaks: [],
+    YouTube: video.Id,
+    Shift: 0,
+  };
+  const shift = asset.Shift ?? 0;
+  const from = Math.max(0, Math.min(a, b) + shift);
+  const to = Math.min(asset.Duration, Math.max(a, b) + shift);
+  const next = appendAsset(p, asset, from, to);
+  return !p.Assets.length && p.Name === 'Untitled project' ? { ...next, Name: asset.Name } : next;
+}
+/** Swap a YouTube preview for the user's own file. Every clip keeps showing the same moment. */
+export function linkOriginal(p: Project, file: Asset, shift: number): Project {
+  const old = p.Assets.find((a) => a.Id === file.Id);
+  const delta = shift - (old?.Shift ?? 0);
+  return {
+    ...p,
+    Assets: p.Assets.map((a) =>
+      a.Id === file.Id
+        ? { ...file, Name: a.Name, YouTube: a.YouTube, Shift: shift, Linked: true }
+        : a
+    ),
+    Clips: p.Clips.map((c) => {
+      if (c.AssetId !== file.Id) return c;
+      const Offset = Math.max(0, Math.min(c.Offset + delta, file.Duration - 0.05));
+      const Duration = Math.min(c.Duration, file.Duration - Offset);
+      const FadeIn = Math.min(c.FadeIn, Duration);
+      return { ...c, Offset, Duration, FadeIn, FadeOut: Math.min(c.FadeOut, Duration - FadeIn) };
+    }),
+  };
+}
+/** YouTube clips whose original is still needed before this edit can be exported. */
+export const needOriginals = (p: Project, paths: Record<string, string>) =>
+  p.Assets.filter((a) => a.YouTube && !paths[a.Id] && p.Clips.some((c) => c.AssetId === a.Id));
 export function appendAsset(p: Project, a: Asset, from = 0, to = a.Duration): Project {
   const name =
     p.Assets.length === 0 && p.Name === 'Untitled project'

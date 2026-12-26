@@ -1,5 +1,5 @@
 use crate::shared::{msg, Asset, Outcome, Project};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -21,7 +21,6 @@ impl Store {
  CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,updated INTEGER NOT NULL,doc TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY,path TEXT NOT NULL,digest TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS renders(id TEXT PRIMARY KEY,path TEXT NOT NULL,digest TEXT NOT NULL,project TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS markers(id TEXT PRIMARY KEY,doc TEXT NOT NULL);
  PRAGMA user_version=1;").map_err(msg)?;
         Ok(Self(db))
     }
@@ -65,21 +64,6 @@ impl Store {
             })
             .map_err(|_| "Relink the missing original before exporting.".to_string())?;
         Ok((PathBuf::from(p), h))
-    }
-    pub fn marks(&self, id: &str) -> Outcome<Option<String>> {
-        self.0
-            .query_row("SELECT doc FROM markers WHERE id=?1", [id], |r| r.get(0))
-            .optional()
-            .map_err(msg)
-    }
-    pub fn save_marks(&self, id: &str, doc: &str) -> Outcome<()> {
-        self.0
-            .execute(
-                "INSERT OR REPLACE INTO markers VALUES (?1,?2)",
-                params![id, doc],
-            )
-            .map_err(msg)?;
-        Ok(())
     }
 }
 impl Store {

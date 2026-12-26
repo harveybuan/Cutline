@@ -22,8 +22,8 @@ export type Publish = {
 };
 export type Status = { Stage: string; Percent: number };
 export type Credentials = { Upload: boolean };
-export const projects = <T = void>(action: string, id = '', doc?: Project, marks?: string) =>
-  call<T>('projects', { action, id, doc: doc ?? null, marks: marks ?? null });
+export const projects = <T = void>(action: string, id = '', doc?: Project) =>
+  call<T>('projects', { action, id, doc: doc ?? null });
 export const settings = (update?: { client: string; secret: string }, reset = false) =>
   call<Credentials>('credentials', { update: update ?? null, reset });
 export const channel = (action = 'current') => call<Channel | null>('channel', { action });

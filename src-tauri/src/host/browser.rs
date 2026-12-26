@@ -1,5 +1,5 @@
 use crate::{
-    modules::discovery::domain::{video_url, youtube, Playback},
+    modules::discovery::domain::{embedded, valid_id, video_url, youtube, Cue, Playback},
     shared::{msg, Outcome},
 };
 use serde::Deserialize;
@@ -9,6 +9,7 @@ use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, Rect, Webview, WebviewUrl,
 };
 const TAB: &str = "discovery";
+const PLAYER: &str = "player";
 const HOME: &str = "https://www.youtube.com/";
 /// The dock is narrower than a browser window. This keeps YouTube's full search bar.
 const ZOOM: f64 = 0.8;
@@ -40,66 +41,89 @@ impl Bounds {
         })
     }
 }
-fn tab(app: &AppHandle) -> Outcome<Webview> {
-    app.get_webview(TAB).ok_or("YouTube is closed.".into())
+fn view(app: &AppHandle, label: &str) -> Outcome<Webview> {
+    app.get_webview(label)
+        .ok_or("YouTube is not open yet.".into())
 }
-/// Dock YouTube beside the editor. The page stays loaded while it is hidden, so
-/// a dialog or the media panel never loses the user's place in a video.
+/// Place one of the two native YouTube views over the editor's stage. Each stays
+/// loaded while hidden, so switching never loses the user's place.
 #[tauri::command]
-pub async fn place_browser(app: AppHandle, bounds: Bounds, visible: bool) -> Outcome<()> {
+pub async fn place_browser(
+    app: AppHandle,
+    label: String,
+    bounds: Bounds,
+    visible: bool,
+) -> Outcome<()> {
+    if label != TAB && label != PLAYER {
+        return Err("Unknown view".into());
+    }
     let rect = bounds.rect(&app)?;
-    if let Some(w) = app.get_webview(TAB) {
+    if let Some(w) = app.get_webview(&label) {
         w.set_bounds(rect).map_err(msg)?;
         return if visible { w.show() } else { w.hide() }.map_err(msg);
     }
     if !visible {
         return Ok(());
     }
-    let view = WebviewBuilder::new(TAB, WebviewUrl::External(HOME.parse().map_err(msg)?))
+    let player = label == PLAYER;
+    let url = if player { "about:blank" } else { HOME };
+    let builder = WebviewBuilder::new(&label, WebviewUrl::External(url.parse().map_err(msg)?))
         .incognito(true)
         .on_download(|_, _| false)
         .on_new_window(|_, _| NewWindowResponse::Deny)
-        .on_navigation(youtube);
-    app.get_window("workspace")
+        .on_navigation(move |u| if player { embedded(u) } else { youtube(u) });
+    let w = app
+        .get_window("workspace")
         .ok_or("Window unavailable")?
-        .add_child(view, rect.position, rect.size)
-        .map_err(msg)?
-        .set_zoom(ZOOM)
-        .map_err(msg)
+        .add_child(builder, rect.position, rect.size)
+        .map_err(msg)?;
+    if !player {
+        return w.set_zoom(ZOOM).map_err(msg);
+    }
+    let html = std::ffi::CString::new(include_str!("player.html")).map_err(msg)?;
+    w.with_webview(move |v| {
+        extern "C" {
+            fn cutline_load_player(handle: *mut std::ffi::c_void, html: *const std::ffi::c_char);
+        }
+        // SAFETY: wry hands out a live WKWebView on the main thread, and the
+        // adapter copies the terminated string before it returns.
+        unsafe { cutline_load_player(v.inner(), html.as_ptr()) }
+    })
+    .map_err(msg)
+}
+/// Pages answer through a callback on the main thread. Wait for it elsewhere.
+async fn ask(w: Webview, script: String) -> Outcome<String> {
+    let (tx, rx) = mpsc::channel();
+    w.eval_with_callback(script, move |reply| {
+        let _ = tx.send(reply);
+    })
+    .map_err(msg)?;
+    super::blocking(move || {
+        rx.recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "YouTube is still loading.".into())
+    })
+    .await
 }
 /// Read the playhead. The page supplies only numbers and a title. Which video it
 /// is comes from the address that the native view reports.
 #[tauri::command]
 pub async fn browser_state(app: AppHandle) -> Outcome<Option<Playback>> {
-    let w = tab(&app)?;
+    let w = view(&app, TAB)?;
     let Ok((id, _)) = video_url(w.url().map_err(msg)?.as_str()) else {
         return Ok(None);
     };
-    let (tx, rx) = mpsc::channel();
-    w.eval_with_callback(
-        format!(
-            "(() => {{ const v = {FIND}; return {{ Title: document.title,\
-             Time: v ? v.currentTime : 0,\
-             Duration: v && isFinite(v.duration) ? v.duration : 0,\
-             Playing: !!v && !v.paused,\
-             Ad: !!document.querySelector('.ad-showing') }}; }})()"
-        ),
-        move |reply| {
-            let _ = tx.send(reply);
-        },
-    )
-    .map_err(msg)?;
-    super::blocking(move || {
-        let reply = rx
-            .recv_timeout(Duration::from_secs(2))
-            .map_err(|_| "YouTube is still loading.")?;
-        Playback::read(id, &reply).map(Some)
-    })
-    .await
+    let script = format!(
+        "(() => {{ const v = {FIND}; return {{ Title: document.title,\
+         Time: v ? v.currentTime : 0,\
+         Duration: v && isFinite(v.duration) ? v.duration : 0,\
+         Playing: !!v && !v.paused,\
+         Ad: !!document.querySelector('.ad-showing') }}; }})()"
+    );
+    Playback::read(id, &ask(w, script).await?).map(Some)
 }
 #[tauri::command]
 pub async fn browser_action(app: AppHandle, action: String) -> Outcome<()> {
-    let w = tab(&app)?;
+    let w = view(&app, TAB)?;
     match action.as_str() {
         "back" => w.eval("history.back()"),
         "forward" => w.eval("history.forward()"),
@@ -108,6 +132,34 @@ pub async fn browser_action(app: AppHandle, action: String) -> Outcome<()> {
         _ => return Err("Unknown browser action".into()),
     }
     .map_err(msg)
+}
+/// Move the embedded player to the timeline's playhead.
+#[tauri::command]
+pub async fn cue_player(
+    app: AppHandle,
+    id: String,
+    time: f64,
+    play: bool,
+    volume: f64,
+) -> Outcome<()> {
+    if !valid_id(&id) || !time.is_finite() || !volume.is_finite() {
+        return Err("Invalid YouTube clip".into());
+    }
+    let (time, volume) = (time.clamp(0., 86400.), volume.clamp(0., 1.));
+    view(&app, PLAYER)?
+        .eval(format!(
+            "window.cue && cue('{id}', {time:.3}, {play}, {volume:.3})"
+        ))
+        .map_err(msg)
+}
+#[tauri::command]
+pub async fn player_state(app: AppHandle) -> Outcome<Cue> {
+    let reply = ask(
+        view(&app, PLAYER)?,
+        "window.state ? state() : null".to_string(),
+    )
+    .await?;
+    serde_json::from_str(&reply).map_err(|_| "The YouTube player is still loading.".into())
 }
 #[cfg(test)]
 mod tests {

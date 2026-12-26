@@ -29,6 +29,8 @@ pub fn run() {
             browser::place_browser,
             browser::browser_state,
             browser::browser_action,
+            browser::cue_player,
+            browser::player_state,
             config::credentials,
             library::projects,
             library::import_media,

@@ -135,10 +135,12 @@ export function MediaBin({
           <Stack sx={{ minHeight: 0, overflowY: 'auto', px: 1, gap: 0.375 }}>
             {assets.map((asset) => {
               const url = mediaUrl(asset.Id);
+              const tube = !url && !!asset.YouTube;
+              const usable = !!url || tube;
               const active = selected?.AssetId === asset.Id;
               const existing = project.Clips.find((c) => c.AssetId === asset.Id);
               const choose = () => {
-                if (!url) onRelink?.(asset.Id);
+                if (!usable) onRelink?.(asset.Id);
                 else if (existing) onSelect(existing);
                 else onAdd(asset);
               };
@@ -157,7 +159,7 @@ export function MediaBin({
                   })}
                 >
                   <ButtonBase
-                    title={url ? asset.Name + ' · Drag to a track' : 'Reconnect ' + asset.Name}
+                    title={usable ? asset.Name + ' · Drag to a track' : 'Reconnect ' + asset.Name}
                     onPointerDown={(e) => {
                       if (e.button === 0) {
                         origin.current = { x: e.clientX, y: e.clientY };
@@ -166,7 +168,7 @@ export function MediaBin({
                     }}
                     onPointerMove={(e) => {
                       if (
-                        url &&
+                        usable &&
                         e.currentTarget.hasPointerCapture(e.pointerId) &&
                         (drag ||
                           Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) >
@@ -195,7 +197,7 @@ export function MediaBin({
                       textAlign: 'left',
                       borderRadius: 1,
                       touchAction: 'none',
-                      cursor: url ? 'grab' : 'pointer',
+                      cursor: usable ? 'grab' : 'pointer',
                     }}
                   >
                     <Box
@@ -225,9 +227,11 @@ export function MediaBin({
                           icon={
                             url
                               ? 'material-symbols:graphic-eq-rounded'
-                              : 'material-symbols:link-off-rounded'
+                              : tube
+                                ? 'material-symbols:smart-display-rounded'
+                                : 'material-symbols:link-off-rounded'
                           }
-                          sx={{ color: url ? 'primary.main' : 'warning.main' }}
+                          sx={{ color: usable ? 'primary.main' : 'warning.main' }}
                         />
                       )}
                     </Box>
@@ -237,10 +241,12 @@ export function MediaBin({
                       </Typography>
                       <Typography
                         variant="caption"
-                        color={url ? 'text.secondary' : 'warning.main'}
+                        color={usable ? 'text.secondary' : 'warning.main'}
                         sx={{ fontSize: 10.5, fontFamily: mono }}
                       >
-                        {url ? formatTime(asset.Duration, 0) : 'Reconnect'}
+                        {usable
+                          ? formatTime(asset.Duration, 0) + (tube ? ' · YouTube' : '')
+                          : 'Reconnect'}
                       </Typography>
                     </Box>
                   </ButtonBase>
@@ -252,7 +258,7 @@ export function MediaBin({
                     />
                   ) : (
                     <Tool
-                      label="Reconnect original"
+                      label={tube ? 'Link original' : 'Reconnect original'}
                       icon="material-symbols:link-rounded"
                       onClick={() => onRelink?.(asset.Id)}
                     />

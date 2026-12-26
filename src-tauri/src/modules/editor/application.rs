@@ -1,4 +1,7 @@
-use crate::shared::{Outcome, Project};
+use crate::{
+    modules::discovery::domain::valid_id,
+    shared::{Outcome, Project},
+};
 use std::collections::HashSet;
 pub fn validate(p: &Project, render: bool) -> Outcome<()> {
     if p.id.is_empty()
@@ -18,6 +21,8 @@ pub fn validate(p: &Project, render: bool) -> Outcome<()> {
             || asset.duration <= 0.
             || asset.duration > 86400.
             || asset.peaks.len() > 50000
+            || !asset.shift.is_finite()
+            || !(asset.youtube.is_empty() || valid_id(&asset.youtube))
         {
             return Err("Invalid source media.".into());
         }
@@ -55,6 +60,9 @@ pub fn validate(p: &Project, render: bool) -> Outcome<()> {
                 .iter()
                 .find(|a| a.id == c.asset_id)
                 .ok_or("Missing media reference")?;
+            if render && !a.exportable() {
+                return Err(format!("Link your original of {} first.", a.name));
+            }
             if c.offset + c.duration > a.duration + 0.002 {
                 return Err(format!("Clip exceeds the duration of {}.", a.name));
             }
@@ -71,4 +79,28 @@ pub fn validate(p: &Project, render: bool) -> Outcome<()> {
         return Err("Select a nonempty range inside the timeline.".into());
     }
     Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::validate;
+    use crate::shared::Project;
+    #[test]
+    fn never_exports_a_youtube_clip_before_its_original_is_confirmed() {
+        let project = |linked: bool| -> Project {
+            serde_json::from_value(serde_json::json!({
+                "Id":"p","Name":"n","Width":1920,"Height":1080,"In":0,"Out":0,
+                "Assets":[{"Id":"a","Name":"Talk","Duration":100,"Width":1920,"Height":1080,
+                    "HasAudio":true,"Peaks":[],"YouTube":"abcdefghij1","Shift":0,"Linked":linked}],
+                "Clips":[{"Id":"c","AssetId":"a","Track":1,"Start":0,"Offset":5,"Duration":5,
+                    "Volume":1,"FadeIn":0,"FadeOut":0,"X":0.5,"Y":0.5,"Scale":1,"Text":"",
+                    "Color":"#ffffff","FontSize":64}]
+            }))
+            .unwrap()
+        };
+        assert!(validate(&project(false), false).is_ok());
+        assert!(validate(&project(false), true)
+            .unwrap_err()
+            .contains("Talk"));
+        assert!(validate(&project(true), true).is_ok());
+    }
 }

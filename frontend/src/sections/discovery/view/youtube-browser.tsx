@@ -1,0 +1,171 @@
+// The real YouTube site on the stage. Mark a start and an end while a video plays and the clip
+// goes straight to the timeline.
+import type { EditorClock } from '../../editor/editor-clock';
+
+import { useRef, useState, useEffect } from 'react';
+
+import { Box, Stack, Button, Typography } from '@mui/material';
+
+import { Iconify } from 'src/components/iconify';
+
+import { useNativeView } from '../native-view';
+import { Tool, mono } from '../../editor/editor-controls';
+import { call, errorText } from '../../studio/studio-api';
+import { formatTime } from '../../editor/editor-timeline';
+
+export type Playback = {
+  Id: string;
+  Title: string;
+  Time: number;
+  Duration: number;
+  Playing: boolean;
+  Ad: boolean;
+};
+type Props = {
+  clock: EditorClock;
+  paused: boolean;
+  onAdd: (video: Playback, from: number, to: number) => void;
+};
+const read = () => call<Playback | null>('browser_state');
+const act = (action: string) => call('browser_action', { action }).catch(() => {});
+
+export function BrowserTools() {
+  return (
+    <Stack direction="row">
+      <Tool label="Back" icon="material-symbols:arrow-back-rounded" onClick={() => act('back')} />
+      <Tool
+        label="Forward"
+        icon="material-symbols:arrow-forward-rounded"
+        onClick={() => act('forward')}
+      />
+      <Tool
+        label="YouTube home"
+        icon="material-symbols:home-outline-rounded"
+        onClick={() => act('home')}
+      />
+    </Stack>
+  );
+}
+
+export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const [video, setVideo] = useState<Playback | null>(null);
+  const [start, setStart] = useState<{ id: string; at: number }>();
+  const [error, fail] = useState('');
+  useNativeView(box, 'discovery', true, fail);
+
+  useEffect(() => {
+    let active = true;
+    let reading = false;
+    const timer = setInterval(async () => {
+      if (reading) return;
+      reading = true;
+      try {
+        const next = await read();
+        if (!active) return;
+        if (next?.Playing) clock.stop();
+        setVideo(next);
+      } catch {
+        // The page can be between two addresses. The next reading tries again.
+      } finally {
+        reading = false;
+      }
+    }, 200);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      act('pause');
+    };
+  }, [clock]);
+  useEffect(() => {
+    if (paused) act('pause');
+  }, [paused]);
+
+  // Ask the player at the moment of the click. The displayed time trails it.
+  const now = async (apply: (at: Playback) => void) => {
+    try {
+      const at = await read();
+      if (at && !at.Ad && at.Duration) apply(at);
+    } catch (e) {
+      fail(errorText(e));
+    }
+  };
+  const begin = () => now((at) => setStart({ id: at.Id, at: at.Time }));
+  const finish = () =>
+    now((at) => {
+      if (start?.id === at.Id && Math.abs(at.Time - start.at) >= 0.1) onAdd(at, start.at, at.Time);
+      setStart(undefined);
+    });
+  const ready = !!video && !video.Ad && video.Duration > 0;
+  const clipping = ready && start?.id === video.Id;
+
+  return (
+    <>
+      <Box
+        ref={box}
+        sx={{ flex: 1, minHeight: 0, display: 'grid', placeItems: 'center', bgcolor: '#000' }}
+      >
+        <Typography variant="caption" color="text.secondary">
+          {error}
+        </Typography>
+      </Box>
+      <Stack
+        direction="row"
+        alignItems="center"
+        spacing={1}
+        sx={{ height: 54, px: 2, flexShrink: 0 }}
+      >
+        <Typography noWrap sx={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600 }}>
+          {video?.Title || 'Search or open a video, then clip it here'}
+        </Typography>
+        {video && (
+          <Typography
+            noWrap
+            sx={{
+              fontFamily: mono,
+              fontSize: 11.5,
+              color: clipping ? 'primary.main' : 'text.secondary',
+            }}
+          >
+            {video.Ad
+              ? 'Ad playing'
+              : clipping
+                ? 'Clip ' + formatTime(Math.abs(video.Time - start.at), 1)
+                : formatTime(video.Time, 0) + ' / ' + formatTime(video.Duration, 0)}
+          </Typography>
+        )}
+        {clipping ? (
+          <Button size="small" color="inherit" onClick={() => setStart(undefined)}>
+            Cancel
+          </Button>
+        ) : (
+          <Button
+            size="small"
+            color="inherit"
+            disabled={!ready}
+            onClick={() => now((at) => onAdd(at, 0, at.Duration))}
+          >
+            Add whole video
+          </Button>
+        )}
+        <Button
+          size="small"
+          variant="contained"
+          color="primary"
+          disabled={!ready}
+          onClick={clipping ? finish : begin}
+          startIcon={
+            <Iconify
+              icon={
+                clipping ? 'material-symbols:add-rounded' : 'material-symbols:content-cut-rounded'
+              }
+              width={17}
+            />
+          }
+        >
+          {clipping ? 'End clip' : 'Start clip'}
+        </Button>
+      </Stack>
+    </>
+  );
+}

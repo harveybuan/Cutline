@@ -25,6 +25,16 @@ pub struct Asset {
     pub height: u32,
     pub has_audio: bool,
     pub peaks: Vec<f64>,
+    /// The YouTube video this footage is from. It previews there until the
+    /// user links an original, which is what the timeline exports.
+    #[serde(rename = "YouTube", default)]
+    pub youtube: String,
+    /// How much later a moment falls in the original than on YouTube.
+    #[serde(default)]
+    pub shift: f64,
+    /// Set once the user has lined their file up with the YouTube video.
+    #[serde(default)]
+    pub linked: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -46,6 +56,12 @@ pub struct Clip {
     pub font_size: u32,
 }
 
+impl Asset {
+    /// A YouTube clip has no usable file until its timing has been confirmed.
+    pub fn exportable(&self) -> bool {
+        self.youtube.is_empty() || self.linked
+    }
+}
 pub fn tool(name: &str) -> PathBuf {
     let sibling = std::env::current_exe()
         .unwrap_or_default()
