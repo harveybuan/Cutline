@@ -1,0 +1,69 @@
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub assets: Vec<Asset>,
+    pub clips: Vec<Clip>,
+    #[serde(rename = "In")]
+    pub start: f64,
+    #[serde(rename = "Out")]
+    pub end: f64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Asset {
+    pub id: String,
+    pub name: String,
+    pub duration: f64,
+    pub width: u32,
+    pub height: u32,
+    pub has_audio: bool,
+    pub peaks: Vec<f64>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Clip {
+    pub id: String,
+    pub asset_id: String,
+    pub track: u32,
+    pub start: f64,
+    pub offset: f64,
+    pub duration: f64,
+    pub volume: f64,
+    pub fade_in: f64,
+    pub fade_out: f64,
+    pub x: f64,
+    pub y: f64,
+    pub scale: f64,
+    pub text: String,
+    pub color: String,
+    pub font_size: u32,
+}
+
+pub fn tool(name: &str) -> PathBuf {
+    let sibling = std::env::current_exe()
+        .unwrap_or_default()
+        .with_file_name(name);
+    if sibling.is_file() {
+        return sibling;
+    }
+    for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        let path = PathBuf::from(dir).join(name);
+        if path.is_file() {
+            return path;
+        }
+    }
+    PathBuf::from(name)
+}
+pub type Outcome<T> = Result<T, String>;
+pub fn msg(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+pub type Sources = std::collections::HashMap<String, PathBuf>;
+pub const MEDIA_FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,mp3,wav,aac,matroska,webm,flac,aiff";

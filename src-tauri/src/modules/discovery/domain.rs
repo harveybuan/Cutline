@@ -1,0 +1,101 @@
+use crate::shared::Outcome;
+use serde::{Deserialize, Serialize};
+use url::Url;
+pub fn youtube(u: &Url) -> bool {
+    u.scheme() == "https"
+        && u.port().is_none()
+        && matches!(
+            u.host_str(),
+            Some(
+                "www.youtube.com"
+                    | "m.youtube.com"
+                    | "youtube.com"
+                    | "youtu.be"
+                    | "music.youtube.com"
+            )
+        )
+}
+pub fn valid_id(id: &str) -> bool {
+    id.len() == 11
+        && id
+            .bytes()
+            .all(|x| x.is_ascii_alphanumeric() || x == b'_' || x == b'-')
+}
+fn seconds(s: &str) -> u64 {
+    let mut total = 0u64;
+    let mut part = 0u64;
+    for b in s.bytes() {
+        match b {
+            b'0'..=b'9' => part = (part * 10 + u64::from(b - b'0')).min(86400),
+            b'h' | b'm' | b's' => {
+                total += part
+                    * match b {
+                        b'h' => 3600,
+                        b'm' => 60,
+                        _ => 1,
+                    };
+                part = 0
+            }
+            _ => return 0,
+        }
+    }
+    (total + part).min(86400)
+}
+pub fn video_url(s: &str) -> Outcome<(String, u64)> {
+    let invalid = "Choose a YouTube watch, Shorts or share link.";
+    let u = Url::parse(s.trim()).map_err(|_| invalid)?;
+    if !youtube(&u) {
+        return Err(invalid.into());
+    }
+    let query = |key: &str| {
+        u.query_pairs()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.to_string())
+    };
+    let parts: Vec<_> = u.path().trim_matches('/').split('/').collect();
+    let id = match (u.host_str(), parts.as_slice()) {
+        (Some("youtu.be"), [id]) => id.to_string(),
+        (_, ["watch"]) => query("v").ok_or(invalid)?,
+        (_, ["shorts" | "embed" | "live", id]) => id.to_string(),
+        _ => return Err(invalid.into()),
+    };
+    if !valid_id(&id) {
+        return Err(invalid.into());
+    }
+    Ok((
+        id,
+        query("t")
+            .or_else(|| query("start"))
+            .map_or(0, |v| seconds(&v)),
+    ))
+}
+/// What the docked YouTube page is showing. The page is untrusted, so its
+/// numbers are bounded and its title is cut to a sensible length.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Playback {
+    #[serde(skip_deserializing)]
+    pub id: String,
+    pub title: String,
+    pub time: f64,
+    pub duration: f64,
+    pub playing: bool,
+    pub ad: bool,
+}
+impl Playback {
+    pub fn read(id: String, reply: &str) -> Outcome<Self> {
+        let mut p: Self =
+            serde_json::from_str(reply).map_err(|_| "Cannot read the YouTube player.")?;
+        let title = p.title.trim().trim_end_matches(" - YouTube");
+        // YouTube puts an unread count such as "(3) " before the title.
+        let title = match title.strip_prefix('(').and_then(|s| s.split_once(") ")) {
+            Some((n, rest)) if n.bytes().all(|b| b.is_ascii_digit() || b == b'+') => rest,
+            _ => title,
+        };
+        p.title = title.chars().take(200).collect();
+        p.time = p.time.clamp(0., 86400.);
+        p.duration = p.duration.clamp(0., 86400.);
+        p.id = id;
+        Ok(p)
+    }
+}

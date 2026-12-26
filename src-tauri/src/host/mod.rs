@@ -1,0 +1,82 @@
+mod browser;
+mod config;
+mod jobs;
+mod library;
+mod menu;
+use crate::{
+    modules::projects::infrastructure::Store,
+    shared::{msg, Outcome},
+};
+use std::path::PathBuf;
+use tauri::{webview::WebviewBuilder, window::WindowBuilder, LogicalPosition, Manager, WebviewUrl};
+pub struct Desktop {
+    pub root: PathBuf,
+    pub jobs: jobs::Jobs,
+}
+impl Desktop {
+    pub fn store(&self) -> Outcome<Store> {
+        Store::open(&self.root)
+    }
+}
+pub async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Outcome<T> + Send + 'static,
+) -> Outcome<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(msg)?
+}
+pub fn run() {
+    let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
+        Box::new(tauri::generate_handler![
+            browser::place_browser,
+            browser::browser_state,
+            browser::browser_action,
+            config::credentials,
+            library::projects,
+            library::import_media,
+            jobs::cancel,
+            jobs::progress,
+            jobs::export_media,
+            jobs::channel,
+            jobs::publish,
+            jobs::reveal
+        ]);
+    tauri::Builder::default()
+        .menu(menu::build)
+        .on_menu_event(menu::dispatch)
+        .setup(|app| {
+            let root = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&root)?;
+            app.manage(Desktop {
+                root,
+                jobs: jobs::Jobs::default(),
+            });
+            let window = WindowBuilder::new(app, "workspace")
+                .title("Cutline")
+                .inner_size(1440., 900.)
+                .min_inner_size(1080., 740.)
+                .center()
+                .build()?;
+            let main = WebviewBuilder::new("main", WebviewUrl::App("index.html".into()))
+                .auto_resize()
+                .on_navigation(|u| {
+                    u.scheme() == "tauri" && u.host_str() == Some("localhost")
+                        || cfg!(debug_assertions)
+                            && u.scheme() == "http"
+                            && u.host_str() == Some("localhost")
+                            && u.port() == Some(8082)
+                });
+            window.add_child(main, LogicalPosition::new(0., 0.), window.inner_size()?)?;
+            Ok(())
+        })
+        .invoke_handler(move |invoke| {
+            if invoke.message.webview_ref().label() != "main" {
+                invoke
+                    .resolver
+                    .reject("Desktop commands are unavailable here");
+                true
+            } else {
+                handler(invoke)
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("Cutline desktop runtime failed");
+}

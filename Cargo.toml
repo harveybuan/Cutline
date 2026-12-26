@@ -1,0 +1,13 @@
+[workspace]
+members = ["src-tauri"]
+resolver = "2"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+
+# Stripping can leave a build-time library that macOS 27 refuses to load.
+[profile.release.build-override]
+strip = false

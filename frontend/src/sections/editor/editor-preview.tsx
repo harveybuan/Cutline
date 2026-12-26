@@ -1,0 +1,531 @@
+// Composite live native media layers in the same order and output coordinates as export.
+import type { PointerEvent } from 'react';
+import type { EditorClock } from './editor-clock';
+import type { Clip, Asset, Project } from '../studio/types';
+
+import { varAlpha } from 'minimal-shared/utils';
+import { useRef, useMemo, useState, useEffect } from 'react';
+
+import Box from '@mui/material/Box';
+import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
+import IconButton from '@mui/material/IconButton';
+import Typography from '@mui/material/Typography';
+
+import { Iconify } from 'src/components/iconify';
+
+import { Tool, mono, Value } from './editor-controls';
+import { usePlaying, usePosition } from './editor-clock';
+import { FPS, clamp, alpha, endOf, formatTime, projectEnd } from './editor-timeline';
+
+type Props = {
+  project: Project;
+  selected?: Clip;
+  clock: EditorClock;
+  mediaUrl: (id: string) => string;
+  onToggle: () => void;
+  onSeek: (n: number) => void;
+  onRelink?: (id: string) => void;
+  onSelect: (id: string) => void;
+  onClip: (clip: Clip, transient?: boolean) => void;
+  onImport: () => void;
+  onDiscover: () => void;
+};
+
+type LayerProps = {
+  clock: EditorClock;
+  clip: Clip;
+  asset?: Asset;
+  url: string;
+  scale: number;
+  time: number;
+  playing: boolean;
+  onRelink?: (id: string) => void;
+};
+
+function Layer({ clock, clip, asset, url, scale, time, playing, onRelink }: LayerProps) {
+  const media = useRef<HTMLVideoElement>(null);
+  const gain = useRef<GainNode | undefined>(undefined);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(false);
+  const visible = time >= clip.Start && time < endOf(clip);
+  const opacity = alpha(clip, time);
+  const shouldPlay = visible && playing;
+  const target = clip.Offset + clamp(time - clip.Start, 0, clip.Duration);
+  const volume = asset?.HasAudio ? opacity * clip.Volume : 0;
+
+  useEffect(() => {
+    const el = media.current;
+    return () => {
+      el?.pause();
+      gain.current?.disconnect();
+      gain.current = undefined;
+    };
+  }, []);
+
+  useEffect(() => {
+    const el = media.current;
+    if (!el || !url) return undefined;
+    // Avoid resetting the decoder on every tick. Only resync on seek, a cut or sustained drift.
+    const sync = () => {
+      if (
+        el.readyState >= 1 &&
+        (!shouldPlay || !el.seeking) &&
+        Math.abs(el.currentTime - target) > (shouldPlay ? 0.12 : 0.001)
+      ) {
+        el.currentTime = target;
+      }
+      const ctx = clock.context();
+      if (ctx && volume > 1 && !gain.current && !retry) {
+        const amp = ctx.createGain();
+        ctx.createMediaElementSource(el).connect(amp);
+        amp.connect(ctx.destination);
+        gain.current = amp;
+      }
+      if (gain.current) gain.current.gain.value = volume;
+      el.volume = gain.current ? 1 : clamp(volume);
+      el.muted = !volume;
+      if (!shouldPlay) el.pause();
+      else if (el.paused && !error) {
+        void el.play().catch((reason) => {
+          if (reason.name !== 'AbortError' && el === media.current)
+            setError('Playback unavailable');
+        });
+      }
+    };
+    sync();
+    el.addEventListener('loadedmetadata', sync);
+    return () => el.removeEventListener('loadedmetadata', sync);
+  }, [target, shouldPlay, clock, url, volume, error, retry]);
+
+  if (clip.Text)
+    return (
+      <div
+        data-layer={clip.Id}
+        style={{
+          position: 'absolute',
+          top: clip.Y * 100 + '%',
+          left: clip.X * 100 + '%',
+          transform: 'translate(-50%,-50%)',
+          color: clip.Color,
+          fontFamily: '"Helvetica Neue", Helvetica, sans-serif',
+          fontSize: clip.FontSize * scale,
+          fontWeight: 700,
+          lineHeight: 1.2,
+          textAlign: 'center',
+          whiteSpace: 'pre',
+          opacity,
+          pointerEvents: visible ? 'auto' : 'none',
+          cursor: 'move',
+          touchAction: 'none',
+        }}
+      >
+        {clip.Text}
+      </div>
+    );
+  if (!url || error)
+    return visible ? (
+      <Stack
+        alignItems="center"
+        spacing={1}
+        sx={{
+          position: 'absolute',
+          inset: 0,
+          justifyContent: 'center',
+          bgcolor: 'background.default',
+        }}
+      >
+        <Iconify
+          icon="material-symbols:link-off-rounded"
+          width={26}
+          sx={{ color: 'warning.main' }}
+        />
+        <Typography variant="body2">{error || 'Original offline'}</Typography>
+        <Typography variant="caption" color="text.secondary">
+          {asset?.Name}
+        </Typography>
+        {onRelink && (
+          <Button size="small" onClick={() => onRelink(clip.AssetId)}>
+            Reconnect original
+          </Button>
+        )}
+      </Stack>
+    ) : null;
+
+  return (
+    <video
+      key={String(retry)}
+      ref={media}
+      crossOrigin={retry ? undefined : 'anonymous'}
+      src={url}
+      playsInline
+      preload="auto"
+      data-layer={asset?.Width ? clip.Id : undefined}
+      onError={() => {
+        if (!retry) setRetry(true);
+        else setError('Cannot preview this format');
+      }}
+      style={{
+        position: 'absolute',
+        objectFit: 'contain',
+        left: clip.X * 100 + '%',
+        top: clip.Y * 100 + '%',
+        width: '100%',
+        height: '100%',
+        transform: 'translate(-50%,-50%) scale(' + clip.Scale + ')',
+        opacity: asset?.Width ? opacity : 0,
+        pointerEvents: asset?.Width && visible ? 'auto' : 'none',
+        cursor: 'move',
+        touchAction: 'none',
+        background: 'transparent',
+      }}
+    />
+  );
+}
+
+function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: Props) {
+  const frame = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ clip: Clip; x: number; y: number; next?: Clip } | undefined>(undefined);
+  const [scale, resize] = useState(0);
+  const playing = usePlaying(clock);
+  const position = usePosition(clock);
+  const layers = useMemo(() => [...project.Clips].sort((a, b) => a.Track - b.Track), [project]);
+  const end = useMemo(() => projectEnd(layers), [layers]);
+  const time = Math.min(position, Math.max(0, end - 0.001));
+  const sources = useMemo(
+    () => new Map(project.Assets.map((asset) => [asset.Id, { asset, url: mediaUrl(asset.Id) }])),
+    [project.Assets, mediaUrl]
+  );
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const rect = entry.contentRect;
+      resize(Math.min(rect.width / project.Width, rect.height / project.Height));
+    });
+    if (frame.current) observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, [project.Height, project.Width]);
+
+  const start = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const clip = layers.find((c) => c.Id === (event.target as HTMLElement).dataset.layer);
+    if (!clip) return;
+    clock.stop();
+    onSelect(clip.Id);
+    drag.current = { clip, x: event.clientX, y: event.clientY };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const move = (event: PointerEvent<HTMLDivElement>) => {
+    const state = drag.current;
+    if (!state) return;
+    const dx = event.clientX - state.x,
+      dy = event.clientY - state.y;
+    if (!state.next && Math.hypot(dx, dy) < 2) return;
+    state.next = {
+      ...state.clip,
+      X: clamp(state.clip.X + dx / (scale * project.Width)),
+      Y: clamp(state.clip.Y + dy / (scale * project.Height)),
+    };
+    onClip(state.next, true);
+  };
+  const finish = (cancel: boolean) => {
+    const state = drag.current;
+    if (state?.next) onClip(cancel ? state.clip : state.next);
+    drag.current = undefined;
+  };
+
+  return (
+    <Box
+      ref={frame}
+      sx={{ height: 1, width: 1, display: 'grid', placeItems: 'center', overflow: 'hidden' }}
+    >
+      <div
+        style={{
+          position: 'relative',
+          width: scale * project.Width,
+          height: scale * project.Height,
+          background: '#000',
+          overflow: 'hidden',
+        }}
+        onPointerDown={start}
+        onPointerMove={move}
+        onPointerUp={() => finish(false)}
+        onPointerCancel={() => finish(true)}
+      >
+        {layers
+          .filter((c) => c.Start <= time + 0.5 && endOf(c) > time - 0.1)
+          .map((clip) => {
+            const source = sources.get(clip.AssetId);
+            return (
+              <Layer
+                key={clip.Id + '-' + source?.url}
+                clip={clip}
+                clock={clock}
+                asset={source?.asset}
+                url={source?.url ?? ''}
+                time={time}
+                playing={playing}
+                scale={scale}
+                onRelink={onRelink}
+              />
+            );
+          })}
+      </div>
+    </Box>
+  );
+}
+
+function EmptyStage({ onDiscover, onImport }: Pick<Props, 'onDiscover' | 'onImport'>) {
+  return (
+    <Stack
+      direction="column"
+      alignItems="center"
+      justifyContent="center"
+      sx={(theme) => ({
+        height: 1,
+        position: 'relative',
+        overflow: 'hidden',
+        borderRadius: 1.5,
+        border: '1px solid',
+        borderColor: 'divider',
+        backgroundImage:
+          'radial-gradient(ellipse at 50% 10%, ' +
+          varAlpha(theme.vars.palette.primary.mainChannel, 0.07) +
+          ', transparent 70%), radial-gradient(' +
+          varAlpha(theme.vars.palette.grey['500Channel'], 0.12) +
+          ' 0.8px, transparent 0.8px)',
+        backgroundSize: '100% 100%, 16px 16px',
+      })}
+    >
+      <Box
+        sx={{
+          position: 'relative',
+          width: 102,
+          height: 58,
+          display: 'grid',
+          placeItems: 'center',
+          mb: 2,
+        }}
+      >
+        {[-14, 14, 0].map((angle) => (
+          <Box
+            key={angle}
+            sx={(theme) => ({
+              position: 'absolute',
+              width: 72,
+              height: 48,
+              border: '1px solid',
+              borderRadius: 1.4,
+              transform:
+                'translate(' +
+                angle * 1.2 +
+                'px, ' +
+                (angle ? 0 : 4) +
+                'px) rotate(' +
+                angle +
+                'deg)',
+              borderColor: varAlpha(theme.vars.palette.primary.mainChannel, angle ? 0.35 : 0.75),
+              bgcolor: 'background.paper',
+              display: 'grid',
+              placeItems: 'center',
+              color: 'primary.main',
+              backgroundImage:
+                'linear-gradient(140deg, ' +
+                varAlpha(theme.vars.palette.primary.mainChannel, angle ? 0.07 : 0.22) +
+                ', transparent)',
+              boxShadow: angle ? 0 : 6,
+            })}
+          >
+            {!angle && <Iconify icon="material-symbols:play-arrow-rounded" width={32} />}
+          </Box>
+        ))}
+      </Box>
+      <Typography variant="h6" sx={{ fontSize: 18 }}>
+        Start your edit
+      </Typography>
+      <Typography
+        variant="body2"
+        color="text.secondary"
+        sx={{ fontSize: 12.5, mt: 0.5, textAlign: 'center', px: 2 }}
+      >
+        Use an original file or mark a moment on YouTube.
+      </Typography>
+      <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
+        <Button
+          color="primary"
+          variant="contained"
+          size="small"
+          onClick={onImport}
+          startIcon={<Iconify icon="material-symbols:add-rounded" width={17} />}
+        >
+          Import media
+        </Button>
+        <Button
+          color="inherit"
+          variant="outlined"
+          size="small"
+          onClick={onDiscover}
+          startIcon={<Iconify icon="material-symbols:youtube-video-rounded" width={18} />}
+        >
+          Find on YouTube
+        </Button>
+      </Stack>
+    </Stack>
+  );
+}
+
+function Timecode({
+  clock,
+  end,
+  onSeek,
+}: {
+  clock: EditorClock;
+  end: number;
+  onSeek: Props['onSeek'];
+}) {
+  const time = usePosition(clock);
+  return (
+    <Stack
+      direction="row"
+      alignItems="center"
+      sx={{ fontSize: 11, color: 'text.secondary', fontFamily: mono }}
+    >
+      <Value
+        inline
+        time
+        value={time}
+        label="Playhead time"
+        max={end}
+        onCommit={onSeek}
+        step={1 / FPS}
+      />
+      <Box component="span" sx={{ '@media (max-width:1120px)': { display: 'none' } }}>
+        / {formatTime(end, 0)}
+      </Box>
+    </Stack>
+  );
+}
+
+export function Preview(props: Props) {
+  const { clock, project, onSeek, onToggle } = props;
+  const [expanded, expand] = useState(false);
+  const playing = usePlaying(clock);
+  const end = projectEnd(project.Clips);
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && expanded) {
+        e.preventDefault();
+        expand(false);
+      }
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [expanded]);
+  return (
+    <Stack
+      component="section"
+      aria-label="Preview"
+      sx={{
+        '&&': { bgcolor: 'background.default' },
+        ...(expanded && { position: 'fixed', inset: 0, zIndex: 1200 }),
+      }}
+    >
+      <Stack
+        direction="row"
+        alignItems="center"
+        justifyContent="space-between"
+        sx={{ height: 46, px: 2, flexShrink: 0 }}
+      >
+        <Typography component="h2" variant="subtitle2" sx={{ fontSize: 13 }}>
+          Preview
+        </Typography>
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ fontVariantNumeric: 'tabular-nums' }}
+        >
+          {project.Width} × {project.Height} &nbsp; · &nbsp; {FPS} fps
+        </Typography>
+      </Stack>
+      <Box sx={{ flex: 1, minHeight: 0, px: 2 }}>
+        {end ? <Composition {...props} /> : <EmptyStage {...props} />}
+      </Box>
+      <Box
+        sx={{
+          height: 54,
+          flexShrink: 0,
+          display: 'grid',
+          gridTemplateColumns: '1fr auto 1fr',
+          alignItems: 'center',
+          px: 1.5,
+        }}
+      >
+        <Timecode clock={clock} end={end} onSeek={onSeek} />
+        <Stack direction="row" alignItems="center" spacing={0.25}>
+          <Tool
+            disabled={!end}
+            label="Go to start · Home"
+            icon="material-symbols:skip-previous-rounded"
+            onClick={() => onSeek(0)}
+            size={21}
+          />
+          <Tool
+            disabled={!end}
+            label="Previous frame · ←"
+            icon="material-symbols:chevron-left-rounded"
+            onClick={() => onSeek(clock.read() - 1 / FPS)}
+            size={22}
+          />
+          <IconButton
+            disabled={!end}
+            size="small"
+            aria-label={playing ? 'Pause' : 'Play'}
+            title="Play or pause · Space"
+            onClick={onToggle}
+            sx={{
+              width: 34,
+              height: 34,
+              color: 'primary.contrastText',
+              bgcolor: 'primary.main',
+              '&:hover': { bgcolor: 'primary.light' },
+              '&.Mui-disabled': { bgcolor: 'action.disabledBackground', color: 'text.secondary' },
+            }}
+          >
+            <Iconify
+              icon={
+                playing ? 'material-symbols:pause-rounded' : 'material-symbols:play-arrow-rounded'
+              }
+              width={23}
+            />
+          </IconButton>
+          <Tool
+            disabled={!end}
+            label="Next frame · →"
+            icon="material-symbols:chevron-right-rounded"
+            onClick={() => onSeek(clock.read() + 1 / FPS)}
+            size={22}
+          />
+          <Tool
+            disabled={!end}
+            label="Go to end · End"
+            icon="material-symbols:skip-next-rounded"
+            onClick={() => onSeek(end)}
+            size={21}
+          />
+        </Stack>
+        <Box sx={{ justifySelf: 'end' }}>
+          <Tool
+            disabled={!end}
+            label={expanded ? 'Exit expanded preview · Esc' : 'Expand preview'}
+            icon={
+              expanded
+                ? 'material-symbols:fullscreen-exit-rounded'
+                : 'material-symbols:fullscreen-rounded'
+            }
+            onClick={() => expand((v) => !v)}
+            size={21}
+          />
+        </Box>
+      </Box>
+    </Stack>
+  );
+}

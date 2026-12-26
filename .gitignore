@@ -1,0 +1,25 @@
+.DS_Store
+
+# Local build caches and outputs
+.build/
+target/
+dist/
+src-tauri/gen/
+src-tauri/bin/
+frontend/node_modules
+frontend/.next
+frontend/out
+
+# Local environment and notes
+.env*
+!.env.example
+*.log
+/HANDOFF.md
+frontend/.project-docs
+
+# Personal tooling / agent state
+.claude/
+frontend/.claude/
+.harness-mem/
+.playwright-mcp/
+.superpowers/

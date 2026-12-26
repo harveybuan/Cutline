@@ -1,0 +1,6 @@
+{
+ "identifier": "cutline-editor",
+ "description":"Only the local editing surface receives desktop IPC.",
+ "webviews":["main"],
+ "permissions":["core:event:allow-listen","core:event:allow-unlisten"]
+}

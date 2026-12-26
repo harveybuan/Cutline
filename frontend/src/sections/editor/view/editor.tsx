@@ -1,0 +1,325 @@
+// Coordinates project edits, undo boundaries, playback and shortcuts below the application header.
+
+'use client';
+
+import type { ReactNode } from 'react';
+import type { Clip, Asset, Project } from '../../studio/types';
+
+import { useRef, useState, useEffect } from 'react';
+
+import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
+import Snackbar from '@mui/material/Snackbar';
+
+import { MediaBin } from '../editor-media';
+import { Timeline } from '../editor-tracks';
+import { Preview } from '../editor-preview';
+import { EditorClock } from '../editor-clock';
+import { Inspector } from '../editor-inspector';
+import {
+  FPS,
+  mark,
+  clamp,
+  endOf,
+  split,
+  clipAt,
+  MAX_END,
+  makeClip,
+  canSplit,
+  MAX_CLIPS,
+  MAX_TRACK,
+  makeTitle,
+  withClips,
+  projectEnd,
+  toggleMuted,
+  withDuration,
+} from '../editor-timeline';
+
+type Props = {
+  project: Project;
+  onChange: (next: Project) => void;
+  mediaUrl: (assetId: string) => string;
+  onRelink?: (assetId: string) => void;
+  onImport: () => void;
+  onExport: () => void;
+  onDiscover: () => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  paused: boolean;
+  /** Takes the media column and shares the playback clock. */
+  dock?: (clock: EditorClock) => ReactNode;
+};
+
+export function Editor({
+  project,
+  onChange,
+  mediaUrl,
+  onRelink,
+  onImport,
+  onDiscover,
+  paused,
+  dock,
+}: Props) {
+  const [clock] = useState(() => new EditorClock());
+  const [selectedId, select] = useState<string | undefined>(() => project.Clips[0]?.Id);
+  const [draft, preview] = useState<Project>();
+  const [message, notify] = useState('');
+  const trackVolumes = useRef(new Map<string, number>());
+  const clipVolumes = useRef(new Map<string, number>());
+  const prevAssets = useRef(project.Assets.length);
+  const working = draft ?? project;
+  const selected = working.Clips.find((clip) => clip.Id === selectedId);
+  const end = projectEnd(project.Clips);
+  const seek = (time: number) => clock.seek(clamp(time, 0, end));
+
+  useEffect(() => {
+    const stopOnHide = () => {
+      if (document.hidden) clock.stop();
+    };
+    document.addEventListener('visibilitychange', stopOnHide);
+    return () => {
+      document.removeEventListener('visibilitychange', stopOnHide);
+      clock.dispose();
+    };
+  }, [clock]);
+  useEffect(() => {
+    if (paused) clock.stop();
+  }, [clock, paused]);
+  useEffect(() => {
+    preview(undefined);
+    if (project.Assets.length > prevAssets.current) {
+      const added = project.Clips.at(-1);
+      select(added?.Id);
+      if (added) clock.seek(added.Start);
+    } else if (clock.read() > end) clock.seek(end);
+    prevAssets.current = project.Assets.length;
+  }, [project, clock, end]);
+
+  const commit = (next: Project) => {
+    clock.stop();
+    preview(undefined);
+    if (projectEnd(next.Clips) > MAX_END) {
+      notify('The timeline can be up to 24 hours long.');
+      return;
+    }
+    if (next.Clips.length > MAX_CLIPS) {
+      notify('This timeline has reached its clip limit.');
+      return;
+    }
+    onChange(next);
+  };
+
+  const changeClip = (updated: Clip, transient = false) => {
+    clock.stop();
+    const result = withClips(
+      project,
+      project.Clips.map((c) => (c.Id === updated.Id ? updated : c))
+    );
+    if (transient) preview(result);
+    else commit(result);
+  };
+
+  const mute = (clips: Clip[], scope: 'track' | 'clip') => {
+    const remembered = scope === 'track' ? trackVolumes.current : clipVolumes.current;
+    commit({ ...project, Clips: toggleMuted(project.Clips, clips, remembered) });
+  };
+  const append = (clip: Clip) => {
+    if (endOf(clip) > MAX_END || project.Clips.length >= MAX_CLIPS) {
+      notify('A project can contain up to 1,000 clips and run for 24 hours.');
+      return;
+    }
+    commit(withClips(project, [...project.Clips, clip]));
+    select(clip.Id);
+    clock.seek(clip.Start);
+  };
+
+  const addMedia = (asset: Asset, time = end, track = asset.Width ? 1 : 0) =>
+    append(makeClip(asset, time, track));
+  const addTitle = () => {
+    const at = Math.min(MAX_END - 4, clock.read());
+    const track = Math.max(
+      1,
+      ...project.Clips.filter((c) => c.Start < at + 4 && endOf(c) > at).map((c) => c.Track)
+    );
+    const clip = makeTitle(at, Math.min(track + 1, MAX_TRACK));
+    append(withDuration(clip, end - at >= 0.05 ? Math.min(4, end - at) : 4));
+  };
+  const duplicate = () => {
+    if (selected) append({ ...selected, Id: crypto.randomUUID(), Start: endOf(selected) });
+  };
+  const remove = () => {
+    if (!selected) return;
+    const clips = project.Clips.filter((c) => c.Id !== selected.Id);
+    select(undefined);
+    commit(withClips(project, clips));
+  };
+  const cut = () => {
+    const time = clock.read();
+    const target = selected ?? clipAt(project.Clips, time);
+    if (!target || !canSplit(target, time) || project.Clips.length >= MAX_CLIPS) return;
+    const halves = split(target, time);
+    select(halves[1].Id);
+    commit(
+      withClips(
+        project,
+        project.Clips.flatMap((c) => (c.Id === target.Id ? halves : [c]))
+      )
+    );
+  };
+  const setMark = (side: 'In' | 'Out', time = clock.read()) => {
+    if (end) {
+      const range = mark(project, side, time, end);
+      commit({ ...project, ...range });
+      seek(range[side]);
+    }
+  };
+  const toggle = () => {
+    if (clock.running()) clock.stop();
+    else clock.play(end);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (paused || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey)
+        return;
+      if (
+        (e.target as HTMLElement)?.closest(
+          'input, textarea, [contenteditable], [role="dialog"], [role="menu"], [role="listbox"]'
+        )
+      )
+        return;
+      switch (e.key.toLowerCase()) {
+        case ' ':
+          if (!e.repeat) toggle();
+          break;
+        case 'arrowleft':
+          seek(clock.read() - (e.shiftKey ? 1 : 1 / FPS));
+          break;
+        case 'arrowright':
+          seek(clock.read() + (e.shiftKey ? 1 : 1 / FPS));
+          break;
+        case 'home':
+          seek(0);
+          break;
+        case 'end':
+          seek(end);
+          break;
+        case 'i':
+          setMark('In');
+          break;
+        case 'o':
+          setMark('Out');
+          break;
+        case 's':
+          if (!e.repeat) cut();
+          break;
+        case 't':
+          if (!e.repeat) addTitle();
+          break;
+        case 'd':
+          if (!e.repeat) duplicate();
+          break;
+        case 'backspace':
+        case 'delete':
+          remove();
+          break;
+        case 'escape':
+          select(undefined);
+          break;
+        default:
+          return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  return (
+    <Box
+      component="main"
+      sx={{
+        width: 1,
+        height: 1,
+        display: 'grid',
+        minHeight: 0,
+        overflow: 'hidden',
+        gridTemplateColumns: dock
+          ? 'minmax(470px, 46vw) minmax(0, 1fr) clamp(248px, 19vw, 326px)'
+          : 'clamp(212px, 19vw, 302px) minmax(0, 1fr) clamp(248px, 21vw, 326px)',
+        gridTemplateRows: dock
+          ? 'minmax(0, 1fr) clamp(220px, 30%, 380px)'
+          : 'minmax(0, 1fr) clamp(240px, 37%, 450px)',
+        gap: '1px',
+        bgcolor: 'divider',
+        userSelect: 'none',
+        '& > section, & > aside': {
+          minWidth: 0,
+          minHeight: 0,
+          overflow: 'hidden',
+          bgcolor: 'background.paper',
+        },
+      }}
+    >
+      {dock ? (
+        dock(clock)
+      ) : (
+        <MediaBin
+          project={project}
+          selected={selected}
+          mediaUrl={mediaUrl}
+          onImport={onImport}
+          onRelink={onRelink}
+          onAdd={addMedia}
+          onSelect={(clip) => {
+            select(clip.Id);
+            seek(clip.Start);
+          }}
+        />
+      )}
+      <Preview
+        clock={clock}
+        project={working}
+        selected={selected}
+        mediaUrl={mediaUrl}
+        onRelink={onRelink}
+        onSelect={select}
+        onClip={changeClip}
+        onImport={onImport}
+        onDiscover={onDiscover}
+        onToggle={toggle}
+        onSeek={seek}
+      />
+      <Inspector
+        clock={clock}
+        project={working}
+        selected={selected}
+        onChange={commit}
+        onClip={changeClip}
+        onMute={(clip) => mute([clip], 'clip')}
+        onClear={() => select(undefined)}
+      />
+      <Timeline
+        clock={clock}
+        project={working}
+        selected={selected}
+        onSelect={select}
+        onChange={commit}
+        onDraft={preview}
+        onMark={setMark}
+        onCut={cut}
+        onDuplicate={duplicate}
+        onRemove={remove}
+        onTitle={addTitle}
+        onMute={(clips) => mute(clips, 'track')}
+      />
+      <Snackbar open={!!message} onClose={() => notify('')} autoHideDuration={4000}>
+        <Alert severity="info" onClose={() => notify('')}>
+          {message}
+        </Alert>
+      </Snackbar>
+    </Box>
+  );
+}
