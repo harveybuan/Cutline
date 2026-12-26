@@ -369,6 +369,7 @@ export function Studio() {
     );
   return (
     <Stack
+      data-app=""
       sx={{
         height: '100dvh',
         overflow: 'hidden',

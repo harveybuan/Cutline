@@ -32,6 +32,10 @@ pub fn run() {
             browser::browser_state,
             browser::browser_action,
             browser::browser_open,
+            browser::place_player,
+            browser::cue_player,
+            browser::player_state,
+            browser::skip_ad,
             browser::browser_results,
             agent::agent_reply,
             agent::agent_launch,
@@ -72,6 +76,8 @@ pub fn run() {
                 .min_inner_size(1080., 740.)
                 .center()
                 .build()?;
+            // Seen for a moment wherever the page is clear.
+            window.set_background_color(Some(tauri::window::Color(17, 20, 25, 255)))?;
             let main = WebviewBuilder::new("main", WebviewUrl::App("index.html".into()))
                 .auto_resize()
                 .on_navigation(|u| {

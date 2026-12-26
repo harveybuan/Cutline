@@ -145,3 +145,16 @@ impl Found {
             .collect())
     }
 }
+/// The video that plays a YouTube clip on the timeline.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Cue {
+    #[serde(skip_deserializing)]
+    pub id: String,
+    pub cued: bool,
+    pub time: f64,
+    pub playing: bool,
+    pub ready: bool,
+    pub ad: bool,
+    pub skip: bool,
+}

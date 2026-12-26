@@ -20,3 +20,22 @@ test('the timeline keeps real time and stops exactly at the end', async () => {
   run(9000);
   assert.deepEqual([clock.read(), clock.running()], [5, false]);
 });
+test('timeline waits for YouTube to buffer, then follows the time it reached', async () => {
+  const { EditorClock } = await import('../src/sections/editor/editor-clock.ts');
+  const clock = new EditorClock();
+  clock.play(100);
+  run(1000);
+  assert.equal(clock.read(), 1);
+  clock.hold(true);
+  run(5000);
+  assert.equal(clock.read(), 1);
+  clock.hold(false);
+  run(500);
+  assert.equal(clock.read(), 1.5);
+  clock.follow(1.2);
+  run(100);
+  assert.ok(Math.abs(clock.read() - 1.3) < 1e-9);
+  clock.stop();
+  clock.follow(50);
+  assert.ok(clock.read() < 2);
+});

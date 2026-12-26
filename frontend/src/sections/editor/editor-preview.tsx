@@ -3,6 +3,7 @@ import type { ReactNode, PointerEvent } from 'react';
 import type { EditorClock } from './editor-clock';
 import type { Clip, Asset, Project } from '../studio/types';
 
+import { createPortal } from 'react-dom';
 import { varAlpha } from 'minimal-shared/utils';
 import { useRef, useMemo, useState, useEffect } from 'react';
 
@@ -16,7 +17,9 @@ import { Iconify } from 'src/components/iconify';
 
 import { pose } from './editor-motion';
 import { Tool, mono, Value } from './editor-controls';
+import { RawVideo } from '../discovery/view/raw-video';
 import { usePlaying, usePosition } from './editor-clock';
+import { around, placed, visiblePart } from './editor-hole';
 import { BrowserTools } from '../discovery/view/youtube-browser';
 import { FPS, clamp, alpha, endOf, formatTime, projectEnd } from './editor-timeline';
 
@@ -52,6 +55,8 @@ type LayerProps = {
   time: number;
   playing: boolean;
   onRelink?: (id: string) => void;
+  /** The clip's real video shows through from behind, so its cover steps aside. */
+  live: boolean;
 };
 
 /** A YouTube clip in the edit: its cover picture and where in the video it is. */
@@ -62,6 +67,7 @@ function Cover({
   time,
   opacity,
   visible,
+  live,
 }: {
   clip: Clip;
   asset: Asset;
@@ -69,6 +75,7 @@ function Cover({
   time: number;
   opacity: number;
   visible: boolean;
+  live: boolean;
 }) {
   const [sharp, setSharp] = useState(true);
   const shape = asset.Width / asset.Height / (canvas.Width / canvas.Height);
@@ -85,42 +92,58 @@ function Cover({
         transform: 'translate(-50%,-50%)',
         overflow: 'hidden',
         containerType: 'inline-size',
-        background: '#1C2026',
-        opacity,
+        // Over the real video this is only a handle to drag, and darkens it as it fades.
+        background: live ? '#000' : '#1C2026',
+        opacity: live ? 1 - opacity : opacity,
         pointerEvents: visible ? 'auto' : 'none',
         cursor: 'move',
         touchAction: 'none',
       }}
     >
-      <img
-        src={path + (sharp ? '/maxresdefault.jpg' : '/mqdefault.jpg')}
-        alt=""
-        draggable={false}
-        // A video without a large cover answers with a tiny grey one.
-        onLoad={(e) => sharp && e.currentTarget.naturalWidth < 200 && setSharp(false)}
-        onError={() => setSharp(false)}
-        style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
-      />
-      <span
-        style={{
-          position: 'absolute',
-          right: '2cqw',
-          bottom: '2cqw',
-          padding: '0.2em 0.5em',
-          borderRadius: '0.3em',
-          font: '600 max(9px, 3cqw) ' + mono,
-          color: '#fff',
-          background: 'rgba(0,0,0,0.65)',
-          pointerEvents: 'none',
-        }}
-      >
-        {formatTime(Math.max(0, time - (asset.Shift ?? 0)), 1)}
-      </span>
+      {!live && (
+        <>
+          <img
+            src={path + (sharp ? '/maxresdefault.jpg' : '/mqdefault.jpg')}
+            alt=""
+            draggable={false}
+            // A video without a large cover answers with a tiny grey one.
+            onLoad={(e) => sharp && e.currentTarget.naturalWidth < 200 && setSharp(false)}
+            onError={() => setSharp(false)}
+            style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
+          />
+          <span
+            style={{
+              position: 'absolute',
+              right: '2cqw',
+              bottom: '2cqw',
+              padding: '0.2em 0.5em',
+              borderRadius: '0.3em',
+              font: '600 max(9px, 3cqw) ' + mono,
+              color: '#fff',
+              background: 'rgba(0,0,0,0.65)',
+              pointerEvents: 'none',
+            }}
+          >
+            {formatTime(Math.max(0, time - (asset.Shift ?? 0)), 1)}
+          </span>
+        </>
+      )}
     </div>
   );
 }
 
-function Layer({ clock, clip, asset, canvas, url, scale, time, playing, onRelink }: LayerProps) {
+function Layer({
+  clock,
+  clip,
+  asset,
+  canvas,
+  url,
+  scale,
+  time,
+  playing,
+  live,
+  onRelink,
+}: LayerProps) {
   const media = useRef<HTMLVideoElement>(null);
   const gain = useRef<GainNode | undefined>(undefined);
   const [error, setError] = useState('');
@@ -209,6 +232,7 @@ function Layer({ clock, clip, asset, canvas, url, scale, time, playing, onRelink
         time={target}
         opacity={opacity}
         visible={visible}
+        live={live}
       />
     );
   if (!url || error)
@@ -294,8 +318,19 @@ function Layer({ clock, clip, asset, canvas, url, scale, time, playing, onRelink
   );
 }
 
-function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: Props) {
+function Composition({
+  project,
+  clock,
+  mediaUrl,
+  onSelect,
+  onClip,
+  onRelink,
+  raised,
+}: Props & { raised: boolean }) {
   const frame = useRef<HTMLDivElement>(null);
+  const slot = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState({ left: 0, top: 0 });
+  const [live, setLive] = useState(false);
   const drag = useRef<{ clip: Clip; x: number; y: number; next?: Clip } | undefined>(undefined);
   const [scale, resize] = useState(0);
   const playing = usePlaying(clock);
@@ -316,6 +351,49 @@ function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: P
     return () => observer.disconnect();
   }, [project.Height, project.Width]);
 
+  // The picture is drawn above the page rather than in it, so that a clear area can be cut in the
+  // page without cutting the titles too. Keep it over its slot.
+  useEffect(() => {
+    const follow = () => {
+      const at = slot.current?.getBoundingClientRect();
+      if (at)
+        setSpot((old) =>
+          old.left === at.left && old.top === at.top ? old : { left: at.left, top: at.top }
+        );
+    };
+    follow();
+    const timer = setInterval(follow, 120);
+    return () => clearInterval(timer);
+  }, [scale]);
+  const isTube = (c: Clip) => !!sources.get(c.AssetId)?.asset.YouTube && !mediaUrl(c.AssetId);
+  const tube = layers.findLast((c) => isTube(c) && time >= c.Start && time < endOf(c));
+  const tubeAsset = tube && sources.get(tube.AssetId)?.asset;
+  const whole = tube && tubeAsset && placed(tube, tubeAsset, project);
+  const hole = live && whole ? visiblePart(whole) : undefined;
+  const [wide, high] = [scale * project.Width, scale * project.Height];
+  const cut = hole && around(hole, '%');
+  const pageCut =
+    hole &&
+    around(
+      {
+        left: spot.left + hole.left * wide,
+        top: spot.top + hole.top * high,
+        width: hole.width * wide,
+        height: hole.height * high,
+      },
+      'px'
+    );
+  useEffect(() => {
+    const page = document.querySelector<HTMLElement>('[data-app]');
+    if (!page || !pageCut) return undefined;
+    page.style.clipPath = pageCut;
+    const under = [document.documentElement, document.body];
+    under.forEach((el) => el.style.setProperty('background', 'transparent', 'important'));
+    return () => {
+      page.style.clipPath = '';
+      under.forEach((el) => el.style.removeProperty('background'));
+    };
+  }, [pageCut]);
   const start = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     const clip = layers.find((c) => c.Id === (event.target as HTMLElement).dataset.layer);
@@ -349,55 +427,102 @@ function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: P
       ref={frame}
       sx={{ height: 1, width: 1, display: 'grid', placeItems: 'center', overflow: 'hidden' }}
     >
-      <div
-        style={{
-          position: 'relative',
-          width: scale * project.Width,
-          height: scale * project.Height,
-          background: '#000',
-          overflow: 'hidden',
-        }}
-        onPointerDown={start}
-        onPointerMove={move}
-        onPointerUp={() => finish(false)}
-        onPointerCancel={() => finish(true)}
-      >
-        {layers
-          .filter((c) => c.Start <= time + 0.5 && endOf(c) > time - 0.1)
-          .map((clip) => {
-            const source = sources.get(clip.AssetId);
-            const at = pose(clip, time);
-            return (
-              // Clip to the canvas first and move the result, as the renderer does.
-              <div
-                key={clip.Id + '-' + source?.url}
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  overflow: 'hidden',
-                  pointerEvents: 'none',
-                  transformOrigin: clip.X * 100 + '% ' + clip.Y * 100 + '%',
-                  transform:
-                    clip.Enter || clip.Exit || clip.Drift
-                      ? 'translate(' + at.x * 100 + '%,' + at.y * 100 + '%) scale(' + at.scale + ')'
-                      : undefined,
-                }}
-              >
-                <Layer
-                  clip={clip}
-                  clock={clock}
-                  asset={source?.asset}
-                  canvas={project}
-                  url={source?.url ?? ''}
-                  time={time}
-                  playing={playing}
-                  scale={scale}
-                  onRelink={onRelink}
-                />
-              </div>
-            );
-          })}
-      </div>
+      <div ref={slot} style={{ width: wide, height: high, background: '#000' }} />
+      {createPortal(
+        <div
+          data-stage=""
+          style={{
+            position: 'fixed',
+            left: spot.left,
+            top: spot.top,
+            width: wide,
+            height: high,
+            zIndex: raised ? 1201 : 1,
+            overflow: 'hidden',
+            userSelect: 'none',
+          }}
+          onPointerDown={start}
+          onPointerMove={move}
+          onPointerUp={() => finish(false)}
+          onPointerCancel={() => finish(true)}
+        >
+          <div style={{ position: 'absolute', inset: 0, background: '#000', clipPath: cut }} />
+          {layers
+            .filter((c) => c.Start <= time + 0.5 && endOf(c) > time - 0.1)
+            .map((clip) => {
+              const source = sources.get(clip.AssetId);
+              const at = pose(clip, time);
+              return (
+                // Clip to the canvas first and move the result, as the renderer does.
+                <div
+                  key={clip.Id + '-' + source?.url}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    pointerEvents: 'none',
+                    // Whatever lies under the video would hide it.
+                    clipPath: tube && layers.indexOf(clip) < layers.indexOf(tube) ? cut : undefined,
+                  }}
+                >
+                  <div
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      overflow: 'hidden',
+                      pointerEvents: 'none',
+                      transformOrigin: clip.X * 100 + '% ' + clip.Y * 100 + '%',
+                      transform:
+                        clip.Enter || clip.Exit || clip.Drift
+                          ? 'translate(' +
+                            at.x * 100 +
+                            '%,' +
+                            at.y * 100 +
+                            '%) scale(' +
+                            at.scale +
+                            ')'
+                          : undefined,
+                    }}
+                  >
+                    <Layer
+                      clip={clip}
+                      clock={clock}
+                      asset={source?.asset}
+                      canvas={project}
+                      url={source?.url ?? ''}
+                      time={time}
+                      playing={playing}
+                      scale={scale}
+                      onRelink={onRelink}
+                      live={live && clip === tube}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          {layers.some(isTube) && (
+            <RawVideo
+              clock={clock}
+              clip={tube}
+              asset={tubeAsset}
+              area={
+                whole && wide
+                  ? {
+                      left: spot.left + whole.left * wide,
+                      top: spot.top + whole.top * high,
+                      width: whole.width * wide,
+                      height: whole.height * high,
+                    }
+                  : undefined
+              }
+              time={time}
+              playing={playing}
+              live={live}
+              onLive={setLive}
+            />
+          )}
+        </div>,
+        document.body
+      )}
     </Box>
   );
 }
@@ -601,7 +726,8 @@ export function Preview(props: Props) {
       </Stack>
       {mode === 'youtube' && browser}
       <Box sx={{ flex: 1, minHeight: 0, px: 2, display: mode === 'edit' ? 'block' : 'none' }}>
-        {mode === 'edit' && (end ? <Composition {...props} /> : <EmptyStage {...props} />)}
+        {mode === 'edit' &&
+          (end ? <Composition {...props} raised={expanded} /> : <EmptyStage {...props} />)}
       </Box>
       <Box
         sx={{
