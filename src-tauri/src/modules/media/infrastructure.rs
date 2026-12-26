@@ -152,7 +152,8 @@ pub fn download(
     Ok((final_path, file_name))
 }
 // Do not let demuxers open playlists, remote references or capture devices.
-use crate::shared::MEDIA_FORMATS as FORMATS;
+use crate::shared::{MEDIA_FORMATS as FORMATS, PICTURE_FORMATS, STILL_SECONDS};
+const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 fn decode() -> Command {
     let mut cmd = Command::new(tool("ffmpeg"));
     cmd.args([
@@ -233,6 +234,10 @@ pub fn probe(path: &Path, cancel: &AtomicBool) -> Outcome<Asset> {
     if !path.is_file() {
         return Err("Source file is missing.".into());
     }
+    let still = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| PICTURES.contains(&e.to_ascii_lowercase().as_str()));
     let output = Command::new(tool("ffprobe"))
         .args([
             "-v",
@@ -240,7 +245,7 @@ pub fn probe(path: &Path, cancel: &AtomicBool) -> Outcome<Asset> {
             "-protocol_whitelist",
             "file,pipe",
             "-format_whitelist",
-            FORMATS,
+            if still { PICTURE_FORMATS } else { FORMATS },
             "-show_streams",
             "-show_format",
             "-of",
@@ -255,6 +260,30 @@ pub fn probe(path: &Path, cancel: &AtomicBool) -> Outcome<Asset> {
     }
     let data: Value = serde_json::from_slice(&output.stdout).map_err(msg)?;
     let streams = data["streams"].as_array().ok_or("No playable streams.")?;
+    if still {
+        let size = |k: &str| streams[0][k].as_u64().unwrap_or(0) as u32;
+        let (width, height) = (size("width"), size("height"));
+        if !(2..=8192).contains(&width) || !(2..=8192).contains(&height) {
+            return Err("Choose a picture between 2 and 8192 pixels on each side.".into());
+        }
+        return Ok(Asset {
+            id: Uuid::new_v4().to_string(),
+            name: path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string(),
+            duration: STILL_SECONDS,
+            width,
+            height,
+            has_audio: false,
+            peaks: vec![],
+            youtube: String::new(),
+            shift: 0.,
+            linked: false,
+            still: true,
+        });
+    }
     let duration = data["format"]["duration"]
         .as_str()
         .and_then(|s| s.parse::<f64>().ok())
@@ -299,5 +328,6 @@ pub fn probe(path: &Path, cancel: &AtomicBool) -> Outcome<Asset> {
         youtube: String::new(),
         shift: 0.,
         linked: false,
+        still: false,
     })
 }

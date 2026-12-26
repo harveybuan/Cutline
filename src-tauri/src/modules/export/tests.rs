@@ -49,6 +49,7 @@ fn add(p: &mut Project, id: &str, w: u32, h: u32, audio: bool, duration: f64) ->
             youtube: String::new(),
             shift: 0.,
             linked: false,
+            still: false,
         });
     }
     Clip {
@@ -67,6 +68,9 @@ fn add(p: &mut Project, id: &str, w: u32, h: u32, audio: bool, duration: f64) ->
         text: String::new(),
         color: "#ffffff".into(),
         font_size: 28,
+        enter: String::new(),
+        exit: String::new(),
+        drift: String::new(),
     }
 }
 
@@ -431,4 +435,79 @@ fn can_stop_an_active_encode_and_never_overwrites_an_existing_file() {
     });
     assert!(flag.load(Ordering::Relaxed));
     assert!(result.is_err());
+}
+
+/// The preview is tested against the same table, so the two must agree.
+#[test]
+fn animated_pictures_land_where_the_preview_shows_them() {
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../../../../tests/motion.json")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let art = dir.path().join("art 100%.png");
+    // A red box in the middle of a transparent picture.
+    media(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=red:s=40x30,format=rgba,pad=200:100:80:35:color=black@0",
+        "-frames:v",
+        "1",
+        art.to_str().unwrap(),
+    ]);
+    let text = |c: &serde_json::Value, k: &str| c[k].as_str().unwrap().to_string();
+    for group in cases.chunks(5) {
+        let mut p = project();
+        let mut clip = add(&mut p, "a", 200, 100, false, 2.);
+        p.assets[0].still = true;
+        p.assets[0].duration = 3600.;
+        clip.enter = text(&group[0], "Enter");
+        clip.exit = text(&group[0], "Exit");
+        clip.drift = text(&group[0], "Drift");
+        clip.x = 0.4;
+        p.clips = vec![clip];
+        let out = dir.path().join("moved.mp4");
+        let _ = std::fs::remove_file(&out);
+        let paths = HashMap::from([("a".to_string(), art.clone())]);
+        render(&p, &paths, &out, &AtomicBool::new(false), |_| {}).unwrap();
+        for case in group {
+            let n = |k: &str| case[k].as_f64().unwrap();
+            let pick = format!("select=eq(n\\,{})", n("Frame"));
+            let raw = media(&[
+                "-i",
+                out.to_str().unwrap(),
+                "-vf",
+                &pick,
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "-",
+            ]);
+            let (mut left, mut right, mut up, mut down) = (320., 0f64, 180., 0f64);
+            for (i, px) in raw.chunks(3).enumerate().filter(|(_, px)| px[0] > 110) {
+                assert!(px[1] < 90, "transparent parts must stay clear");
+                let (x, y) = ((i % 320) as f64, (i / 320) as f64);
+                (left, right) = (f64::min(left, x), right.max(x + 1.));
+                (up, down) = (f64::min(up, y), down.max(y + 1.));
+            }
+            // Fitted to 320 wide, the box is 64 by 48 around the picture's centre.
+            let s = n("Scale");
+            let (cx, cy) = (128. + n("X") * 320., 90. + n("Y") * 180.);
+            let want = [cx - 32. * s, cx + 32. * s, cy - 24. * s, cy + 24. * s];
+            let limit = [320., 320., 180., 180.];
+            if want[1] <= 2. || want[0] >= 318. || want[3] <= 2. || want[2] >= 178. {
+                assert!(right <= left + 4. || down <= up + 4., "{case}");
+                continue;
+            }
+            for ((got, want), limit) in [left, right, up, down].iter().zip(want).zip(limit) {
+                let want = want.clamp(0., limit);
+                assert!(
+                    (got - want).abs() <= 2.5,
+                    "{got} instead of {want} for {case}"
+                );
+            }
+        }
+    }
 }

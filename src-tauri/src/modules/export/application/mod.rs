@@ -1,4 +1,4 @@
-use super::domain::{Axis, Encoder, Layer, Picture, Plan, Source, Span};
+use super::domain::{Axis, Encoder, Layer, Motion, Picture, Plan, Source, Span};
 use crate::shared::Project;
 use std::{
     collections::HashMap,
@@ -95,6 +95,7 @@ pub(super) fn export(
                 offset: clip.offset + span.elapsed,
                 picture,
                 sound,
+                still: asset.still,
             }
         };
         layers.push(Layer {
@@ -103,6 +104,12 @@ pub(super) fn export(
             fade_in: clip.fade_in,
             fade_out: clip.fade_out,
             volume: clip.volume,
+            motion: Motion {
+                enter: &clip.enter,
+                exit: &clip.exit,
+                drift: &clip.drift,
+                anchor: canvas.map_or((0., 0.), |(w, h)| (clip.x * w as f64, clip.y * h as f64)),
+            },
         });
     }
     let plan = Plan {

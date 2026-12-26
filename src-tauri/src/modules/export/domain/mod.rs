@@ -22,6 +22,21 @@ pub struct Layer<'a> {
     pub fade_in: f64,
     pub fade_out: f64,
     pub volume: f64,
+    pub motion: Motion<'a>,
+}
+
+/// Names of the clip's animations, and the point it grows from in output pixels.
+#[derive(Clone, Copy)]
+pub struct Motion<'a> {
+    pub enter: &'a str,
+    pub exit: &'a str,
+    pub drift: &'a str,
+    pub anchor: (f64, f64),
+}
+impl Motion<'_> {
+    pub fn moves(&self) -> bool {
+        !(self.enter.is_empty() && self.exit.is_empty() && self.drift.is_empty())
+    }
 }
 
 pub enum Source<'a> {
@@ -30,6 +45,7 @@ pub enum Source<'a> {
         offset: f64,
         picture: Option<Picture>,
         sound: bool,
+        still: bool,
     },
     Title {
         text: &'a str,

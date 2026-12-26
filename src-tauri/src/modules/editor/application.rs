@@ -3,6 +3,15 @@ use crate::{
     shared::{Outcome, Project},
 };
 use std::collections::HashSet;
+const ARRIVE: [&str; 6] = [
+    "",
+    "slide_up",
+    "slide_down",
+    "slide_left",
+    "slide_right",
+    "pop",
+];
+const DRIFT: [&str; 5] = ["", "zoom_in", "zoom_out", "pan_left", "pan_right"];
 pub fn validate(p: &Project, render: bool) -> Outcome<()> {
     if p.id.is_empty()
         || p.name.trim().is_empty()
@@ -44,6 +53,10 @@ pub fn validate(p: &Project, render: bool) -> Outcome<()> {
             || !(0.0..=1.).contains(&c.y)
             || c.font_size > 1024
             || c.text.len() > 2000
+            || ![&c.enter, &c.exit]
+                .iter()
+                .all(|m| ARRIVE.contains(&m.as_str()))
+            || !DRIFT.contains(&c.drift.as_str())
         {
             return Err("Check clip timing, position, track or audio levels.".into());
         }

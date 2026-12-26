@@ -272,6 +272,10 @@ export function Studio() {
     reconnect: (file) => setPaths((old) => ({ ...old, [file.Asset.Id]: file.Path })),
     link,
     note,
+    startNew: async () => {
+      await writes.current;
+      newProject();
+    },
   });
   const send = (cut: Project, format: string, publish?: Publish, existing?: Receipt) => {
     const projectId = p.Id;
@@ -311,14 +315,15 @@ export function Studio() {
       list(await projects<Summary[]>('list'));
       show('projects');
     });
-  const newProject = () => {
+  function newProject() {
     const freshProject = blank();
+    latest.current = freshProject;
     setHistory(fresh(freshProject));
     setPaths({});
     setMode('youtube');
     save(freshProject);
     show('');
-  };
+  }
   if (!ready)
     return (
       <Box sx={{ height: '100dvh', bgcolor: 'background.default' }}>

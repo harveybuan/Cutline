@@ -12,14 +12,17 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
+import Select from '@mui/material/Select';
 import Slider from '@mui/material/Slider';
 import Divider from '@mui/material/Divider';
+import MenuItem from '@mui/material/MenuItem';
 import ButtonBase from '@mui/material/ButtonBase';
 import Typography from '@mui/material/Typography';
 
 import { Iconify } from 'src/components/iconify';
 import { Form, RHFTextField } from 'src/components/hook-form';
 
+import { DRIFTS, ARRIVALS } from './editor-motion';
 import { Tool, mono, Value, PanelBar } from './editor-controls';
 import {
   move,
@@ -295,6 +298,38 @@ function TitleText({ clip, onClip }: { clip: Clip; onClip: Props['onClip'] }) {
         sx={{ '& textarea': { fontSize: 13 } }}
       />
     </Form>
+  );
+}
+
+function Choice({
+  label,
+  value,
+  options,
+  onPick,
+}: {
+  label: string;
+  value?: string;
+  options: readonly (readonly [string, string])[];
+  onPick: (value: string) => void;
+}) {
+  return (
+    <Field label={label}>
+      <Select
+        size="small"
+        variant="outlined"
+        displayEmpty
+        value={value ?? ''}
+        inputProps={{ 'aria-label': label }}
+        onChange={(e) => onPick(e.target.value)}
+        sx={{ height: 28, fontSize: 12, bgcolor: 'background.default' }}
+      >
+        {options.map(([id, name]) => (
+          <MenuItem key={id} value={id} sx={{ fontSize: 12 }}>
+            {name}
+          </MenuItem>
+        ))}
+      </Select>
+    </Field>
   );
 }
 
@@ -580,6 +615,33 @@ function ClipSettings({
               max={200}
               onChange={(n, transient) => onClip({ ...clip, Volume: n / 100 }, transient)}
             />
+          </Group>
+          <Divider />
+        </>
+      )}
+      {!!(clip.Text || asset?.Width) && (
+        <>
+          <Group title="Animation">
+            <Box sx={pair}>
+              <Choice
+                label="Arrive"
+                value={clip.Enter}
+                options={ARRIVALS}
+                onPick={(v) => change({ Enter: v })}
+              />
+              <Choice
+                label="Leave"
+                value={clip.Exit}
+                options={ARRIVALS}
+                onPick={(v) => change({ Exit: v })}
+              />
+              <Choice
+                label="Move"
+                value={clip.Drift}
+                options={DRIFTS}
+                onPick={(v) => change({ Drift: v })}
+              />
+            </Box>
           </Group>
           <Divider />
         </>

@@ -97,7 +97,10 @@ export function linkOriginal(p: Project, file: Asset, shift: number): Project {
 /** YouTube clips whose original is still needed before this edit can be exported. */
 export const needOriginals = (p: Project, paths: Record<string, string>) =>
   p.Assets.filter((a) => a.YouTube && !paths[a.Id] && p.Clips.some((c) => c.AssetId === a.Id));
-export function appendAsset(p: Project, a: Asset, from = 0, to = a.Duration): Project {
+/** Pictures have no length, so they start with a useful one. */
+export const STILL_LENGTH = 5;
+export const lengthOf = (a: Asset) => (a.Still ? STILL_LENGTH : a.Duration);
+export function appendAsset(p: Project, a: Asset, from = 0, to = lengthOf(a)): Project {
   const name =
     p.Assets.length === 0 && p.Name === 'Untitled project'
       ? a.Name.replace(/\.[^.]+$/, '')
@@ -127,7 +130,7 @@ export function prepareRender(p: Project, mode: string): Project {
     In: 0,
     Out: 0,
     Assets: [a],
-    Clips: [clipOf(a, 0, 0, a.Duration)],
+    Clips: [clipOf(a, 0, 0, lengthOf(a))],
     Width: a.Width ? even(a.Width * scale) : p.Width,
     Height: a.Height ? even(a.Height * scale) : p.Height,
   };

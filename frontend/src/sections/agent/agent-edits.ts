@@ -2,12 +2,14 @@
 // checked here, and a refusal says what to send instead.
 import type { Clip, Asset, Project } from '../studio/types';
 
+import { DRIFTS, ARRIVALS } from '../editor/editor-motion';
 import {
   endOf,
   round,
   split,
   MAX_END,
   canSplit,
+  makeClip,
   MAX_CLIPS,
   MAX_TRACK,
   makeTitle,
@@ -49,6 +51,21 @@ function track(args: Args): number | undefined {
   if (value !== undefined && !Number.isInteger(value)) throw Error('track must be a whole number.');
   return value === undefined ? undefined : value - 1;
 }
+function named(args: Args, name: string, options: readonly (readonly [string, string])[]) {
+  const value = args[name];
+  if (value === undefined) return undefined;
+  if (value === 'none') return '';
+  if (typeof value === 'string' && value && options.some(([id]) => id === value)) return value;
+  throw Error(
+    name +
+      ' must be none or one of ' +
+      options
+        .map(([id]) => id)
+        .filter(Boolean)
+        .join(', ') +
+      '.'
+  );
+}
 function find(p: Project, args: Args): Clip {
   const clip = p.Clips.find((c) => c.Id === args.id);
   if (!clip) throw Error('There is no clip with that id. Call get_project for the current ids.');
@@ -66,7 +83,7 @@ export function describe(p: Project, playhead: number, usable: (asset: Asset) =>
       id: a.Id,
       name: a.Name,
       duration: a.Duration,
-      kind: a.Width ? 'video' : 'audio',
+      kind: a.Still ? 'picture' : a.Width ? 'video' : 'audio',
       youtube: a.YouTube || undefined,
       ready_to_export: usable(a),
     })),
@@ -85,6 +102,9 @@ export function clipOut(c: Clip) {
     fade_out: c.FadeOut,
     x: c.X,
     y: c.Y,
+    ...(c.Enter && { enter: c.Enter }),
+    ...(c.Exit && { exit: c.Exit }),
+    ...(c.Drift && { drift: c.Drift }),
     ...(c.AssetId
       ? { scale: c.Scale, volume: c.Volume }
       : { color: c.Color, font_size: c.FontSize }),
@@ -118,6 +138,9 @@ function change(clip: Clip, asset: Asset | undefined, args: Args): Clip {
     Y: number(args, 'y', 0, 1) ?? clip.Y,
     Scale: number(args, 'scale', 0.1, 8) ?? clip.Scale,
     FontSize: Math.round(number(args, 'font_size', 8, 512) ?? clip.FontSize),
+    Enter: named(args, 'enter', ARRIVALS) ?? clip.Enter,
+    Exit: named(args, 'exit', ARRIVALS) ?? clip.Exit,
+    Drift: named(args, 'drift', DRIFTS) ?? clip.Drift,
   };
   if (args.text !== undefined) next.Text = words(args, 'text');
   if (args.color !== undefined) {
@@ -162,6 +185,14 @@ export function applyEdit(p: Project, tool: string, args: Args): Project | undef
         p.Clips.filter((c) => c.Id !== clip.Id)
       );
     }
+    case 'add_clip': {
+      if (p.Clips.length >= MAX_CLIPS) throw Error('The timeline is full.');
+      const asset = p.Assets.find((a) => a.Id === args.source_id);
+      if (!asset) throw Error('There is no source with that id. Call get_project for them.');
+      const start = number(args, 'start', 0, MAX_END) ?? projectEnd(p.Clips);
+      const clip = makeClip(asset, start, asset.Width ? 1 : 0);
+      return withClips(p, [...p.Clips, change(clip, asset, args)]);
+    }
     case 'add_title': {
       if (p.Clips.length >= MAX_CLIPS) throw Error('The timeline is full.');
       const start = need(args, 'start', 0, MAX_END - MIN_LENGTH);
@@ -171,10 +202,8 @@ export function applyEdit(p: Project, tool: string, args: Args): Project | undef
         ...p.Clips.filter((c) => c.Start < start + duration && endOf(c) > start).map((c) => c.Track)
       );
       const clip = makeTitle(start, track(args) ?? Math.min(above + 1, MAX_TRACK));
-      return withClips(p, [
-        ...p.Clips,
-        { ...withDuration(clip, duration), Text: words(args, 'text') },
-      ]);
+      words(args, 'text');
+      return withClips(p, [...p.Clips, change(withDuration(clip, duration), undefined, args)]);
     }
     case 'set_project': {
       const next = { ...p };

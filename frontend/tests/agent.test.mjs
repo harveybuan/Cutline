@@ -91,6 +91,36 @@ test('the project summary leaves out waveforms and counts tracks from one', () =
   assert.deepEqual([out.clips[0].track, out.playhead, out.duration], [2, 3, 20]);
   assert.equal(out.sources[0].ready_to_export, false);
 });
+test('agents can reuse a source and animate it', () => {
+  const p = applyEdit(project, 'add_clip', {
+    source_id: 'a',
+    start: 2,
+    duration: 3,
+    track: 4,
+    enter: 'pop',
+    drift: 'zoom_in',
+    fade_out: 1,
+  });
+  const c = p.Clips[2];
+  assert.deepEqual(
+    [c.Start, c.Duration, c.Track, c.Enter, c.Drift, c.FadeOut],
+    [2, 3, 3, 'pop', 'zoom_in', 1]
+  );
+  assert.equal(applyEdit(p, 'update_clip', { id: c.Id, enter: 'none' }).Clips[2].Enter, '');
+  assert.throws(() => applyEdit(p, 'update_clip', { id: c.Id, exit: 'explode' }), /slide_up/);
+  assert.throws(() => applyEdit(p, 'add_clip', { source_id: 'zz' }), /no source/);
+  const t = applyEdit(project, 'add_title', {
+    text: 'Hi',
+    start: 0,
+    y: 0.2,
+    color: '#00ff00',
+    enter: 'slide_up',
+  });
+  assert.deepEqual(
+    [t.Clips[2].Y, t.Clips[2].Color, t.Clips[2].Enter],
+    [0.2, '#00ff00', 'slide_up']
+  );
+});
 test('every tool offered to agents is handled', () => {
   const offered = JSON.parse(readFileSync('../src-tauri/src/modules/agents/tools.json', 'utf8'));
   const code = ['agent-edits.ts', 'use-agent-tools.ts']

@@ -14,6 +14,7 @@ import Typography from '@mui/material/Typography';
 
 import { Iconify } from 'src/components/iconify';
 
+import { pose } from './editor-motion';
 import { Tool, mono, Value } from './editor-controls';
 import { usePlaying, usePosition } from './editor-clock';
 import { BrowserTools } from '../discovery/view/youtube-browser';
@@ -161,6 +162,29 @@ function Layer({ clock, clip, asset, url, scale, time, playing, onRelink }: Laye
       </Stack>
     ) : null;
 
+  if (asset?.Still)
+    return (
+      <img
+        src={url}
+        alt=""
+        draggable={false}
+        data-layer={clip.Id}
+        onError={() => setError('Cannot show this picture')}
+        style={{
+          position: 'absolute',
+          objectFit: 'contain',
+          left: clip.X * 100 + '%',
+          top: clip.Y * 100 + '%',
+          width: '100%',
+          height: '100%',
+          transform: 'translate(-50%,-50%) scale(' + clip.Scale + ')',
+          opacity,
+          pointerEvents: visible ? 'auto' : 'none',
+          cursor: 'move',
+          touchAction: 'none',
+        }}
+      />
+    );
   return (
     <video
       key={String(retry)}
@@ -206,9 +230,11 @@ function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: P
     [project.Assets, mediaUrl]
   );
   const unlinked = (c: Clip) => !!sources.get(c.AssetId)?.asset.YouTube && !mediaUrl(c.AssetId);
-  const top = layers.findLast(
-    (c) => sources.get(c.AssetId)?.asset.Width && time >= c.Start && time < endOf(c)
-  );
+  // The player covers anything drawn above it, so graphics beside it do not replace it.
+  const top = layers.findLast((c) => {
+    const asset = sources.get(c.AssetId)?.asset;
+    return !!asset?.Width && !asset.Still && time >= c.Start && time < endOf(c);
+  });
   const tube = top && unlinked(top) ? top : undefined;
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
@@ -269,18 +295,34 @@ function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: P
           .filter((c) => c.Start <= time + 0.5 && endOf(c) > time - 0.1 && !unlinked(c))
           .map((clip) => {
             const source = sources.get(clip.AssetId);
+            const at = pose(clip, time);
             return (
-              <Layer
+              // Clip to the canvas first and move the result, as the renderer does.
+              <div
                 key={clip.Id + '-' + source?.url}
-                clip={clip}
-                clock={clock}
-                asset={source?.asset}
-                url={source?.url ?? ''}
-                time={time}
-                playing={playing}
-                scale={scale}
-                onRelink={onRelink}
-              />
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  overflow: 'hidden',
+                  pointerEvents: 'none',
+                  transformOrigin: clip.X * 100 + '% ' + clip.Y * 100 + '%',
+                  transform:
+                    clip.Enter || clip.Exit || clip.Drift
+                      ? 'translate(' + at.x * 100 + '%,' + at.y * 100 + '%) scale(' + at.scale + ')'
+                      : undefined,
+                }}
+              >
+                <Layer
+                  clip={clip}
+                  clock={clock}
+                  asset={source?.asset}
+                  url={source?.url ?? ''}
+                  time={time}
+                  playing={playing}
+                  scale={scale}
+                  onRelink={onRelink}
+                />
+              </div>
             );
           })}
         {layers.some(unlinked) && (
@@ -288,6 +330,7 @@ function Composition({ project, clock, mediaUrl, onSelect, onClip, onRelink }: P
             clock={clock}
             clip={tube}
             asset={tube && sources.get(tube.AssetId)?.asset}
+            canvas={project}
             time={time}
             playing={playing}
           />

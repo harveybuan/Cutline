@@ -8,6 +8,7 @@ import { Box, Typography } from '@mui/material';
 
 import { call } from '../../studio/studio-api';
 import { useNativeView } from '../native-view';
+import { covered } from '../../editor/editor-motion';
 import { alpha, clamp } from '../../editor/editor-timeline';
 
 type Cue = { id: string; time: number; play: boolean; volume: number };
@@ -16,11 +17,12 @@ type Props = {
   clock: EditorClock;
   clip?: Clip;
   asset?: Asset;
+  canvas: { Width: number; Height: number };
   time: number;
   playing: boolean;
 };
 
-export function YouTubePlayer({ clock, clip, asset, time, playing }: Props) {
+export function YouTubePlayer({ clock, clip, asset, canvas, time, playing }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState('');
   const [problem, setProblem] = useState('');
@@ -78,6 +80,12 @@ export function YouTubePlayer({ clock, clip, asset, time, playing }: Props) {
   );
 
   const live = !!clip && !blocked;
+  const at =
+    clip &&
+    asset &&
+    Object.fromEntries(
+      Object.entries(covered(clip, asset, canvas)).map(([side, n]) => [side, n * 100 + '%'])
+    );
   useEffect(() => {
     if (!live) return undefined;
     let active = true;
@@ -123,7 +131,8 @@ export function YouTubePlayer({ clock, clip, asset, time, playing }: Props) {
       data-youtube={id}
       sx={{
         position: 'absolute',
-        inset: 0,
+        // Placed like any clip, but cut to the canvas, which the native view would leave.
+        ...at,
         placeItems: 'center',
         display: clip ? 'grid' : 'none',
         bgcolor: '#000',

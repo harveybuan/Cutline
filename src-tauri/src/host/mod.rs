@@ -44,6 +44,7 @@ pub fn run() {
             config::credentials,
             library::projects,
             library::import_media,
+            library::save_graphic,
             jobs::cancel,
             jobs::progress,
             jobs::export_media,

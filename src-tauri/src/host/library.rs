@@ -63,6 +63,28 @@ pub async fn projects(
     .await
 }
 
+/// Keep artwork that the page has drawn, so it can be imported like any other file.
+#[tauri::command]
+pub async fn save_graphic(app: AppHandle, data: String) -> Outcome<String> {
+    use base64::Engine;
+    blocking(move || {
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(msg)?;
+        if !png.starts_with(b"\x89PNG\r\n\x1a\n") || png.len() > 40_000_000 {
+            return Err("The artwork could not be drawn.".into());
+        }
+        let dir = app.state::<Desktop>().root.join("Graphics");
+        std::fs::create_dir_all(&dir).map_err(msg)?;
+        let path = dir.join(format!("{}.png", uuid::Uuid::new_v4()));
+        std::fs::write(&path, png).map_err(msg)?;
+        path.to_str()
+            .map(String::from)
+            .ok_or("Unsupported data folder".into())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn import_media(
     app: AppHandle,
@@ -92,10 +114,10 @@ pub async fn import_media(
                     "Import original media"
                 })
                 .add_filter(
-                    "Video and audio",
+                    "Video, audio and pictures",
                     &[
                         "mp4", "mov", "m4v", "webm", "mkv", "mp3", "wav", "m4a", "aac", "flac",
-                        "aif", "aiff",
+                        "aif", "aiff", "png", "jpg", "jpeg", "webp",
                     ],
                 )
                 .pick_file()

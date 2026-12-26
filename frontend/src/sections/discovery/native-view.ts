@@ -19,8 +19,14 @@ export function useNativeView(
     const el = box.current;
     if (!el || !visible) return undefined;
     let shown = false;
+    let last = '';
+    const where = () => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return [x, y, width, height].map(Math.round).join();
+    };
     const place = (show: boolean) => {
       const { x, y, width, height } = el.getBoundingClientRect();
+      last = where();
       const bounds = { x, y, width, height, viewport: window.innerHeight };
       queue = queue
         .then(() => call('place_browser', { label, bounds, visible: show }))
@@ -35,7 +41,8 @@ export function useNativeView(
     };
     const check = () => {
       const show = !covered();
-      if (show !== shown) {
+      // A box can move without changing size, which the observer below does not report.
+      if (show !== shown || (shown && where() !== last)) {
         shown = show;
         place(show);
       }

@@ -26,6 +26,18 @@ function apply() {
   if (Math.abs(player.getCurrentTime() - time) > (play ? 0.25 : 0.01)) player.seekTo(time, true);
   if (play) player.playVideo(); else player.pauseVideo();
 }
+// WebKit can stop on one exact spot with the video already loaded. A seek to
+// the same spot does nothing, but a slightly later one starts it again.
+let waited = 0;
+setInterval(() => {
+  if (!ready || !loaded || error) return;
+  const status = player.getPlayerState();
+  waited = status === 3 || status === -1 ? waited + 1 : 0;
+  if (waited && waited % 3 === 0) {
+    player.seekTo(want.time + 0.07 * (1 + (waited / 3) % 4), true);
+    player.playVideo();
+  }
+}, 700);
 function state() {
   return {
     Id: loaded,

@@ -29,6 +29,8 @@ type Host = {
   reconnect: (file: Imported) => void;
   link: (file: Imported, shift: number) => void;
   note: (message: string) => void;
+  /** Saves the open project and starts an empty one. */
+  startNew: () => Promise<void>;
 };
 type Found = { Id: string; Title: string; Channel: string; Length: string };
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -73,6 +75,21 @@ export function useAgentTools(host: Host) {
   }, []);
 }
 
+/** Draw an agent's SVG. As an image it can run no scripts and load nothing from outside. */
+async function paint(svg: string, width: number, height: number): Promise<string> {
+  const image = new Image();
+  image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  try {
+    await image.decode();
+  } catch {
+    throw Error('The svg is not valid. It needs xmlns="http://www.w3.org/2000/svg" and a viewBox.');
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d')!.drawImage(image, 0, 0, width, height);
+  return canvas.toDataURL('image/png').split(',')[1];
+}
 /** Bring up the browsing view and take it somewhere. It may still be starting. */
 async function browse(host: Host, target: { video?: string; query?: string; time?: number }) {
   host.setMode('youtube');
@@ -199,12 +216,39 @@ async function perform(get: () => Host, tool: string, args: Args): Promise<unkno
       const added = addYouTube(current, source, start, end);
       const clip = added.Clips.at(-1)!;
       const placed = applyEdit(added, 'update_clip', {
+        ...args,
         id: clip.Id,
         start: args.at,
-        track: args.track,
       })!;
       get().edit(placed);
       return { added: clipOut(placed.Clips.at(-1)!), title: source.Title };
+    }
+    case 'new_project': {
+      await host.startNew();
+      await pause(60);
+      const next = applyEdit(get().project(), 'set_project', args)!;
+      get().edit(next);
+      return { name: next.Name, canvas: { width: next.Width, height: next.Height } };
+    }
+    case 'create_graphic': {
+      const svg = words(args, 'svg', 100000);
+      const width = Math.round(number(args, 'width', 2, 4096) ?? p.Width);
+      const height = Math.round(number(args, 'height', 2, 4096) ?? p.Height);
+      const name = words(args, 'name', 80).trim();
+      const data = await paint(svg, width, height);
+      const file = await exclusive(get, 'Importing', async () =>
+        importFile(undefined, undefined, await call<string>('save_graphic', { data }))
+      );
+      const asset = { ...file.Asset, Name: name };
+      const current = get().project();
+      const next = applyEdit({ ...current, Assets: [...current.Assets, asset] }, 'add_clip', {
+        ...args,
+        source_id: asset.Id,
+      })!;
+      get().reconnect({ ...file, Asset: asset });
+      get().setMode('edit');
+      get().edit(next);
+      return { source_id: asset.Id, added: clipOut(next.Clips.at(-1)!) };
     }
     case 'import_file': {
       const file = await exclusive(get, 'Importing', () =>

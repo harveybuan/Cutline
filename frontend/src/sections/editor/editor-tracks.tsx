@@ -219,9 +219,11 @@ function ClipBlock({
               ? 'material-symbols:title-rounded'
               : silent
                 ? 'material-symbols:smart-display-rounded'
-                : asset?.Width
-                  ? 'material-symbols:movie-outline-rounded'
-                  : 'material-symbols:graphic-eq-rounded'
+                : asset?.Still
+                  ? 'material-symbols:image-outline-rounded'
+                  : asset?.Width
+                    ? 'material-symbols:movie-outline-rounded'
+                    : 'material-symbols:graphic-eq-rounded'
           }
         />
         <Typography

@@ -12,6 +12,8 @@ export type Asset = {
   Shift?: number;
   /** The user has lined their file up with the YouTube video. */
   Linked?: boolean;
+  /** A picture, shown for as long as its clip lasts. */
+  Still?: boolean;
 };
 export type Clip = {
   Id: string;
@@ -29,6 +31,10 @@ export type Clip = {
   Text: string;
   Color: string;
   FontSize: number;
+  /** Animations by name. Empty means none. */
+  Enter?: string;
+  Exit?: string;
+  Drift?: string;
 };
 export type Project = {
   Id: string;

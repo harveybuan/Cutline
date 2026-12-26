@@ -35,6 +35,9 @@ pub struct Asset {
     /// Set once the user has lined their file up with the YouTube video.
     #[serde(default)]
     pub linked: bool,
+    /// A picture. It can be shown for any length of time.
+    #[serde(default)]
+    pub still: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -54,6 +57,13 @@ pub struct Clip {
     pub text: String,
     pub color: String,
     pub font_size: u32,
+    /// How the clip arrives, leaves and moves while it is shown. Empty means still.
+    #[serde(default)]
+    pub enter: String,
+    #[serde(default)]
+    pub exit: String,
+    #[serde(default)]
+    pub drift: String,
 }
 
 impl Asset {
@@ -82,4 +92,7 @@ pub fn msg(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 pub type Sources = std::collections::HashMap<String, PathBuf>;
+/// A picture has no length of its own, so it gets one nobody will reach.
+pub const STILL_SECONDS: f64 = 3600.;
+pub const PICTURE_FORMATS: &str = "image2,png_pipe,jpeg_pipe,webp_pipe";
 pub const MEDIA_FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,mp3,wav,aac,matroska,webm,flac,aiff";

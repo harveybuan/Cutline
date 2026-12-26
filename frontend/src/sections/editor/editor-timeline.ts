@@ -25,7 +25,7 @@ export function makeClip(asset: Asset, start: number, track: number): Clip {
     Track: track,
     Start: start,
     Offset: 0,
-    Duration: asset.Duration,
+    Duration: asset.Still ? 5 : asset.Duration,
     Volume: 1,
     FadeIn: 0,
     FadeOut: 0,

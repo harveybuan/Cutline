@@ -214,7 +214,13 @@ export function MediaBin({
                         pointerEvents: 'none',
                       }}
                     >
-                      {url && asset.Width ? (
+                      {url && asset.Still ? (
+                        <img
+                          src={url}
+                          alt=""
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      ) : url && asset.Width ? (
                         <video
                           muted
                           playsInline
@@ -245,7 +251,8 @@ export function MediaBin({
                         sx={{ fontSize: 10.5, fontFamily: mono }}
                       >
                         {usable
-                          ? formatTime(asset.Duration, 0) + (tube ? ' · YouTube' : '')
+                          ? (asset.Still ? 'Picture' : formatTime(asset.Duration, 0)) +
+                            (tube ? ' · YouTube' : '')
                           : 'Reconnect'}
                       </Typography>
                     </Box>
