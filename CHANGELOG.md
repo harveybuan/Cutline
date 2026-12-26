@@ -4,6 +4,8 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 Cutline gets a second, full editor beside the simple one. A rough cut can now be finished in the same app, from the first marked moment on YouTube to graded, mixed and captioned export, on your own Mac.
 
 ### Added
