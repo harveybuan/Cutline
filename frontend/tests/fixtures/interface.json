@@ -1,0 +1,1078 @@
+{
+"window.dockAction": {
+"label": "Docking Action",
+"here": "app.panel.otherSide"
+},
+"window.dockPanel": {
+"label": "Dock Panel",
+"here": "app.panel.otherSide"
+},
+"window.floatPanel": {
+"label": "Undock Panel",
+"here": "app.panel.float"
+},
+"window.closePanel": {
+"label": "Close Panel",
+"here": "app.panel.close"
+},
+"graphics.createNew": {
+"label": "Create New Graphic",
+"here": "engine graphics.newText"
+},
+"file.removeRecent": {
+"label": "Remove from Recent Files",
+"here": "panel: Projects, beside each project"
+},
+"colors.addCustomColor": {
+"label": "Add Custom Color…",
+"here": "engine colors.addCustom"
+},
+"colors.manageColors": {
+"label": "Manage Colors…",
+"here": "app.edit.palette"
+},
+"markers.properties": {
+"label": "Marker Properties…",
+"here": "panel: markers, and markers.edit"
+},
+"timeline.linkClip": {
+"label": "Link Clip",
+"here": "engine clip.link"
+},
+"timeline.videoThumbnails": {
+"label": "Show Video Thumbnails",
+"here": "app.timeline.videoThumbnails"
+},
+"timeline.audioWaveforms": {
+"label": "Show Audio Waveforms",
+"here": "app.timeline.audioWaveforms"
+},
+"timeline.videoNames": {
+"label": "Show Video Names",
+"here": "app.timeline.videoNames"
+},
+"timeline.audioNames": {
+"label": "Show Audio Names",
+"here": "app.timeline.audioNames"
+},
+"window.restoreWorkspace": {
+"label": "Restore Workspace",
+"here": "panel: layout menu, Reset layout"
+},
+"app.language.english": {
+"label": "English",
+"here": "app.language.en"
+},
+"app.language.indonesian": {
+"label": "Bahasa Indonesia",
+"here": "app.language.id"
+},
+"app.language.bosnian": {
+"label": "Bosanski",
+"here": "app.language.bs"
+},
+"app.language.czech": {
+"label": "Čeština",
+"here": "app.language.cs"
+},
+"app.language.german": {
+"label": "Deutsch",
+"here": "app.language.de"
+},
+"app.language.spanish": {
+"label": "Español",
+"here": "app.language.es"
+},
+"app.language.french": {
+"label": "Français",
+"here": "app.language.fr"
+},
+"app.language.italian": {
+"label": "Italiano",
+"here": "app.language.it"
+},
+"app.language.polish": {
+"label": "Polski",
+"here": "app.language.pl"
+},
+"app.language.portuguese": {
+"label": "Português (Brasil)",
+"here": "app.language.pt-br"
+},
+"app.language.swedish": {
+"label": "Svenska",
+"here": "app.language.sv"
+},
+"app.language.turkish": {
+"label": "Türkçe",
+"here": "app.language.tr"
+},
+"app.language.russian": {
+"label": "Русский",
+"here": "app.language.ru"
+},
+"app.language.ukrainian": {
+"label": "Українська",
+"here": "app.language.uk"
+},
+"app.language.hindi": {
+"label": "हिन्दी",
+"here": "app.language.hi"
+},
+"app.language.japanese": {
+"label": "日本語",
+"here": "app.language.ja"
+},
+"app.language.chinese": {
+"label": "简体中文",
+"here": "app.language.zh-cn"
+},
+"app.language.traditionalChinese": {
+"label": "繁體中文（台灣）",
+"here": "app.language.zh-tw"
+},
+"app.language.korean": {
+"label": "한국어",
+"here": "app.language.ko"
+},
+"source.playback.toggle": {
+"label": "Source Play/Stop",
+"here": "panel: source monitor, Space"
+},
+"source.playback.play": {
+"label": "Play Source",
+"here": "panel: source monitor"
+},
+"source.playback.stop": {
+"label": "Stop Source",
+"here": "panel: source monitor"
+},
+"export.preview.toggle": {
+"label": "Play/Stop",
+"here": "panel: export window"
+},
+"export.preview.seek": {
+"label": "Set Playhead",
+"here": "panel: export window"
+},
+"export.preview.first": {
+"label": "Go to In",
+"here": "panel: export window"
+},
+"export.preview.last": {
+"label": "Go to Out",
+"here": "panel: export window"
+},
+"export.preview.stepBack": {
+"label": "Step Back 1 Frame",
+"here": "panel: export window"
+},
+"export.preview.stepForward": {
+"label": "Step Forward 1 Frame",
+"here": "panel: export window"
+},
+"playback.toggle": {
+"label": "Play/Stop",
+"here": "app.playback.toggle"
+},
+"playback.forward": {
+"label": "Shuttle Right",
+"here": "app.playback.forward"
+},
+"playback.stop": {
+"label": "Shuttle Stop",
+"here": "app.playback.stop"
+},
+"playback.reverse": {
+"label": "Shuttle Left",
+"here": "app.playback.reverse"
+},
+"playback.slowForward": {
+"label": "Shuttle Slow Right",
+"here": "app.monitor.slowForward"
+},
+"playback.slowReverse": {
+"label": "Shuttle Slow Left",
+"here": "app.monitor.slowBackward"
+},
+"playback.playAround": {
+"label": "Play Around",
+"here": "app.monitor.playAround"
+},
+"playback.inToOut": {
+"label": "Play In to Out",
+"here": "app.monitor.playInToOut"
+},
+"playback.loop": {
+"label": "Loop",
+"here": "app.monitor.loop"
+},
+"view.zoomIn": {
+"label": "Zoom In",
+"here": "app.timeline.zoomIn"
+},
+"view.zoomOut": {
+"label": "Zoom Out",
+"here": "app.timeline.zoomOut"
+},
+"view.zoomToSequence": {
+"label": "Zoom to Sequence",
+"here": "app.timeline.zoomToFit"
+},
+"view.interfaceZoomIn": {
+"label": "Increase Interface Zoom",
+"here": "app.zoom.in"
+},
+"view.interfaceZoomOut": {
+"label": "Decrease Interface Zoom",
+"here": "app.zoom.out"
+},
+"view.resetInterfaceZoom": {
+"label": "Reset Interface Zoom",
+"here": "app.zoom.reset"
+},
+"view.playbackRes.auto": {
+"label": "Auto",
+"here": "app.monitor.playingAuto"
+},
+"view.playbackRes.full": {
+"label": "Full",
+"here": "app.monitor.playingFull"
+},
+"view.playbackRes.half": {
+"label": "1/2",
+"here": "app.monitor.playingHalf"
+},
+"view.playbackRes.quarter": {
+"label": "1/4",
+"here": "app.monitor.playingQuarter"
+},
+"view.playbackRes.eighth": {
+"label": "1/8",
+"here": "app.monitor.playingEighth"
+},
+"view.playbackRes.sixteenth": {
+"label": "1/16",
+"here": "app.monitor.playingSixteenth"
+},
+"view.pausedRes.auto": {
+"label": "Auto",
+"here": "app.monitor.pausedAuto"
+},
+"view.pausedRes.full": {
+"label": "Full",
+"here": "app.monitor.pausedFull"
+},
+"view.pausedRes.half": {
+"label": "1/2",
+"here": "app.monitor.pausedHalf"
+},
+"view.pausedRes.quarter": {
+"label": "1/4",
+"here": "app.monitor.pausedQuarter"
+},
+"view.pausedRes.eighth": {
+"label": "1/8",
+"here": "app.monitor.pausedEighth"
+},
+"view.pausedRes.sixteenth": {
+"label": "1/16",
+"here": "app.monitor.pausedSixteenth"
+},
+"view.cpuPreview.adaptive": {
+"label": "Adaptive",
+"here": "panel: playback quality, Automatic"
+},
+"view.cpuPreview.performance": {
+"label": "Performance first",
+"here": "panel: playback quality, a small size"
+},
+"view.cpuPreview.accuracy": {
+"label": "Accuracy first",
+"here": "panel: playback quality, Full"
+},
+"view.highQualityPlayback": {
+"label": "High Quality Playback",
+"here": "panel: playback quality, Full"
+},
+"view.display.composite": {
+"label": "Composite Video",
+"here": "app.monitor.show.picture"
+},
+"view.display.alpha": {
+"label": "Alpha",
+"here": "app.monitor.show.alpha"
+},
+"view.display.red": {
+"label": "Red",
+"here": "app.monitor.show.red"
+},
+"view.display.green": {
+"label": "Green",
+"here": "app.monitor.show.green"
+},
+"view.display.blue": {
+"label": "Blue",
+"here": "app.monitor.show.blue"
+},
+"view.display.multicam": {
+"label": "Multi-Camera",
+"here": "app.show.cameras"
+},
+"view.display.audioWaveform": {
+"label": "Audio Waveform",
+"here": "panel: source monitor, under the picture"
+},
+"view.display.comparison": {
+"label": "Comparison View",
+"here": "app.monitor.compare.side"
+},
+"view.display.videoAndWaveform": {
+"label": "Video and Audio Waveform Split",
+"here": "panel: source monitor, under the picture"
+},
+"view.magnification.fit": {
+"label": "Fit",
+"here": "app.monitor.zoomFit"
+},
+"view.magnification.10": {
+"label": "10%",
+"here": "app.monitor.zoom10"
+},
+"view.magnification.25": {
+"label": "25%",
+"here": "app.monitor.zoom25"
+},
+"view.magnification.50": {
+"label": "50%",
+"here": "app.monitor.zoom50"
+},
+"view.magnification.75": {
+"label": "75%",
+"here": "app.monitor.zoom75"
+},
+"view.magnification.100": {
+"label": "100%",
+"here": "app.monitor.zoomActual"
+},
+"view.magnification.150": {
+"label": "150%",
+"here": "app.monitor.zoom150"
+},
+"view.magnification.200": {
+"label": "200%",
+"here": "app.monitor.zoom200"
+},
+"view.magnification.400": {
+"label": "400%",
+"here": "app.monitor.zoom400"
+},
+"view.magnification.800": {
+"label": "800%",
+"here": "app.monitor.zoom800"
+},
+"view.magnification.1600": {
+"label": "1600%",
+"here": "app.monitor.zoom1600"
+},
+"view.showRulers": {
+"label": "Show Rulers",
+"here": "app.monitor.rulers"
+},
+"view.centerGrid": {
+"label": "Centering Grid",
+"here": "app.monitor.grid.toggle"
+},
+"view.centerGrid.thirds": {
+"label": "Rule of Thirds",
+"here": "app.monitor.grid.thirds"
+},
+"view.centerGrid.cross": {
+"label": "Centre Cross",
+"here": "app.monitor.grid.cross"
+},
+"view.centerGrid.goldenRatio": {
+"label": "Golden Ratio",
+"here": "app.monitor.grid.golden"
+},
+"view.centerGrid.diagonals": {
+"label": "Diagonals",
+"here": "app.monitor.grid.diagonals"
+},
+"view.showGuides": {
+"label": "Show Guides",
+"here": "app.monitor.showGuides"
+},
+"view.lockGuides": {
+"label": "Lock Guides",
+"here": "app.monitor.lockGuides"
+},
+"view.addGuide": {
+"label": "Add Guide…",
+"here": "app.monitor.addGuide"
+},
+"view.clearGuides": {
+"label": "Clear Guides",
+"here": "app.monitor.clearGuides"
+},
+"view.snapInProgramMonitor": {
+"label": "Snap in Program Monitor",
+"here": "app.monitor.snap"
+},
+"view.transparencyGrid": {
+"label": "Transparency Grid",
+"here": "app.monitor.checker"
+},
+"view.safeMargins": {
+"label": "Safe Margins",
+"here": "app.monitor.safeMargins"
+},
+"view.guideTemplates.save": {
+"label": "Save Guides as Template…",
+"here": "app.monitor.saveGuides"
+},
+"view.guideTemplates.manage": {
+"label": "Manage Guides…",
+"here": "app.monitor.manageGuides"
+},
+"view.guideTemplates.apply": {
+"label": "Apply Guide Template",
+"here": "app.monitor.manageGuides"
+},
+"view.guideTemplates.delete": {
+"label": "Delete Guide Template",
+"here": "app.monitor.manageGuides"
+},
+"view.compare.setReference": {
+"label": "Set Comparison Reference",
+"here": "app.monitor.takeReference"
+},
+"view.dynamicAudioWaveforms": {
+"label": "Dynamic Audio Waveforms",
+"here": "app.timeline.dynamicWaveforms"
+},
+"view.boostQuietWaveforms": {
+"label": "Boost Quiet Audio Waveforms",
+"here": "app.timeline.boostQuietWaveforms"
+},
+"multicam.toggleView": {
+"label": "Multi-Camera View",
+"here": "app.show.cameras"
+},
+"multicam.recordToggle": {
+"label": "Multi-Camera Record On/Off Toggle",
+"here": "panel: cameras, what choosing a camera does"
+},
+"multicam.editCamerasDialog": {
+"label": "Edit Cameras…",
+"here": "engine multicam.editCameras"
+},
+"voiceover.recordToggle": {
+"label": "Voice-over Record",
+"here": "panel: edit monitor, the microphone button"
+},
+"voiceover.settingsDialog": {
+"label": "Voice-Over Record Settings…",
+"here": "app.sound.voice"
+},
+"view.theme.dark": {
+"label": "Darkest",
+"here": "app.look.darkest"
+},
+"view.theme.medium": {
+"label": "Dark",
+"here": "app.look.dark"
+},
+"view.theme.light": {
+"label": "Light",
+"here": "app.look.light"
+},
+"view.appearanceMode.next": {
+"label": "Next Appearance Mode",
+"here": "app.look.next"
+},
+"window.workspace.editing": {
+"label": "Editing",
+"here": "panel: layout menu"
+},
+"window.workspace.assembly": {
+"label": "Assembly",
+"here": "panel: layout menu"
+},
+"window.workspace.color": {
+"label": "Color",
+"here": "panel: layout menu"
+},
+"window.workspace.effects": {
+"label": "Effects",
+"here": "panel: layout menu"
+},
+"window.workspace.audio": {
+"label": "Audio",
+"here": "panel: layout menu"
+},
+"window.workspace.captionsandgraphics": {
+"label": "Captions and Graphics",
+"here": "panel: layout menu"
+},
+"window.workspace.linedscript": {
+"label": "Lined Script",
+"here": "panel: layout menu"
+},
+"script.openPanel": {
+"label": "Open in Lined Script",
+"here": "app.show.script"
+},
+"script.findInScript": {
+"label": "Find in Lined Script",
+"here": "app.script.find"
+},
+"script.playTake": {
+"label": "Play Lined Script Take",
+"here": "app.script.playTake"
+},
+"script.recordMarks": {
+"label": "Record Lined Script Marks",
+"here": "app.script.recordMarks"
+},
+"script.addMarkAtSelection": {
+"label": "Add Script Mark",
+"here": "app.script.addMark"
+},
+"script.toggleOffscreen": {
+"label": "Toggle Lined Script Offscreen",
+"here": "app.script.offscreen"
+},
+"script.applyCandleColor": {
+"label": "Apply Candle Color",
+"here": "app.script.lineColour"
+},
+"script.thumbnailBack": {
+"label": "Lined Script Thumbnail Back",
+"here": "app.script.pictureBack"
+},
+"script.thumbnailForward": {
+"label": "Lined Script Thumbnail Forward",
+"here": "app.script.pictureForward"
+},
+"window.workspace.allpanels": {
+"label": "All Panels",
+"here": "panel: layout menu"
+},
+"window.workspace.vertical": {
+"label": "Vertical",
+"here": "panel: layout menu"
+},
+"window.workspace.reset": {
+"label": "Reset to Saved Layout",
+"here": "panel: layout menu"
+},
+"window.workspace.saveChanges": {
+"label": "Save Changes to this Workspace",
+"here": "panel: layout menu"
+},
+"window.workspace.saveAs": {
+"label": "Save as New Workspace…",
+"here": "panel: layout menu"
+},
+"window.workspace.edit": {
+"label": "Edit Workspaces…",
+"here": "panel: layout menu"
+},
+"tool.selection": {
+"label": "Selection Tool",
+"here": "app.tool.select"
+},
+"tool.trackSelectForward": {
+"label": "Track Select Forward Tool",
+"here": "app.tool.forward"
+},
+"tool.trackSelectBackward": {
+"label": "Track Select Backward Tool",
+"here": "app.tool.backward"
+},
+"tool.ripple": {
+"label": "Ripple Edit Tool",
+"here": "app.tool.ripple"
+},
+"tool.rolling": {
+"label": "Rolling Edit Tool",
+"here": "app.tool.roll"
+},
+"tool.rateStretch": {
+"label": "Rate Stretch Tool",
+"here": "app.tool.rate"
+},
+"tool.remix": {
+"label": "Remix Tool",
+"here": "app.tool.remix"
+},
+"tool.razor": {
+"label": "Razor Tool",
+"here": "app.tool.razor"
+},
+"tool.slip": {
+"label": "Slip Tool",
+"here": "app.tool.slip"
+},
+"tool.slide": {
+"label": "Slide Tool",
+"here": "app.tool.slide"
+},
+"tool.pen": {
+"label": "Pen Tool",
+"here": "app.graphics.pen"
+},
+"tool.rectangle": {
+"label": "Rectangle Tool",
+"here": "app.graphics.rectangle"
+},
+"tool.ellipse": {
+"label": "Ellipse Tool",
+"here": "app.graphics.ellipse"
+},
+"tool.hand": {
+"label": "Hand Tool",
+"here": "app.tool.hand"
+},
+"tool.zoom": {
+"label": "Zoom Tool",
+"here": "app.tool.zoom"
+},
+"tool.type": {
+"label": "Type Tool",
+"here": "app.graphics.type"
+},
+"tool.verticalType": {
+"label": "Vertical Type Tool",
+"here": "app.graphics.typeVertical"
+},
+"mode.home": {
+"label": "Home",
+"here": "panel: the Projects button"
+},
+"mode.import": {
+"label": "Import",
+"here": "app.show.browse"
+},
+"mode.edit": {
+"label": "Edit",
+"here": "app.show.edit"
+},
+"mode.export": {
+"label": "Export",
+"here": "app.export.queue"
+},
+"help.reportIssue": {
+"label": "Report an Issue…",
+"here": "app.help.issue"
+},
+"help.revealLogFiles": {
+"label": "Reveal Log Files…",
+"here": "app.help.log"
+},
+"help.systemInfo": {
+"label": "System Info…",
+"here": "app.help.system"
+},
+"help.systemCompatibilityReport": {
+"label": "System Compatibility Report…",
+"here": "app.help.report"
+},
+"app.checkForUpdates": {
+"label": "Check for Updates…",
+"here": "app.help.update"
+},
+"app.about": {
+"label": "About Cutline",
+"here": "app.help.about"
+},
+"app.keyboardShortcuts": {
+"label": "Keyboard Shortcuts…",
+"here": "panel: Edit menu, Keyboard shortcuts"
+},
+"app.settings.general": {
+"label": "General…",
+"here": "panel: Edit menu, Settings"
+},
+"app.settings.appearance": {
+"label": "Appearance…",
+"here": "app.settings.appearance"
+},
+"app.settings.audio": {
+"label": "Audio…",
+"here": "panel: Edit menu, Settings"
+},
+"app.settings.audioHardware": {
+"label": "Audio Hardware…",
+"here": "panel: Edit menu, Settings"
+},
+"app.settings.autoSave": {
+"label": "Auto Save…",
+"here": "panel: Edit menu, Settings"
+},
+"app.settings.color": {
+"label": "Color…",
+"here": "app.settings.colour"
+},
+"app.settings.graphics": {
+"label": "Graphics…",
+"here": "panel: Edit menu, Settings"
+},
+"app.settings.labels": {
+"label": "Labels…",
+"here": "panel: Edit menu, Settings"
+},
+"app.settings.media": {
+"label": "Media…",
+"here": "panel: Edit menu, Settings"
+},
+"app.settings.mediaAnalysis": {
+"label": "Media Analysis & Transcription…",
+"here": "panel: Edit menu, Settings"
+},
+"app.settings.mediaCache": {
+"label": "Media Cache…",
+"here": "panel: Edit menu, Settings"
+},
+"app.settings.memory": {
+"label": "Memory…",
+"here": "app.settings.memory"
+},
+"app.settings.playback": {
+"label": "Playback…",
+"here": "panel: Edit menu, Settings"
+},
+"app.settings.plugins": {
+"label": "Plugins…",
+"here": "app.settings.plug-ins"
+},
+"app.settings.timeline": {
+"label": "Timeline…",
+"here": "panel: Edit menu, Settings"
+},
+"app.settings.trim": {
+"label": "Trim…",
+"here": "panel: Edit menu, Settings"
+},
+"window.maximizeFrame": {
+"label": "Maximize or Restore Active Frame",
+"here": "app.panel.maximise"
+},
+"window.maximizeFrameUnderCursor": {
+"label": "Maximize or Restore Frame Under Cursor",
+"here": "app.panel.maximiseUnder"
+},
+"window.toggleFullScreen": {
+"label": "Toggle Full Screen",
+"here": "panel: the green button of the window"
+},
+"view.monitorFullScreen": {
+"label": "Full Screen on Monitor",
+"here": "app.monitor.fullScreen"
+},
+"view.restoreProgramMonitor": {
+"label": "Restore Program Monitor",
+"here": "app.show.edit"
+},
+"window.nextPanel": {
+"label": "Select Next Panel",
+"here": "app.panel.next"
+},
+"window.prevPanel": {
+"label": "Select Previous Panel",
+"here": "app.panel.previous"
+},
+"window.toggleMonitorFocus": {
+"label": "Toggle Source/Program Monitor Focus",
+"here": "app.panel.otherMonitor"
+},
+"window.openSearch": {
+"label": "Open Search",
+"here": "app.panel.find"
+},
+"panel.selectFindBox": {
+"label": "Select Find Box",
+"here": "app.panel.find"
+},
+"window.workspace.learning": {
+"label": "Learning",
+"here": "panel: Learning, in the layout menu"
+},
+"window.workspace.review": {
+"label": "Review",
+"here": "panel: layout menu"
+},
+"view.programZoom100": {
+"label": "Zoom Program Monitor to 100%",
+"here": "app.monitor.zoomActual"
+},
+"view.programZoomFit": {
+"label": "Zoom Program Monitor to Fit",
+"here": "app.monitor.zoomFit"
+},
+"view.sourceZoom100": {
+"label": "Zoom Source Monitor to 100%",
+"here": "app.monitor.sourceZoomActual"
+},
+"view.sourceZoomFit": {
+"label": "Zoom Source Monitor to Fit",
+"here": "app.monitor.sourceZoomFit"
+},
+"playback.inToOutPreroll": {
+"label": "Play In to Out with Preroll/Postroll",
+"here": "app.monitor.playInToOutRolls"
+},
+"playback.toOut": {
+"label": "Play from Playhead to Out Point",
+"here": "app.monitor.playToOut"
+},
+"timeline.expandAllTracks": {
+"label": "Expand All Tracks",
+"here": "app.timeline.expandTracks"
+},
+"timeline.minimizeAllTracks": {
+"label": "Minimize All Tracks",
+"here": "app.timeline.minimiseTracks"
+},
+"timeline.increaseVideoHeight": {
+"label": "Increase Video Tracks Height",
+"here": "app.timeline.tallerVideo"
+},
+"timeline.decreaseVideoHeight": {
+"label": "Decrease Video Tracks Height",
+"here": "app.timeline.shorterVideo"
+},
+"timeline.increaseAudioHeight": {
+"label": "Increase Audio Tracks Height",
+"here": "app.timeline.tallerAudio"
+},
+"timeline.decreaseAudioHeight": {
+"label": "Decrease Audio Tracks Height",
+"here": "app.timeline.shorterAudio"
+},
+"timeline.nextScreen": {
+"label": "Show Next Screen",
+"here": "app.timeline.nextScreen"
+},
+"timeline.prevScreen": {
+"label": "Show Previous Screen",
+"here": "app.timeline.previousScreen"
+},
+"projectPanel.moveUp": {
+"label": "Move Selection Up",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.moveDown": {
+"label": "Move Selection Down",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.moveLeft": {
+"label": "Move Selection Left",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.moveRight": {
+"label": "Move Selection Right",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.moveHome": {
+"label": "Move Selection Home",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.moveEnd": {
+"label": "Move Selection End",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.movePageUp": {
+"label": "Move Selection Page Up",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.movePageDown": {
+"label": "Move Selection Page Down",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.extendUp": {
+"label": "Extend Selection Up",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.extendDown": {
+"label": "Extend Selection Down",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.extendLeft": {
+"label": "Extend Selection Left",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.extendRight": {
+"label": "Extend Selection Right",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.viewList": {
+"label": "List",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.viewIcon": {
+"label": "Icon",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.viewFreeform": {
+"label": "Freeform",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.toggleView": {
+"label": "Toggle View",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.forItems": {
+"label": "Run on Items",
+"here": "panel: project, the menu acts on all chosen files"
+},
+"projectPanel.sequenceSettings": {
+"label": "Sequence Settings…",
+"here": "engine sequence.settings"
+},
+"projectPanel.hoverScrub": {
+"label": "Hover Scrub",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.markIn": {
+"label": "Mark In (Hover Scrub)",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.markOut": {
+"label": "Mark Out (Hover Scrub)",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.rename": {
+"label": "Rename",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.openBin": {
+"label": "Open Bin",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.queueBin": {
+"label": "Send Bin to Export Queue",
+"here": "panel: project, menu of a bin"
+},
+"projectPanel.up": {
+"label": "Up One Level",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.closeBinTab": {
+"label": "Close Bin",
+"here": "panel: project, Back"
+},
+"projectPanel.metadataDisplay": {
+"label": "Metadata Display…",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.saveViewPresetAs": {
+"label": "Save As New View Preset",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.manageViewPresets": {
+"label": "Manage Saved View Presets",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.freeformOptions": {
+"label": "Freeform View Options…",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.saveArrangement": {
+"label": "Save Arrangement…",
+"here": "panel: project, by key, menu or How files are shown"
+},
+"projectPanel.revealProject": {
+"label": "Reveal Project in Finder…",
+"here": "app.file.reveal"
+},
+"projectPanel.newPanel": {
+"label": "New Project Panel",
+"here": "app.panel.media"
+},
+"textPanel.prevWord": {
+"label": "Navigate to Previous Word",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.nextWord": {
+"label": "Navigate to Next Word",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.selectPrevWord": {
+"label": "Select to Previous Word",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.selectNextWord": {
+"label": "Select to Next Word",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.prevLine": {
+"label": "Navigate to Previous Line",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.nextLine": {
+"label": "Navigate to Next Line",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.selectPrevLine": {
+"label": "Select to Previous Line",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.selectNextLine": {
+"label": "Select to Next Line",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.segmentStart": {
+"label": "Navigate to Start of Segment",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.segmentEnd": {
+"label": "Navigate to End of Segment",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.selectToSegmentStart": {
+"label": "Select to Segment Start",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.selectToSegmentEnd": {
+"label": "Select to Segment End",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.delete": {
+"label": "Delete",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.rippleDelete": {
+"label": "Ripple Delete",
+"here": "panel: text, the transcript has the keys"
+},
+"textPanel.showProgramTranscript": {
+"label": "Show Program Transcript",
+"here": "panel: text, Transcript"
+},
+"mixer.showHideTracks": {
+"label": "Show/Hide Tracks…",
+"here": "panel: mixer, Show"
+},
+"mixer.meterInputOnly": {
+"label": "Meter Input(s) Only",
+"here": "panel: mixer, Show"
+},
+"graphics.beginTextEditing": {
+"label": "Begin Text Editing for a Graphic Layer",
+"here": "app.graphics.typeHere"
+},
+"help.open": {
+"label": "Cutline Help…",
+"here": "app.help"
+},
+"app.quit": {
+"label": "Quit Cutline",
+"here": "panel: Cutline menu of macOS"
+},
+"view.fullScreenProgram": {
+"label": "Full Screen Program Monitor",
+"here": "app.monitor.fullScreen"
+}
+}

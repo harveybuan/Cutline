@@ -10,6 +10,8 @@ import { useRef, useEffect } from 'react';
 import { listen } from '@tauri-apps/api/event';
 
 import { projectEnd } from '../editor/editor-timeline';
+import { addVideo } from '../pro/pro-youtube';
+import { performFull } from '../pro/pro-agent';
 import { call, desktop, errorText, importFile } from '../studio/studio-api';
 import { addYouTube, needOriginals, prepareRender } from '../studio/project';
 import { need, words, number, clipOut, describe, applyEdit } from './agent-edits';
@@ -29,6 +31,12 @@ type Host = {
   reconnect: (file: Imported) => void;
   link: (file: Imported, shift: number) => void;
   note: (message: string) => void;
+  /** The full editor is open. */
+  full: boolean;
+  openFull: () => Promise<void>;
+  undoFull: (forward: boolean) => Promise<unknown>;
+  exportFull: (format: string, rangeOnly: boolean) => Promise<string>;
+  playFull: (action: string, time?: number) => Promise<void>;
   /** Saves the open project and starts an empty one. */
   startNew: () => Promise<void>;
 };
@@ -137,13 +145,66 @@ const shown = (v: Playback) => ({
   playing: v.Playing,
 });
 
+const FULL = ['get_full_edit', 'find_commands', 'run_commands', 'look_at_edit'];
+/** Tools that do not touch the simple edit, so they work the same in both editors. */
+const SHARED = ['search_youtube', 'open_youtube', 'get_youtube_state', 'new_project'];
+
+/** The tools that mean the same thing in the full editor. */
+async function performInFull(host: Host, tool: string, args: Args): Promise<unknown> {
+  switch (tool) {
+    case 'undo':
+    case 'redo':
+      if (!(await host.undoFull(tool === 'redo'))) throw Error('Nothing to ' + tool + '.');
+      return undefined;
+    case 'playback':
+      if (!['play', 'pause', 'seek'].includes(String(args.action)))
+        throw Error('action must be play, pause or seek.');
+      return host.playFull(String(args.action), number(args, 'time', 0, 86400));
+    case 'export_edit': {
+      const file = await host.exportFull(String(args.format), !!args.range_only);
+      host.note('Exported to ' + file);
+      return { file };
+    }
+    case 'add_youtube_clip': {
+      const start = need(args, 'start', 0, 86400);
+      const end = need(args, 'end', 0, 86400);
+      if (end - start < 0.05) throw Error('end must be after start.');
+      const source = await openVideo(host, words(args, 'video', 300), start);
+      await call('browser_action', { action: 'pause' }).catch(() => {});
+      if (end > source.Duration + 0.5)
+        throw Error('The video is only ' + source.Duration + ' seconds long.');
+      if (!(await addVideo(source, start, end))) throw Error('The clip could not be added.');
+      return 'Added at the end of the edit. Call get_full_edit for its clip ids.';
+    }
+    default:
+      throw Error(
+        'The full editor is open, and ' +
+          tool +
+          ' works on the simple edit. Use find_commands and run_commands.'
+      );
+  }
+}
+
 async function perform(get: () => Host, tool: string, args: Args): Promise<unknown> {
   const host = get();
   const p = host.project();
   const usable = (a: Asset) => !!get().paths[a.Id];
-  const reading = ['get_project', 'get_youtube_state'].includes(tool);
+  const reading = ['get_project', 'get_youtube_state', 'get_full_edit', 'find_commands'].includes(
+    tool
+  );
   if (host.waiting && !reading)
     throw Error('The user has a dialog open in Cutline. Ask them to close it, then try again.');
+
+  if (tool === 'open_full_editor') {
+    await host.openFull();
+    return performFull('get_full_edit', {});
+  }
+  if (FULL.includes(tool)) {
+    if (!host.full) throw Error('Call open_full_editor first.');
+    return performFull(tool, args);
+  }
+  if (host.full && tool === 'get_project') return performFull('get_full_edit', {});
+  if (host.full && !SHARED.includes(tool)) return performInFull(host, tool, args);
 
   const edited = applyEdit(p, tool, args);
   if (edited) {

@@ -1,9 +1,10 @@
 import { useForm } from 'react-hook-form';
 import { useState, useEffect } from 'react';
 
-import { Box, Alert, Stack, Button, Typography } from '@mui/material';
+import { Box, Alert, Stack, Button, Divider, Typography } from '@mui/material';
 
 import { Form, FormField } from 'src/ui/form';
+import { AppearanceFields } from 'src/ui/appearance-fields';
 
 import { Sheet } from '../studio-controls';
 import { channel, settings, errorText, type Channel, type Credentials } from '../studio-api';
@@ -43,7 +44,10 @@ export function Settings({ close }: { close: () => void }) {
     })
   );
   return (
-    <Sheet title="YouTube settings" close={close}>
+    <Sheet title="Settings" close={close}>
+      <AppearanceFields />
+      <Divider />
+      <Typography variant="subtitle2">YouTube</Typography>
       <Typography variant="body2" color="text.secondary">
         Only needed to upload to your channel. Use a Google Cloud project with YouTube Data API v3
         enabled. Credentials are kept in macOS Keychain.

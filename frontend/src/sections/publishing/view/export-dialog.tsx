@@ -105,7 +105,7 @@ export function ExportDialog({
               icon="material-symbols:smart-display-rounded"
               sx={{ color: 'text.secondary', flexShrink: 0 }}
             />
-            <Typography variant="subtitle2" noWrap sx={{ flex: 1 }}>
+            <Typography translate="no" variant="subtitle2" noWrap sx={{ flex: 1 }}>
               {asset.Name}
             </Typography>
             <Button

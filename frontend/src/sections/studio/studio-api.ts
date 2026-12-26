@@ -2,18 +2,45 @@ import type { Asset, Project } from './types';
 
 import { invoke, isTauri, convertFileSrc } from '@tauri-apps/api/core';
 
+import { onZoom, appearance } from '../../ui/appearance';
+
 export const desktop = () => typeof window !== 'undefined' && isTauri();
 export const media = (s?: string) => (s ? convertFileSrc(s) : '');
 export const call = <T = void>(cmd: string, args: Record<string, unknown> = {}) =>
   desktop()
     ? invoke<T>(cmd, args)
     : Promise.reject(new Error('Open Cutline on your Mac to use this feature.'));
+/** A place on the page as the window counts it, which differs once the interface is bigger. */
+export const inWindow = <T extends object>(box: T): T => {
+  const { zoom } = appearance();
+  return Object.fromEntries(
+    Object.entries(box).map(([key, value]) => [key, (value as number) * zoom])
+  ) as T;
+};
+/** A place in the window as the page counts it. `top` is where the page begins there. */
+export const onPage = ({ x, y }: { x: number; y: number }, top: number) => {
+  const { zoom } = appearance();
+  return { x: x / zoom, y: (y - top) / zoom };
+};
+onZoom((factor) => {
+  if (desktop()) return call('zoom', { factor });
+  document.documentElement.style.setProperty('zoom', String(factor));
+  return undefined;
+});
 export type Receipt = { Id: string; Path: string };
 export type Imported = { Asset: Asset; Path: string };
 export type Summary = { Id: string; Name: string; Updated: number };
 export type Loaded = { Project: Project; Paths: Record<string, string> };
 /** What opening a project file led to: a project, or a newer version here to choose from. */
-export type Opened = { Id?: string; Path: string; Name: string; Updated: number; Saved: number };
+export type Opened = {
+  Id?: string;
+  /** Where the file keeps a full edit that is not on this Mac yet. */
+  Edit?: string;
+  Path: string;
+  Name: string;
+  Updated: number;
+  Saved: number;
+};
 export type Channel = { Id: string; Name: string };
 export type Publish = {
   channelId: string;

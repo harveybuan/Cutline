@@ -1,7 +1,10 @@
 pub mod agent;
 mod browser;
 mod config;
+mod engine;
 mod files;
+mod floats;
+mod help;
 mod jobs;
 mod library;
 mod menu;
@@ -10,11 +13,15 @@ use crate::{
     shared::{msg, Outcome},
 };
 use std::path::PathBuf;
-use tauri::{webview::WebviewBuilder, window::WindowBuilder, LogicalPosition, Manager, WebviewUrl};
+use tauri::{
+    webview::WebviewBuilder, window::WindowBuilder, AppHandle, LogicalPosition, Manager,
+    WebviewUrl, WindowEvent,
+};
 pub struct Desktop {
     pub root: PathBuf,
     pub jobs: jobs::Jobs,
     pub agents: agent::Agents,
+    pub engine: engine::Engine,
 }
 impl Desktop {
     pub fn store(&self) -> Outcome<Store> {
@@ -26,9 +33,22 @@ pub async fn blocking<T: Send + 'static>(
 ) -> Outcome<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(msg)?
 }
+/// The size of everything in the window. The page asks for one of its own few steps.
+#[tauri::command]
+async fn zoom(app: AppHandle, factor: f64) -> Outcome<()> {
+    if !(0.5..=2.).contains(&factor) {
+        return Err("Unknown size".into());
+    }
+    floats::zoom(&app, factor);
+    app.get_webview("main")
+        .ok_or("Window unavailable")?
+        .set_zoom(factor)
+        .map_err(msg)
+}
 pub fn run() {
     let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
         Box::new(tauri::generate_handler![
+            browser::page_top,
             browser::place_browser,
             browser::browser_state,
             browser::browser_action,
@@ -46,6 +66,26 @@ pub fn run() {
             agent::agent_write,
             agent::agent_resize,
             config::credentials,
+            engine::engine,
+            engine::engine_edit,
+            engine::engine_exported,
+            engine::engine_folder,
+            engine::engine_frame,
+            engine::engine_media,
+            engine::engine_new_path,
+            engine::engine_pack,
+            engine::engine_unpacked,
+            engine::engine_pick,
+            engine::engine_reveal,
+            engine::engine_save_as,
+            help::open_link,
+            help::show_edit,
+            help::show_log,
+            help::system_info,
+            help::check_update,
+            floats::close_float,
+            floats::floats,
+            zoom,
             files::save_file,
             files::open_file,
             files::opened_file,
@@ -73,6 +113,7 @@ pub fn run() {
                 root,
                 jobs: jobs::Jobs::default(),
                 agents: agent::Agents::default(),
+                engine: engine::Engine::default(),
             });
             // The editor works without agents, so a failure here must not stop it.
             if let Err(e) = agent::listen(app.handle()) {
@@ -86,8 +127,10 @@ pub fn run() {
                 .build()?;
             // Seen for a moment wherever the page is clear.
             window.set_background_color(Some(tauri::window::Color(17, 20, 25, 255)))?;
+            let handle = app.handle().clone();
             let main = WebviewBuilder::new("main", WebviewUrl::App("index.html".into()))
                 .auto_resize()
+                .on_new_window(move |url, features| floats::open(&handle, &url, features))
                 .on_navigation(|u| {
                     u.scheme() == "tauri" && u.host_str() == Some("localhost")
                         || cfg!(debug_assertions)
@@ -110,9 +153,14 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("Cutline desktop runtime failed")
-        .run(|app, event| {
-            if let tauri::RunEvent::Opened { urls } = event {
-                files::receive(app, &urls);
-            }
+        .run(|app, event| match event {
+            tauri::RunEvent::Opened { urls } => files::receive(app, &urls),
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: WindowEvent::Destroyed,
+                ..
+            } if label == "workspace" => floats::close_all(app),
+            tauri::RunEvent::Exit => app.state::<Desktop>().engine.stop(),
+            _ => {}
         });
 }

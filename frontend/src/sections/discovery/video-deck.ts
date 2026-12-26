@@ -1,7 +1,7 @@
 // One of the two videos behind the edit, and what the timeline last asked of it.
 import type { Box as Area } from '../editor/editor-hole';
 
-import { call } from '../studio/studio-api';
+import { call, inWindow } from '../studio/studio-api';
 
 export type Wish = { id: string; play: boolean; volume: number; time: () => number };
 export type State = {
@@ -68,7 +68,7 @@ export class VideoDeck {
   }
 
   private move(box: { x: number; y: number; width: number; height: number }, visible: boolean) {
-    const bounds = { ...box, viewport: window.innerHeight };
+    const bounds = inWindow({ ...box, viewport: window.innerHeight });
     this.queue = this.queue
       .then(() => call('place_player', { slot: this.slot, bounds, visible }))
       .catch(() => {});

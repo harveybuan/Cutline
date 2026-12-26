@@ -56,6 +56,14 @@ impl Bounds {
         })
     }
 }
+/// How far down in its view the page begins. Drops from the Finder count from the view's top.
+#[tauri::command]
+pub async fn page_top(app: AppHandle, viewport: f64) -> Outcome<f64> {
+    let main = app.get_webview("main").ok_or("Window unavailable")?;
+    let scale = main.window().scale_factor().map_err(msg)?;
+    let native = main.size().map_err(msg)?.to_logical::<f64>(scale).height;
+    Ok((native - viewport).max(0.))
+}
 fn view(app: &AppHandle) -> Outcome<Webview> {
     app.get_webview(TAB)
         .ok_or("YouTube is not open yet.".into())

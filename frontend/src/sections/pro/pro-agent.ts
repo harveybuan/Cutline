@@ -1,0 +1,150 @@
+// What an agent can do in the full editor. It gets the same commands as the user, except the ones
+// that belong to the user alone.
+import type { Command, EffectInfo } from './engine-types';
+
+import { ask, query, refresh } from './engine';
+import { OWN, HIDDEN_FIELDS } from './pro-commands';
+
+type Args = Record<string, unknown>;
+type Step = { command: string; input?: Args };
+
+/**
+ * What agents may run. Everything else is refused, so a command that a newer engine brings stays
+ * with the user until somebody has looked at it.
+ */
+const ALLOWED = [
+  /^(timeline|sequence|trim|playhead|effects|markers|clip|edit|captions|graphics|masks|multicam)\./,
+  /^(mixer|clipMixer|essentialSound|lumetri|source|transcript|history|project)/,
+  /^file\.(import|importImageSequence|importAaf|new(Sequence|SequenceFromClip|Bin|BinFromSelection|SearchBin|OfflineFile|AdjustmentLayer|BarsAndTone|BlackVideo|ColorMatte|CountingLeader|TransparentVideo))$/,
+  /^presets\.(list|apply|applyEffect)$/,
+  /^media\.(status|colorInfo|rawInfo|relink|findMissing|detachProxies)$/,
+  /^(lut\.list|fonts\.list|scopes\.read|state\.inspect|jobs\.(list|cancel)|command\.list|metadata\.(get|set)|perf\.stats)$/,
+  /^tts\.(voices|create|edit|inspect)$/,
+];
+/** Inside those families: files on disk, other programs, settings, downloads and history. */
+const NOT = [
+  /\.(export\w*|downloadModel|removeModel|savePreset|deletePreset|editOriginal|clear)$/,
+  /^graphics\.template\./,
+  /^captions\.stylePreset\.(save|delete)$/,
+  /^clip\.extractAudio$/,
+  /^sequence\.deleteRender/,
+  /^history\.deleteRedoable$/,
+  // Saved with the settings, not with the edit.
+  /^sequence\.selectionFollowsPlayhead$/,
+  // These have tools of their own, because a group cannot take them back.
+  /^edit\.(undo|redo)$/,
+  /^lumetri\.presetThumbnails$/,
+  /^project\.(cleanUp|configureRetention|recovery|restore|ingest|preview|view|columns|sort|freeform)/,
+  /^edit\.pasteMedia$/,
+  /^effects\.setDefaultTransition$/,
+];
+/** Clearing the selection from the timeline is an edit like any other. */
+const FINE = ['edit.clear'];
+/** The only commands that take a file. All of them read it. */
+const READS = [
+  'file.import',
+  'file.importImageSequence',
+  'file.importAaf',
+  'captions.import',
+  'graphics.newFromFile',
+  'lumetri.setInputLut',
+  'lumetri.setLook',
+  'media.relink',
+];
+const PLACES = ['path', 'paths', 'dir', 'folder', 'destination'];
+export function refusal(command: string, input: Args = {}) {
+  const allowed =
+    !OWN[command] &&
+    ALLOWED.some((rule) => rule.test(command)) &&
+    (FINE.includes(command) || !NOT.some((rule) => rule.test(command)));
+  if (!allowed)
+    return command + ' is for the user.' + (/export/i.test(command) ? ' Use export_edit.' : '');
+  // A mask has a path too, which is a shape.
+  const place = PLACES.find((name) => name in input);
+  if (place && !READS.includes(command) && !/^(masks|effects)\./.test(command))
+    return command + ' does not take ' + place + ' from an agent.';
+  return undefined;
+}
+
+/** Commands and effects whose words all match, best first. */
+export function search<T>(list: T[], words: string, text: (item: T) => string, limit = 25) {
+  const wanted = words.toLowerCase().split(/\s+/).filter(Boolean);
+  return list
+    .map((item) => {
+      const hay = text(item).toLowerCase();
+      return { item, hits: wanted.filter((w) => hay.includes(w)).length };
+    })
+    .filter((r) => r.hits)
+    .sort((a, b) => b.hits - a.hits)
+    .filter((r, _, all) => r.hits === all[0].hits || r.hits > 1)
+    .slice(0, limit)
+    .map((r) => r.item);
+}
+
+function stepsOf(args: Args): Step[] {
+  const steps = args.steps;
+  if (!Array.isArray(steps) || !steps.length || steps.length > 200)
+    throw Error('steps must be a list of 1 to 200 commands.');
+  return steps.map((step) => {
+    if (typeof step?.command !== 'string') throw Error('Every step needs a command.');
+    const input: Args = step.input && typeof step.input === 'object' ? step.input : {};
+    const no = refusal(step.command, input);
+    if (no) throw Error(no);
+    const hidden = HIDDEN_FIELDS[step.command]?.find((name) => input[name]);
+    if (hidden) throw Error(hidden + ' is for the user.');
+    return { command: step.command, input };
+  });
+}
+
+/** Undefined when the tool is not one of the full editor's. */
+export async function performFull(tool: string, args: Args): Promise<unknown> {
+  switch (tool) {
+    case 'get_full_edit':
+      if (args.clip !== undefined) return ask('clip', { clip: args.clip });
+      return {
+        sequence: await query('sequence.inspect'),
+        project: await query('project.inspect'),
+        youtube: await ask('youtube'),
+      };
+    case 'find_commands': {
+      if (typeof args.words !== 'string' || !args.words.trim()) throw Error('words is required.');
+      const commands =
+        args.kind === 'effects'
+          ? []
+          : search(
+              (await ask<Command[]>('commands')).filter((c) => !refusal(c.id)),
+              args.words,
+              (c) => [c.id, c.label, ...c.menu].join(' ')
+            ).map(({ id, label, params, blocked }) => ({
+              id,
+              label,
+              input: params,
+              ...(blocked && { blocked }),
+            }));
+      const effects =
+        args.kind === 'commands'
+          ? []
+          : search(
+              await query<EffectInfo[]>('effects.list', { detail: true }),
+              args.words,
+              (e) => [e.id, e.name, e.path].join(' '),
+              8
+            ).map(({ id, name, kind, paramInfo }) => ({ id, name, kind, parameters: paramInfo }));
+      return { commands, effects };
+    }
+    case 'run_commands': {
+      const steps = stepsOf(args);
+      const label = typeof args.label === 'string' && args.label.trim() ? args.label : 'Agent edit';
+      const { results } = await ask<{ results: unknown[] }>('group', { label, steps });
+      await refresh();
+      return { results };
+    }
+    case 'look_at_edit': {
+      if (typeof args.time !== 'number' || !(args.time >= 0)) throw Error('time is required.');
+      const { url } = await ask<{ url: string }>('still', { seconds: args.time });
+      return { time: args.time, picture: url };
+    }
+    default:
+      return undefined;
+  }
+}

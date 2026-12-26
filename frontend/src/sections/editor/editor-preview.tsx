@@ -254,7 +254,7 @@ function Layer({
       >
         <Icon icon="material-symbols:link-off-rounded" width={26} sx={{ color: 'warning.main' }} />
         <Typography variant="body2">{error || 'Original offline'}</Typography>
-        <Typography variant="caption" color="text.secondary">
+        <Typography translate="no" variant="caption" color="text.secondary">
           {asset?.Name}
         </Typography>
         {onRelink && (

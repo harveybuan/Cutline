@@ -260,7 +260,7 @@ export function MediaBin({
                       )}
                     </Box>
                     <Box sx={{ minWidth: 0 }}>
-                      <Typography variant="subtitle2" noWrap sx={{ fontSize: 12 }}>
+                      <Typography translate="no" variant="subtitle2" noWrap sx={{ fontSize: 12 }}>
                         {asset.Name}
                       </Typography>
                       <Typography

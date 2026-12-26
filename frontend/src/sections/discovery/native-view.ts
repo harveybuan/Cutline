@@ -4,7 +4,7 @@ import type { RefObject } from 'react';
 
 import { useEffect } from 'react';
 
-import { call, errorText } from '../studio/studio-api';
+import { call, inWindow, errorText } from '../studio/studio-api';
 
 // Creating, moving and hiding must happen in order, also when one box replaces another.
 let queue = Promise.resolve();
@@ -20,12 +20,12 @@ export function useNativeView(
     let last = '';
     const where = () => {
       const { x, y, width, height } = el.getBoundingClientRect();
-      return [x, y, width, height].map(Math.round).join();
+      return Object.values(inWindow({ x, y, width, height })).map(Math.round).join();
     };
     const place = (show: boolean) => {
       const { x, y, width, height } = el.getBoundingClientRect();
       last = where();
-      const bounds = { x, y, width, height, viewport: window.innerHeight };
+      const bounds = inWindow({ x, y, width, height, viewport: window.innerHeight });
       queue = queue
         .then(() => call('place_browser', { bounds, visible: show }))
         .catch((e) => onError(errorText(e)));

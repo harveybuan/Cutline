@@ -1,5 +1,9 @@
 //! Project files: Save, Save As and Open.
-use super::{blocking, Desktop};
+use super::{
+    blocking,
+    engine::{self, Packed},
+    Desktop,
+};
 use crate::{
     modules::projects::{infrastructure::Store, package},
     shared::{msg, Outcome, Project},
@@ -67,10 +71,38 @@ pub async fn open_file(app: AppHandle, path: Option<String>, choice: String) -> 
             return Err("Choose a Cutline project file.".into());
         }
         let path = path.canonicalize().map_err(msg)?;
-        let db = app.state::<Desktop>().store()?;
-        open(&db, &path, &choice)
+        let state = app.state::<Desktop>();
+        let db = state.store()?;
+        look(&state.root, &db, &path, &choice)
     })
     .await
+}
+/// The file can hold a full edit too. It follows the same rule as the project, and until the user
+/// has chosen a version nothing changes, not even which file this project saves to.
+fn look(root: &Path, db: &Store, path: &Path, choice: &str) -> Outcome<Value> {
+    if choice.is_empty() {
+        let id = package::read(path)?.project.id;
+        if let Some((mine, updated)) = db.find(&id)? {
+            if matches!(engine::packed(root, &id, path)?, Packed::Different(_)) {
+                return Ok(
+                    json!({"Path":path,"Name":mine.name,"Updated":updated,"Saved":saved_at(path)?}),
+                );
+            }
+        }
+    }
+    let mut found = open(db, path, choice)?;
+    if let Some(id) = found["Id"].as_str().map(String::from) {
+        if let (Packed::New(edit), true) = (engine::packed(root, &id, path)?, choice != "here") {
+            found["Edit"] = json!(edit);
+        }
+    }
+    Ok(found)
+}
+fn saved_at(path: &Path) -> Outcome<u64> {
+    let saved = std::fs::metadata(path.join("project.json"))
+        .and_then(|m| m.modified())
+        .map_err(msg)?;
+    Ok(saved.duration_since(UNIX_EPOCH).map_err(msg)?.as_secs())
 }
 fn open(db: &Store, path: &Path, choice: &str) -> Outcome<Value> {
     let file = package::read(path)?;
@@ -81,11 +113,9 @@ fn open(db: &Store, path: &Path, choice: &str) -> Outcome<Value> {
             return Ok(json!({ "Id": mine.id }));
         }
         if choice != "copy" && text(&mine)? != text(&file.project)? {
-            let saved = std::fs::metadata(path.join("project.json"))
-                .and_then(|m| m.modified())
-                .map_err(msg)?;
-            let saved = saved.duration_since(UNIX_EPOCH).map_err(msg)?.as_secs();
-            return Ok(json!({"Path":path,"Name":mine.name,"Updated":updated,"Saved":saved}));
+            return Ok(
+                json!({"Path":path,"Name":mine.name,"Updated":updated,"Saved":saved_at(path)?}),
+            );
         }
     }
     let project = package::adopt(db, path, file, choice == "copy")?;
@@ -144,5 +174,35 @@ mod tests {
         assert_eq!(db.read(copy).unwrap().name, "Edit copy");
         assert!(db.file(copy).is_none());
         assert_eq!(db.read("p").unwrap().name, "Newer");
+    }
+    #[test]
+    fn another_full_edit_asks_before_anything_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("app");
+        std::fs::create_dir_all(root.join("Engine/Edits")).unwrap();
+        let db = Store::open(&root).unwrap();
+        let p: Project = serde_json::from_str(
+            r#"{"Id":"p","Name":"Edit","Width":2,"Height":2,"In":0,"Out":0,"Clips":[],"Assets":[]}"#,
+        )
+        .unwrap();
+        db.save(&p).unwrap();
+        let (mine, other) = (dir.path().join("A.cutline"), dir.path().join("B.cutline"));
+        for file in [&mine, &other] {
+            package::write(&db, &p, file, &AtomicBool::new(false), &|_| {}).unwrap();
+            std::fs::create_dir_all(file.join("Edit")).unwrap();
+            std::fs::write(file.join("Edit/Edit.fcproj"), "full").unwrap();
+        }
+        db.set_file("p", &mine).unwrap();
+        std::fs::write(root.join("Engine/Edits/p.fcproj"), "another").unwrap();
+        // The simple edits are the same and the full ones are not.
+        let ask = look(&root, &db, &other, "").unwrap();
+        assert!(ask["Id"].is_null() && ask["Name"] == "Edit");
+        assert_eq!(db.file("p").unwrap(), mine);
+        let here = look(&root, &db, &other, "here").unwrap();
+        assert!(here["Id"] == "p" && here["Edit"].is_null());
+        assert_eq!(db.file("p").unwrap(), mine);
+        let copy = look(&root, &db, &other, "copy").unwrap();
+        assert!(copy["Id"] != "p" && copy["Edit"].as_str().unwrap().contains("B.cutline"));
+        assert_eq!(db.file("p").unwrap(), mine);
     }
 }

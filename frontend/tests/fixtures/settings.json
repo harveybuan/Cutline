@@ -1,0 +1,322 @@
+{
+ "general.interfaceLanguage": {
+  "label": "Interface Language",
+  "here": "app: language"
+ },
+ "general.atStartup": {
+  "label": "At Startup",
+  "here": "app: start"
+ },
+ "general.defaultOutputFolder": {
+  "label": "Default Output Folder",
+  "here": "settings"
+ },
+ "general.showToolTips": {
+  "label": "Show Tool Tips",
+  "here": "app: tips"
+ },
+ "appearance.appearanceMode": {
+  "label": "Appearance Mode",
+  "here": "app: look"
+ },
+ "appearance.lightTheme": {
+  "label": "Light Theme",
+  "here": "app: look"
+ },
+ "appearance.darkTheme": {
+  "label": "Dark Theme",
+  "here": "app: look"
+ },
+ "appearance.colorTheme": {
+  "label": "Color Theme",
+  "here": "app: look"
+ },
+ "appearance.accessibleContrast": {
+  "label": "Accessible color contrast",
+  "here": "app: contrast"
+ },
+ "appearance.highlightColor": {
+  "label": "Highlight Color",
+  "here": "app: accent"
+ },
+ "appearance.uiScale": {
+  "label": "UI Scale",
+  "here": "app: zoom"
+ },
+ "appearance.animations": {
+  "label": "Animate zoom, scrolling and menus",
+  "here": "app: motion"
+ },
+ "audio.automatchTime": {
+  "label": "Automatch Time",
+  "here": "settings"
+ },
+ "audio.mixdownType": {
+  "label": "5.1 Mixdown Type",
+  "here": "settings"
+ },
+ "audio.largeVolumeAdjustment": {
+  "label": "Large Volume Adjustment",
+  "here": "settings"
+ },
+ "audio.linearKeyframeThinning": {
+  "label": "Linear keyframe thinning",
+  "here": "settings"
+ },
+ "audio.minimumTimeIntervalThinning": {
+  "label": "Minimum time interval thinning",
+  "here": "settings"
+ },
+ "audio.minimumTimeMs": {
+  "label": "Minimum time",
+  "here": "settings"
+ },
+ "audioHardware.deviceClass": {
+  "label": "Device Class",
+  "here": "not: It has one choice and changes nothing."
+ },
+ "audioHardware.defaultOutput": {
+  "label": "Default Output",
+  "here": "settings"
+ },
+ "audioHardware.bufferSize": {
+  "label": "I/O Buffer Size",
+  "here": "settings"
+ },
+ "audioHardware.sampleRate": {
+  "label": "Sample Rate",
+  "here": "not: The card runs at its own rate or that of the sequence."
+ },
+ "audioHardware.forceDocumentRate": {
+  "label": "Attempt to force hardware to document sample rate",
+  "here": "settings"
+ },
+ "audioHardware.mapLeft": {
+  "label": "Left channel to device output",
+  "here": "settings"
+ },
+ "audioHardware.mapRight": {
+  "label": "Right channel to device output",
+  "here": "settings"
+ },
+ "autoSave.enabled": {
+  "label": "Automatically save projects",
+  "here": "settings"
+ },
+ "autoSave.intervalMinutes": {
+  "label": "Automatically Save Every",
+  "here": "settings"
+ },
+ "autoSave.maxVersions": {
+  "label": "Maximum Project Versions",
+  "here": "settings"
+ },
+ "autoSave.saveCurrentProject": {
+  "label": "Auto Save also saves the current project(s)",
+  "here": "not: Cutline saves the edit after every change."
+ },
+ "autoSave.recoveryJournal": {
+  "label": "Keep a recovery copy of unsaved changes",
+  "here": "settings"
+ },
+ "autoSave.recoveryIntervalSeconds": {
+  "label": "Update it at least every",
+  "here": "settings"
+ },
+ "graphics.ligatures": {
+  "label": "Ligatures",
+  "here": "settings"
+ },
+ "graphics.smartQuotes": {
+  "label": "Smart quotes",
+  "here": "settings"
+ },
+ "graphics.defaultFont": {
+  "label": "Default subtitle and text font",
+  "here": "settings"
+ },
+ "labels.defaults.movie": {
+  "label": "Movie (audio and video)",
+  "here": "settings"
+ },
+ "labels.defaults.video": {
+  "label": "Video",
+  "here": "settings"
+ },
+ "labels.defaults.audio": {
+  "label": "Audio",
+  "here": "settings"
+ },
+ "labels.defaults.still": {
+  "label": "Still",
+  "here": "settings"
+ },
+ "labels.defaults.sequence": {
+  "label": "Sequence",
+  "here": "settings"
+ },
+ "media.indeterminateTimebase": {
+  "label": "Indeterminate Media Timebase",
+  "here": "settings"
+ },
+ "media.defaultMediaScaling": {
+  "label": "Default Media Scaling",
+  "here": "settings"
+ },
+ "media.enableProxies": {
+  "label": "Enable proxies",
+  "here": "settings"
+ },
+ "media.findMedia": {
+  "label": "Find media",
+  "here": "settings"
+ },
+ "media.refreshGrowingFiles": {
+  "label": "Automatically refresh growing files",
+  "here": "settings"
+ },
+ "media.growingRefreshSeconds": {
+  "label": "Refresh growing Files Every",
+  "here": "settings"
+ },
+ "mediaAnalysis.cacheResults": {
+  "label": "Cache analysis results for re-use",
+  "here": "settings"
+ },
+ "mediaAnalysis.autoTranscribe": {
+  "label": "Automatically transcribe clips",
+  "here": "settings"
+ },
+ "mediaAnalysis.autoTranscribeScope": {
+  "label": "Transcription preferences",
+  "here": "settings"
+ },
+ "mediaAnalysis.speakerLabeling": {
+  "label": "Speaker Labeling",
+  "here": "settings"
+ },
+ "mediaAnalysis.languageAutoDetect": {
+  "label": "Enable language auto-detection",
+  "here": "settings"
+ },
+ "mediaAnalysis.defaultLanguage": {
+  "label": "Default language",
+  "here": "settings"
+ },
+ "mediaAnalysis.whisperModel": {
+  "label": "Speech model",
+  "here": "settings"
+ },
+ "mediaCache.location": {
+  "label": "Location",
+  "here": "settings"
+ },
+ "mediaCache.management": {
+  "label": "Policy",
+  "here": "settings"
+ },
+ "mediaCache.olderThanDays": {
+  "label": "Delete files older than",
+  "here": "settings"
+ },
+ "mediaCache.maxSizeGb": {
+  "label": "Delete oldest files when the cache exceeds",
+  "here": "settings"
+ },
+ "memory.frameCacheMb": {
+  "label": "Frame cache for monitors and thumbnails",
+  "here": "settings"
+ },
+ "playback.prerollSeconds": {
+  "label": "Preroll",
+  "here": "settings"
+ },
+ "playback.startWaitSeconds": {
+  "label": "Wait for playback frames",
+  "here": "settings"
+ },
+ "playback.linedScriptPrerollSeconds": {
+  "label": "Lined Script Pre-Roll Playback",
+  "here": "panel: Script, in its settings"
+ },
+ "playback.postrollSeconds": {
+  "label": "Postroll",
+  "here": "settings"
+ },
+ "playback.stepManyFrames": {
+  "label": "Step forward/back many",
+  "here": "settings"
+ },
+ "playback.draftDecode": {
+  "label": "Draft decoding at reduced playback resolution (H.264: faster, some frames less filtered)",
+  "here": "settings"
+ },
+ "playback.hardwareDecoding": {
+  "label": "Hardware decoding",
+  "here": "settings"
+ },
+ "timeline.videoTransitionDuration": {
+  "label": "Video Transition Default Duration",
+  "here": "settings"
+ },
+ "timeline.audioTransitionDuration": {
+  "label": "Audio Transition Default Duration",
+  "here": "settings"
+ },
+ "timeline.stillImageDuration": {
+  "label": "Still Image Default Duration",
+  "here": "settings"
+ },
+ "timeline.autoScroll": {
+  "label": "Timeline Playback Auto-Scrolling",
+  "here": "settings"
+ },
+ "timeline.mouseScrolling": {
+  "label": "Timeline Mouse Scrolling",
+  "here": "settings"
+ },
+ "timeline.rippleDeleteClipUnderPlayhead": {
+  "label": "Ripple Delete Clip Under Playhead",
+  "here": "settings"
+ },
+ "timeline.snapPlayhead": {
+  "label": "Snap playhead in Timeline when Snap is enabled",
+  "here": "settings"
+ },
+ "timeline.returnToBeginning": {
+  "label": "At playback end, return to beginning when restarting playback",
+  "here": "settings"
+ },
+ "timeline.playAfterRendering": {
+  "label": "Play after rendering previews",
+  "here": "settings"
+ },
+ "timeline.clipMismatchWarning": {
+  "label": "Show Clip Mismatch Warning dialog",
+  "here": "settings"
+ },
+ "timeline.restoreOpenSequences": {
+  "label": "Restore open sequences when opening projects",
+  "here": "settings"
+ },
+ "timeline.dropImportToTimeline": {
+  "label": "Place files dropped onto the Timeline directly on the Timeline",
+  "here": "settings"
+ },
+ "timeline.selectionFollowsPlayhead": {
+  "label": "Selection Follows Playhead",
+  "here": "settings"
+ },
+ "trim.largeTrimOffset": {
+  "label": "Large Trim Offset",
+  "here": "settings"
+ },
+ "trim.selectionToolRollRipple": {
+  "label": "Allow Selection tool to choose Roll and Ripple trims without modifier key",
+  "here": "settings"
+ },
+ "trim.playheadDeterminesLoop": {
+  "label": "Playhead position determines trim monitor loop playback",
+  "here": "settings"
+ }
+}

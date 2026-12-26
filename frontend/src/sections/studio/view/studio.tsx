@@ -4,6 +4,7 @@ import type { Asset, Project } from '../types';
 import type { Mode } from '../../editor/editor-preview';
 import type { Playback } from '../../discovery/view/youtube-browser';
 import type { Loaded, Opened, Status, Publish, Receipt, Summary, Imported } from '../studio-api';
+import { hideProject, hiddenProjects } from '../hidden-projects';
 
 import { listen } from '@tauri-apps/api/event';
 import { useRef, useState, useEffect, useCallback } from 'react';
@@ -22,6 +23,7 @@ import {
   LinearProgress,
 } from '@mui/material';
 
+import { appearance, useAppearance, restoreAppearance } from 'src/ui/appearance';
 import { Icon } from 'src/ui/icon';
 
 import { Settings } from './settings';
@@ -29,11 +31,34 @@ import { Editor } from '../../editor/view/editor';
 import { EditorClock } from '../../editor/editor-clock';
 import { separate } from '../../editor/editor-links';
 import { withClips } from '../../editor/editor-timeline';
+import { ProEditor } from '../../pro/pro-editor';
+import { filesOver, filesDropped } from '../../pro/pro-files-drop';
+import { ExportPanel } from '../../pro/pro-export';
 import { AgentPanel } from '../../agent/view/agent-panel';
 import { Sheet, Action, LinkField } from '../studio-controls';
 import { ExportDialog } from '../../publishing/view/export-dialog';
+import {
+  ask,
+  play,
+  seek,
+  pause,
+  exportTo,
+  useEngine,
+  read as readEngine,
+  run as importIntoFull,
+} from '../../pro/engine';
 import { browse, useAgentTools } from '../../agent/use-agent-tools';
-import { call, media, upload, desktop, projects, errorText, importFile } from '../studio-api';
+import { pack, redo, undo, unpack, placeOf } from '../../pro/pro-session';
+import {
+  call,
+  media,
+  upload,
+  desktop,
+  projects,
+  errorText,
+  importFile,
+  onPage,
+} from '../studio-api';
 import {
   blank,
   timecode,
@@ -48,6 +73,8 @@ type Modal = 'projects' | 'link' | 'export' | 'settings' | 'align' | 'version' |
 type History = { current: Project; past: Project[]; future: Project[] };
 const fresh = (current: Project): History => ({ current, past: [], future: [] });
 export function Studio() {
+  // Drawn anew when the language or the look changes.
+  useAppearance();
   const [history, setHistory] = useState(() => fresh(blank()));
   const p = history.current;
   const latest = useRef(p);
@@ -64,6 +91,9 @@ export function Studio() {
   const [busy, setBusy] = useState('');
   const [progress, update] = useState<Status | null>(null);
   const [summary, list] = useState<Summary[]>([]);
+  /** Projects taken off the list, and whether they are shown for now. */
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [showHidden, setShowHidden] = useState(false);
   const [mode, setMode] = useState<Mode>('edit');
   const [pending, stage] = useState<Imported>();
   const [shift, setShift] = useState('0');
@@ -74,6 +104,11 @@ export function Studio() {
   const [found, setFound] = useState<Record<string, string>>({});
   const [comparing, compare] = useState('');
   const [version, setVersion] = useState<Opened>();
+  /** The full editor is open instead of the simple one. */
+  const [full, setFull] = useState(false);
+  const engine = useEngine();
+  const isFull = useRef(full);
+  isFull.current = full;
   const writes = useRef(Promise.resolve());
   const ticket = useRef(0);
   const save = useCallback((project: Project) => {
@@ -131,6 +166,10 @@ export function Studio() {
     review(undefined);
     // An empty project starts at YouTube. Otherwise nothing loads from it until it is needed.
     setMode(loaded.Project.Clips.length ? 'edit' : 'youtube');
+    // A project that was taken to the full editor stays there.
+    const place = await placeOf(id).catch(() => undefined);
+    setFull(!!place?.Exists);
+    if (place?.Exists) return;
     if (loaded.Project.Assets.some((a) => !a.YouTube && !loaded.Paths[a.Id]))
       fail('Some originals are offline. Reconnect them in the media bin.');
   };
@@ -140,11 +179,17 @@ export function Studio() {
       setReady(true);
       return undefined;
     }
-    projects<Summary[]>('list')
+    restoreAppearance()
+      .then(() => projects<Summary[]>('list'))
       .then(async (entries) => {
         if (!active) return;
-        if (entries.length) await openProject(entries[0].Id);
-        else setMode('youtube');
+        const { start } = appearance();
+        if (start === 'new' || !entries.length) setMode('youtube');
+        else await openProject(entries[0].Id);
+        if (!active || start !== 'list' || !entries.length) return;
+        list(entries);
+        setHidden(hiddenProjects());
+        show('projects');
       })
       .catch((e) => fail(errorText(e)))
       .finally(() => {
@@ -161,7 +206,9 @@ export function Studio() {
         // Typing in the YouTube page must not undo the edit beside it.
         if (!document.hasFocus()) return;
         if (editsText(document.activeElement)) document.execCommand(payload);
-        else if (!modal) restore(payload === 'redo');
+        else if (modal) return;
+        else if (isFull.current) void (payload === 'redo' ? redo() : undo());
+        else restore(payload === 'redo');
       });
       return () => {
         unsub.then((f) => f()).catch(() => {});
@@ -176,7 +223,8 @@ export function Studio() {
       )
         return;
       e.preventDefault();
-      restore(e.shiftKey);
+      if (isFull.current) void (e.shiftKey ? redo() : undo());
+      else restore(e.shiftKey);
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -228,6 +276,8 @@ export function Studio() {
         project,
         ask,
       });
+      const place = await placeOf(project.Id);
+      if (place.Exists) Missing.push(...(await pack(project.Id)));
       note('Saved ' + Path.split('/').pop());
       if (Missing.length)
         throw Error(
@@ -240,8 +290,10 @@ export function Studio() {
     run('Opening project', async () => {
       await writes.current;
       const found = await call<Opened>('open_file', { path: path ?? null, choice });
-      if (found.Id) await openProject(found.Id);
-      else {
+      if (found.Id) {
+        if (found.Edit) await unpack(found.Id, found.Edit);
+        await openProject(found.Id);
+      } else {
         setVersion(found);
         show('version');
       }
@@ -291,9 +343,9 @@ export function Studio() {
   };
   const wantedId = wanted?.Id;
   useEffect(() => {
-    if (desktop() && ready && !busy && wantedId) lookUp.current();
+    if (desktop() && ready && !busy && !full && wantedId) lookUp.current();
     // One video at a time: the next one follows when this job is done.
-  }, [ready, busy, wantedId, modal]);
+  }, [ready, busy, full, wantedId, modal]);
   /** Add files one after another. One that cannot be read does not stop the rest. */
   const addFiles = (choose: () => Promise<string[]>) =>
     run('Importing', async () => {
@@ -309,10 +361,12 @@ export function Studio() {
       }
       if (failed.length) throw Error(failed.join(' '));
     });
-  const dropped = useRef((_: string[]) => {});
-  dropped.current = (files) => {
+  const dropped = useRef((_: string[], _at?: { x: number; y: number }) => {});
+  dropped.current = (files, at) => {
     const project = files.find((f) => f.toLowerCase().endsWith('.cutline'));
     if (project) openFile(project);
+    else if (full && at && filesDropped({ ...at, paths: files })) return;
+    else if (full) void importIntoFull('file.import', { paths: files });
     else addFiles(async () => files);
   };
   const fileCommand = useRef((_: string) => {});
@@ -334,12 +388,26 @@ export function Studio() {
   useEffect(() => {
     if (!desktop()) return undefined;
     // Files dragged in from the Finder arrive as an app event, with their paths.
+    type Drag = { paths: string[]; position: { x: number; y: number } };
+    let top = 0;
+    const measure = () =>
+      call<number>('page_top', { viewport: window.innerHeight * appearance().zoom })
+        .then((next) => (top = next))
+        .catch(() => {});
     const events = [
-      listen('tauri://drag-enter', () => hover(true)),
-      listen('tauri://drag-leave', () => hover(false)),
-      listen<{ paths: string[] }>('tauri://drag-drop', ({ payload }) => {
+      listen('tauri://drag-enter', () => {
+        void measure();
+        hover(true);
+      }),
+      listen<Drag>('tauri://drag-over', ({ payload }) => filesOver(onPage(payload.position, top))),
+      listen('tauri://drag-leave', () => {
         hover(false);
-        if (payload.paths?.length) dropped.current(payload.paths);
+        filesOver();
+      }),
+      listen<Drag>('tauri://drag-drop', ({ payload }) => {
+        hover(false);
+        const { paths, position } = payload;
+        if (paths?.length) void measure().then(() => dropped.current(paths, onPage(position, top)));
       }),
     ];
     return () => events.forEach((u) => u.then((f) => f()).catch(() => {}));
@@ -392,6 +460,80 @@ export function Studio() {
       fail(errorText(e));
     }
   };
+  /** A finished export of the full editor can be reviewed and uploaded like any other. */
+  const keepExport = (path: string) =>
+    call<Receipt>('engine_exported', { project: latest.current.Id, path });
+  const showExport = async (path: string) => {
+    try {
+      const file = await keepExport(path);
+      if (/\.(mp4|mp3)$/i.test(path)) {
+        review(file);
+        show('export');
+      } else note('Exported ' + path.split('/').pop());
+    } catch (e) {
+      fail(errorText(e));
+    }
+  };
+  // The full editor opens its export window from its own menus, and exports of its queue are kept
+  // like any other.
+  useEffect(() => {
+    const open = () => {
+      review(undefined);
+      show('export');
+    };
+    const keep = (event: Event) =>
+      void keepExport((event as CustomEvent<string>).detail).catch((e) => fail(errorText(e)));
+    window.addEventListener('cutline-export', open);
+    window.addEventListener('cutline-exported', keep);
+    return () => {
+      window.removeEventListener('cutline-export', open);
+      window.removeEventListener('cutline-exported', keep);
+    };
+  });
+  const openFull = async () => {
+    if (isFull.current && readEngine().sequence) return;
+    clock.stop();
+    setFull(true);
+    // The first time, the whole edit is rebuilt there.
+    for (let tries = 0; tries < 300; tries += 1) {
+      await new Promise((next) => setTimeout(next, 200));
+      const { state, sequence } = readEngine();
+      if (sequence && state?.path?.includes(latest.current.Id)) return;
+    }
+    throw Error('The full editor did not open.');
+  };
+  const exportFull = async (format: string, rangeOnly: boolean) => {
+    const kind = { mp4: 'h264', mp3: 'mp3' }[format];
+    if (!kind) throw Error('format must be mp4 or mp3.');
+    const path = await call<string>('engine_new_path', { name: latest.current.Name, format });
+    // Captions are in the picture the agent looks at, so they are in the file as well.
+    const file = await exportTo(path, {
+      format: kind,
+      range: rangeOnly ? 'inOut' : 'entire',
+      burnCaptions: true,
+    });
+    return (await keepExport(file)).Path;
+  };
+  const playFull = async (action: string, time?: number) => {
+    if (action === 'pause') await pause();
+    else {
+      if (time !== undefined) await seek(time);
+      if (action === 'play') await play();
+      else if (time === undefined) throw Error('time is required.');
+    }
+  };
+  // Menus of the full editor lead to the same export window.
+  useEffect(() => {
+    const open = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (id !== 'file.exportMedia' && id !== 'export.quick' && id !== 'export.queue.add') return;
+      event.stopImmediatePropagation();
+      review(undefined);
+      show('export');
+    };
+    window.addEventListener('cutline-command', open, true);
+    return () => window.removeEventListener('cutline-command', open, true);
+  }, []);
   useAgentTools({
     project: () => latest.current,
     paths,
@@ -406,6 +548,16 @@ export function Studio() {
     reconnect: (file) => setPaths((old) => ({ ...old, [file.Asset.Id]: file.Path })),
     link,
     note,
+    full,
+    openFull,
+    exportFull,
+    playFull,
+    undoFull: async (forward) => {
+      const { result } = await ask<{ result: { undone?: string; redone?: string } }>('run', {
+        command: forward ? 'edit.redo' : 'edit.undo',
+      });
+      return result;
+    },
     startNew: async () => {
       await writes.current;
       newProject();
@@ -449,6 +601,8 @@ export function Studio() {
     run('Opening projects', async () => {
       await writes.current;
       list(await projects<Summary[]>('list'));
+      setHidden(hiddenProjects());
+      setShowHidden(false);
       show('projects');
     });
   function newProject() {
@@ -456,6 +610,7 @@ export function Studio() {
     latest.current = freshProject;
     setHistory(fresh(freshProject));
     setPaths({});
+    setFull(false);
     setMode('youtube');
     save(freshProject);
     show('');
@@ -519,16 +674,18 @@ export function Studio() {
         </Tooltip>
         <Stack direction="row">
           <Action
-            label="Undo (⌘Z)"
-            disabled={!history.past.length}
+            label={full && engine.state?.undo ? 'Undo ' + engine.state.undo + ' (⌘Z)' : 'Undo (⌘Z)'}
+            disabled={full ? !engine.state?.undo : !history.past.length}
             icon="material-symbols:undo-rounded"
-            action={() => restore(false)}
+            action={() => (full ? void undo() : restore(false))}
           />
           <Action
-            label="Redo (⇧⌘Z)"
-            disabled={!history.future.length}
+            label={
+              full && engine.state?.redo ? 'Redo ' + engine.state.redo + ' (⇧⌘Z)' : 'Redo (⇧⌘Z)'
+            }
+            disabled={full ? !engine.state?.redo : !history.future.length}
             icon="material-symbols:redo-rounded"
-            action={() => restore(true)}
+            action={() => (full ? void redo() : restore(true))}
           />
         </Stack>
         <Stack
@@ -575,8 +732,24 @@ export function Studio() {
             </span>
           </Tooltip>
         </Stack>
+        <Button
+          color={full ? 'primary' : 'inherit'}
+          variant={full ? 'soft' : 'text'}
+          aria-pressed={full}
+          size="small"
+          disabled={!!busy}
+          title="Effects, colour, keyframes, sound mixing, captions and more"
+          onClick={() => {
+            if (full) note('This is the simple edit from before. Changes here stay here.');
+            clock.stop();
+            setFull(!full);
+          }}
+          startIcon={<Icon icon="material-symbols:tune-rounded" />}
+        >
+          Full editor
+        </Button>
         <Action
-          label="YouTube settings"
+          label="Settings"
           icon="material-symbols:settings-outline-rounded"
           action={openSettings}
         />
@@ -594,7 +767,7 @@ export function Studio() {
           variant="contained"
           color="primary"
           sx={{ px: 2.25 }}
-          disabled={!p.Clips.length || !!busy}
+          disabled={(full ? !engine.state?.duration : !p.Clips.length) || !!busy}
           onClick={openExport}
           startIcon={<Icon icon="material-symbols:ios-share-rounded" />}
         >
@@ -603,31 +776,43 @@ export function Studio() {
       </Stack>
       <Stack direction="row" sx={{ flex: 1, minHeight: 0 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Editor
-            key={p.Id}
-            project={p}
-            clock={clock}
-            compact={agentOpen}
-            onChange={edit}
-            mediaUrl={getUrl}
-            onRelink={relink}
-            onImport={() => addFiles(() => call<string[]>('pick_media'))}
-            onLinkImport={() => show('link')}
-            onRemove={removeMedia}
-            onExport={openExport}
-            onDiscover={() => setMode('youtube')}
-            undo={() => restore(false)}
-            redo={() => restore(true)}
-            canUndo={!!history.past.length}
-            canRedo={!!history.future.length}
-            paused={!!modal}
-            mode={mode}
-            onMode={setMode}
-            onYouTube={addFromYouTube}
-            onWatch={(video, time) =>
-              browse({ setMode }, { video, time }).catch((e) => fail(errorText(e)))
-            }
-          />
+          {full ? (
+            <ProEditor
+              key={p.Id}
+              project={p}
+              paths={paths}
+              leave={() => setFull(false)}
+              onSaved={setSaved}
+              paused={!!modal}
+              compact={agentOpen}
+            />
+          ) : (
+            <Editor
+              key={p.Id}
+              project={p}
+              clock={clock}
+              compact={agentOpen}
+              onChange={edit}
+              mediaUrl={getUrl}
+              onRelink={relink}
+              onImport={() => addFiles(() => call<string[]>('pick_media'))}
+              onLinkImport={() => show('link')}
+              onRemove={removeMedia}
+              onExport={openExport}
+              onDiscover={() => setMode('youtube')}
+              undo={() => restore(false)}
+              redo={() => restore(true)}
+              canUndo={!!history.past.length}
+              canRedo={!!history.future.length}
+              paused={!!modal}
+              mode={mode}
+              onMode={setMode}
+              onYouTube={addFromYouTube}
+              onWatch={(video, time) =>
+                browse({ setMode }, { video, time }).catch((e) => fail(errorText(e)))
+              }
+            />
+          )}
         </Box>
         <AgentPanel open={agentOpen} close={() => showAgent(false)} />
       </Stack>
@@ -640,22 +825,42 @@ export function Studio() {
           <Button variant="outlined" color="inherit" onClick={() => openFile()} disabled={!!busy}>
             Open project file…
           </Button>
-          {summary.map((s) => (
-            <Button
-              key={s.Id}
-              onClick={() => run('Opening project', () => openProject(s.Id))}
-              disabled={!!busy}
-              color={s.Id === p.Id ? 'primary' : 'inherit'}
-              sx={{ justifyContent: 'space-between', gap: 2 }}
-            >
-              <Typography noWrap variant="subtitle2">
-                {s.Name}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {new Date(s.Updated * 1000).toLocaleString()}
-              </Typography>
+          {summary
+            .filter((s) => showHidden || !hidden.includes(s.Id))
+            .map((s) => (
+              <Stack key={s.Id} direction="row" spacing={1} alignItems="center">
+                <Button
+                  fullWidth
+                  onClick={() => run('Opening project', () => openProject(s.Id))}
+                  disabled={!!busy}
+                  color={s.Id === p.Id ? 'primary' : 'inherit'}
+                  sx={{ justifyContent: 'space-between', gap: 2, minWidth: 0 }}
+                >
+                  <Typography translate="no" noWrap variant="subtitle2">
+                    {s.Name}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {new Date(s.Updated * 1000).toLocaleString()}
+                  </Typography>
+                </Button>
+                <Action
+                  label={
+                    hidden.includes(s.Id) ? `List ${s.Name} again` : `Take ${s.Name} off this list`
+                  }
+                  icon={
+                    hidden.includes(s.Id)
+                      ? 'material-symbols:visibility-off-outline-rounded'
+                      : 'material-symbols:visibility-outline-rounded'
+                  }
+                  action={() => setHidden(hideProject(s.Id, !hidden.includes(s.Id)))}
+                />
+              </Stack>
+            ))}
+          {summary.some((s) => hidden.includes(s.Id)) && (
+            <Button color="inherit" onClick={() => setShowHidden(!showHidden)}>
+              {showHidden ? 'Hide the ones taken off' : 'Show the ones taken off'}
             </Button>
-          ))}
+          )}
           {!summary.length && (
             <Typography color="text.secondary">
               Your first edit will be saved here automatically.
@@ -695,14 +900,27 @@ export function Studio() {
             inset: 0,
             zIndex: 1400,
             display: 'grid',
-            placeItems: 'center',
+            placeItems: full ? 'start center' : 'center',
             pointerEvents: 'none',
             border: '2px solid',
             borderColor: 'primary.main',
-            bgcolor: 'rgba(17,20,25,0.72)',
+            color: 'common.white',
+            // In the full editor the timeline has to stay visible, as files can land on it.
+            bgcolor: full ? 'transparent' : 'rgba(17,20,25,0.72)',
           }}
         >
-          <Typography variant="h5">Drop to add to your project</Typography>
+          <Typography
+            variant={full ? 'subtitle2' : 'h5'}
+            sx={
+              full
+                ? { mt: 1.5, px: 2, py: 0.75, borderRadius: 1, bgcolor: 'rgba(17,20,25,0.9)' }
+                : {}
+            }
+          >
+            {full
+              ? 'Drop on the timeline, or anywhere else to add to Media'
+              : 'Drop to add to your project'}
+          </Typography>
         </Box>
       )}
       {modal === 'link' && (
@@ -730,7 +948,7 @@ export function Studio() {
                 src={'https://i.ytimg.com/vi/' + compared.YouTube + '/mqdefault.jpg'}
                 sx={{ width: 1, aspectRatio: '16/9', objectFit: 'cover', borderRadius: 1 }}
               />
-              <Typography variant="caption" noWrap title={compared.Name}>
+              <Typography translate="no" variant="caption" noWrap title={compared.Name}>
                 {compared.Name}
               </Typography>
             </Stack>
@@ -812,7 +1030,8 @@ export function Studio() {
           </Button>
         </Sheet>
       )}
-      {modal === 'export' && (
+      {modal === 'export' && full && !receipt && <ExportPanel close={close} onDone={showExport} />}
+      {modal === 'export' && (!full || receipt) && (
         <ExportDialog
           project={p}
           missing={needOriginals(p, paths)}
