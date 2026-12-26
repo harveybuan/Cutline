@@ -68,19 +68,26 @@ Without the Tauri host, native commands fail and desktop features are unavailabl
 Run from the repository root (after `source scripts/env.sh`):
 
 ```sh
-# Rust (58 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
+# Rust (72 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
 cargo test --workspace
 
 # Rust formatting and lints
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
-# Frontend (36 tests), then types and lint
+# Frontend (234 tests), then types and lint
 (cd frontend && node --test tests/*.test.mjs)
 (cd frontend && corepack yarn typecheck && corepack yarn lint)
 
 # Shell/CSP guard (expects frontend/out from a build and icon files present)
 bash tests/shell.sh
+
+# Editing engine: builds it, then runs its own checks (see full-editor.md)
+engine="$(bash scripts/engine.sh)"
+(cd engine && cargo test --release)
+python3 engine/tests/check.py "$engine"
+python3 engine/tests/formats.py "$engine"
+python3 engine/tests/coverage.py "$engine"
 ```
 
 Notes:
@@ -112,7 +119,7 @@ What `scripts/package-macos.sh` does:
 1. `(cd frontend && corepack yarn build)` — runs `node scripts/icons.mjs` and `next build` with static export to `frontend/out`.
 2. `bash tests/shell.sh` — verifies the static export, icons, app name, and CSP constraints.
 3. `frontend/node_modules/.bin/tauri build --bundles app --config '{"build":{"beforeBuildCommand":""}}'` — builds the Rust release binary and the `.app` bundle using the already-built frontend.
-4. Copies `release/bundle/macos/Cutline.app` (under `$CARGO_TARGET_DIR`) to `dist/Cutline.app`, then ad-hoc signs and verifies it (`codesign --force --deep --sign -`).
+4. Copies `release/bundle/macos/Cutline.app` (under `$CARGO_TARGET_DIR`) to `dist/Cutline.app`, adds the editing engine (built first, by `scripts/engine.sh`) beside the app's own program and the licences under `Contents/Resources/Licenses`, then ad-hoc signs and verifies it (`codesign --force --deep --sign -`).
 
 Useful variations:
 
@@ -126,6 +133,7 @@ Useful variations:
 
 - **FFmpeg is not bundled.** Cutline invokes `ffmpeg` and `ffprobe` from beside the executable or Homebrew paths. A Mac without FFmpeg cannot import/probe media or export.
 - **Codec licensing matters when bundling.** The Homebrew FFmpeg build used in development is configured with `--enable-gpl` and libx264 (GPL). If you copy FFmpeg into a distributed Cutline bundle, you must comply with the GPL (including source/notice obligations for the FFmpeg build) or ship a differently licensed build (for example LGPL-compatible codecs/build) and adjust the export encoder settings accordingly. `shared::tool("ffmpeg")` already looks next to the executable first, so bundling only requires placing binaries there (plus updating packaging/signing to include and sign them).
+- **The editing engine** is built from open-source Rust crates, some of which are used under licences that ask for their notice to travel with every copy. `engine/THIRD-PARTY.md` lists them all, `scripts/licenses.py` rewrites it and fails on a licence nobody has looked at, and packaging puts the notices into the app. Do not remove them.
 - **Tauri/Rust dependencies** may have their own licenses (MIT/Apache-2.0 etc.); run `cargo metadata`/`cargo deny` if you need a full audit. Frontend dependencies are primarily MIT/BSD; fonts are SIL OFL 1.1. Open-movie demo media is CC BY 3.0 (see [`demo-script.md`](demo-script.md)).
 - Cutline's own source is MIT-licensed. See [`LICENSE`](../LICENSE).
 - Before public binary releases: bundle a licensed FFmpeg, add Developer ID signing + hardened runtime + notarization, test on a clean Mac, and finalize live OAuth/publishing verification with a private test video.
@@ -143,7 +151,7 @@ Cutline was built and hand-tested on macOS (Apple silicon) before publication. T
 - A moved original replaced by a same-named different file: detected, wrong file refused, true original reconnected.
 - Undo/redo from keyboard and toolbar; Settings with no credentials.
 - Live YouTube in the packaged app (visible window): search, open, clip. In an isolated copy: paused seeks, playback across a cut between two YouTube clips, linking an original that starts 10 s later, both audio graphs, and an export whose frames matched.
-- All 19 MCP tools through the helper on live YouTube; Claude Code built a two-clip portrait edit with dissolve and title from one prompt; OpenCode built a 62-clip edit from one brief (rendered with a stand-in video); Codex connected but the workspace had no credits.
+- The 19 MCP tools of the simple editor through the helper on live YouTube; Claude Code built a two-clip portrait edit with dissolve and title from one prompt; OpenCode built a 62-clip edit from one brief (rendered with a stand-in video); Codex connected but the workspace had no credits.
 - Automated: 55 Rust tests, 31 frontend tests, TypeScript, ESLint, rustfmt and Clippy pass on the published sources (2026-12-26).
 
 ### Not verified by hand / known gaps

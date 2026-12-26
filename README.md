@@ -49,7 +49,7 @@ The demo follows one edit from rough cut to finished teaser: previewing in the c
 Cutline brings three jobs into one local Mac app:
 
 1. **Collect references from YouTube** — search and watch YouTube in a single stage, and mark clips straight onto a timeline.
-2. **Edit like a real NLE** — arrange footage, audio, titles, images and animated graphics on a multitrack timeline with live preview and FFmpeg export.
+2. **Edit, from quick cut to finished film** — start on a simple multitrack timeline, and open the same edit in the full editor when it needs effects, colour, keyframes, a sound mixer or captions.
 3. **Hand the busywork to an AI agent** — open a real terminal inside the app and let Claude Code, Codex or OpenCode edit the open project through Cutline's own MCP tools, while every change remains visible and undoable by hand.
 
 Cutline is **not a YouTube downloader**. YouTube clips are stored as references (video id + time range). To export, you link the original file you already own; Cutline verifies it, keeps the YouTube reference aligned, and never downloads or extracts media from YouTube. This is a deliberate product and legal choice, not a missing feature.
@@ -68,11 +68,37 @@ The app is local-first: projects live in a local SQLite database and autosave as
 
 - The **Terminal** button opens your own macOS `zsh` inside Cutline, with one-click shortcuts for **Claude Code**, **Codex** and **OpenCode**. Hiding the panel leaves the agent running.
 - Cutline runs a local MCP server over a private Unix socket (`agent.sock`, mode `0600`) relayed by `Agent/cutline-helper`, plus generated `mcp.json`, `opencode.json` and shell wrappers. Claude Code is launched with `--strict-mcp-config` and only `mcp__cutline` pre-approved; Codex gets command-line MCP flags; OpenCode reads the generated `opencode.json`.
-- **19 MCP tools** let an agent read the project, search/open/play YouTube, add YouTube clips, start projects, import files, link originals, reuse sources, draw SVG graphics, add/edit/split/delete clips, add titles, change canvas/export range, animate, undo/redo, seek playback, and export MP4/MP3.
+- **24 MCP tools** let an agent read the project, search/open/play YouTube, add YouTube clips, start projects, import files, link originals, reuse sources, draw SVG graphics, add/edit/split/delete clips, add titles, change canvas/export range, animate, undo/redo, seek playback, and export MP4/MP3. Five of them work in the full editor: open it, read the edit, find commands, run up to 200 commands as one undo step, and look at a picture of the result.
 - Agent edits are the same edits you make by hand: they land on the open timeline, can be undone step by step, and are validated by the same frontend edit rules.
 - **There is no publish or upload tool.** Agents can prepare and export an edit; uploading is always a user action.
 
-### Multitrack editor
+### Two editors in one app
+
+| | Simple editor | Full editor |
+| --- | --- | --- |
+| For | Quick cuts, clips from YouTube, a teaser | Finishing: effects, colour, sound, captions |
+| Opens with | Every new project | **Full editor** in the top bar |
+| Your edit | Stays as it was | Rebuilt from the simple one the first time |
+
+### The full editor
+
+![The full editor with its monitors, tracks, effects and media](docs/media/screenshot-full-editor.jpg)
+
+*The page of the app with the real editing engine, run in a browser for the picture. Footage: Sintel and Big Buck Bunny © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).*
+
+- **Precise editing**: ripple, roll, slip, slide, rate stretch and razor tools, insert and overwrite, nested sequences, subclips, markers, several sequences in tabs, 200 undo steps with a history list.
+- **306 effects and transitions** with keyframes and easing, adjustment layers, blend modes, tracked masks, optical-flow speed changes and a stabiliser.
+- **Colour** with curves, wheels, LUTs, a secondary correction, shot matching, waveform, parade, vectorscope and histogram.
+- **Sound** with a track mixer, sends, submixes, automation, loudness matching, repair, ducking under speech and voice recording.
+- **Captions and speech**: caption tracks, SRT, VTT, SCC, MCC, STL, TTML and DFXP, speech to text on your Mac, editing by transcript, removal of pauses and filler words.
+- **Several cameras**, synchronised and switched while the edit plays.
+- **Exchange**: FCP XML, FCPXML, OTIO, EDL and AAF in and out, OMF out, Premiere Pro project files in.
+- **Export**: H.264, HEVC, ProRes, DNxHR, image sequences, GIF and audio formats, YouTube presets, a loudness target, your own presets and a queue.
+- **Your workspace**: panels that move, or open in windows of their own, light and dark looks, an interface from 70 to 160 %, 19 languages, and nearly every command in the search (`⇧⌘P`) with a key of your choice.
+
+Everything it does, and what it does not, is in [`docs/full-editor.md`](docs/full-editor.md).
+
+### The simple editor
 
 - **16 tracks** (higher tracks draw on top), up to **1,000 clips**, a **24-hour** timeline, fixed **30 fps** editing grid.
 - Canvas presets: **16:9** (1920×1080), **9:16** (1080×1920), **1:1** (1080×1080) and **4:5** (1080×1350).
@@ -100,6 +126,7 @@ The app is local-first: projects live in a local SQLite database and autosave as
 - Export the **entire timeline**, the **marked range**, or a single original. Files are always written to a **new path** and never overwrite an original.
 - Interactive exports ask where to save; agent exports auto-save to `~/Movies/Cutline`. Progress and cancellation are supported by the job runner.
 - After export, Cutline can **review the exported file in-app** before you upload it yourself.
+- The full editor has more formats and a queue, see [`docs/full-editor.md`](docs/full-editor.md).
 - Preview and export share motion/cue formulas, checked by Rust and frontend tests.
 
 ### Projects and persistence
@@ -117,7 +144,7 @@ The app is local-first: projects live in a local SQLite database and autosave as
 
 ## Screenshots
 
-These screenshots come from the same scripted demo session recorded from the real built frontend (with the demo's CC-BY open-movie footage).
+These screenshots of the simple editor come from the same scripted demo session recorded from the real built frontend (with the demo's CC-BY open-movie footage).
 
 | Workspace | Agent editing live |
 | --- | --- |
@@ -162,7 +189,7 @@ Download the app from [Releases](https://github.com/harveybuan/Cutline/releases)
 - macOS 13 or newer on Apple silicon (the primary target; Intel is not tested)
 - Xcode Command Line Tools and a Rust toolchain (`rustup`, stable)
 - Node.js 20+ with Corepack (Yarn 1.22.22 is pinned in `frontend/package.json`)
-- `ffmpeg` and `ffprobe` — `brew install ffmpeg`
+- `ffmpeg` and `ffprobe` — `brew install ffmpeg`. The simple editor needs them. The full editor reads and writes video by itself.
   - Cutline looks for them next to the executable first, then in `/opt/homebrew/bin` and `/usr/local/bin`.
   - Homebrew's FFmpeg build includes GPL components (x264). See [Licensing and distribution notes](docs/development.md#licensing-and-distribution-notes) before distributing a bundled app.
 
@@ -178,7 +205,7 @@ bash scripts/package-macos.sh
 open dist/Cutline.app
 ```
 
-`scripts/env.sh` keeps Cargo, Yarn and temporary build files under `.build/` inside the repo (or wherever `BUILD=/path` points). `scripts/package-macos.sh` builds the static frontend, runs shell/CSP guards, builds the Tauri app, copies it to `dist/Cutline.app`, and ad-hoc signs it. Because the build is not Developer ID signed or notarized, macOS Gatekeeper may ask you to confirm opening it.
+`scripts/env.sh` keeps Cargo, Yarn and temporary build files under `.build/` inside the repo (or wherever `BUILD=/path` points). `scripts/package-macos.sh` builds the static frontend, runs shell/CSP guards, builds the editing engine and the Tauri app, copies them to `dist/Cutline.app`, and ad-hoc signs it. Because the build is not Developer ID signed or notarized, macOS Gatekeeper may ask you to confirm opening it.
 
 ### Development
 
@@ -197,6 +224,7 @@ For UI-only work, `cd frontend && corepack yarn dev` serves the frontend in a br
 source scripts/env.sh
 cargo test --workspace
 (cd frontend && node --test tests/*.test.mjs && corepack yarn typecheck && corepack yarn lint)
+(cd engine && cargo test --release)
 ```
 
 The tests cover the Rust core (media probing, waveform peaks, SQLite projects and `.cutline` packaging, relink checks, export graph and renderer checks, mocked publishing, MCP protocol, terminal wrappers) and the frontend (timeline math, history, motion/cue fixtures, agent edit validation and tool calls). More details, troubleshooting and packaging notes are in [`docs/development.md`](docs/development.md).
@@ -219,6 +247,7 @@ The tests cover the Rust core (media probing, waveform peaks, SQLite projects an
 ### Editing
 
 - Select a clip to edit it in the **Inspector**: timing, source in, track, crop/scale/position, volume, animation, fades, title styling.
+- Click **Full editor** for everything the simple one lacks. **Learn** there has short lessons.
 - Use the timeline to drag clips, trim edges, split (`S`), duplicate (`D`), mark ranges (`I`/`O`) and jump around (`Space`, arrows, Home/End).
 - Add titles with `T` or the Title button. Titles never auto-wrap; use explicit line breaks and keep lines short.
 - For dissolves, overlap two clips on the same track and give the later clip a fade-in (the agent uses the same rule via `update_clip`).
@@ -252,10 +281,12 @@ add a title at 1s, and show me the result without exporting.
 │   │   ├── studio/                 studio shell, project state, history, API bridge, export dialog
 │   │   ├── editor/                 timeline, preview compositor, cue/motion math, inspector
 │   │   ├── discovery/              YouTube stage, native view bridge, video deck
+│   │   ├── pro/                    the full editor: panels, timeline, monitors, commands, export
 │   │   ├── agent/                  tool dispatcher (use-agent-tools.ts) and edit rules (agent-edits.ts)
 │   │   └── publishing/             export/review dialog
-│   ├── tests/                      Node test runner suites (36 tests)
+│   ├── tests/                      Node test runner suites (234 tests)
 │   └── scripts/icons.mjs           generates icon bundle before Next build
+├── engine/                         editing engine of the full editor (`cutline-engine`, own workspace)
 ├── src-tauri/                      Tauri 2 app + Rust workspace member `cutline`
 │   ├── src/main.rs                 entry point
 │   ├── src/host/                   app window, child webviews, terminal/MCP socket, files, jobs, menu
@@ -266,9 +297,9 @@ add a title at 1s, and show me the result without exporting.
 │       ├── export/                 FFmpeg filter graph, AppKit title rasteriser, render/capture
 │       ├── discovery/              YouTube URL/ID handling and browser helpers
 │       ├── publishing/             YouTube OAuth, Keychain vault, resumable upload
-│       └── agents/                 MCP protocol + canonical tools.json (19 tools)
-├── docs/                           architecture, agent tools, demo script, development notes, media
-├── scripts/                        build environment and macOS packaging
+│       └── agents/                 MCP protocol + canonical tools.json (24 tools)
+├── docs/                           architecture, full editor, agent tools, demo script, development notes, media
+├── scripts/                        build environment, engine, licences, versions and macOS packaging
 └── tests/                          shared motion fixtures and shell/CSP guards
 ```
 
@@ -276,7 +307,7 @@ See [`docs/architecture.md`](docs/architecture.md) for the full picture.
 
 ## Status, verification and known limitations
 
-Cutline is an **early public alpha** (`0.2.0`). It is a real, working local editor, and it has also only been exercised on the development machines and test media described below. Treat it as an ambitious project you can run, inspect and improve — not a finished commercial NLE.
+Cutline is an **early public alpha** (`0.3.0`). It is a real, working local editor, and it has also only been exercised on the development machines and test media described below. Treat it as an ambitious project you can run, inspect and improve — not a finished commercial NLE.
 
 **Verified by hand in the packaged app during development**
 
@@ -287,15 +318,22 @@ Cutline is an **early public alpha** (`0.2.0`). It is a real, working local edit
 - A moved original replaced by a same-named different file was detected; the wrong file was refused and the true original reconnected.
 - Undo/redo from keyboard and toolbar; Settings with no credentials.
 - Live YouTube in the packaged app: search, open, clip; in an isolated copy, paused seeks, playback across a cut between two YouTube clips, linking an original that starts 10 s later, both audio graphs, and an export whose frames matched.
-- All 19 MCP tools exercised through the helper; Claude Code built a portrait edit from one prompt; OpenCode built a 62-clip edit from one brief (with a stand-in video). Codex connects but the test workspace was out of credits.
+- The 19 MCP tools of the simple editor exercised through the helper; Claude Code built a portrait edit from one prompt; OpenCode built a 62-clip edit from one brief (with a stand-in video). Codex connects but the test workspace was out of credits.
+
+**The full editor, checked in the packaged app and by its test scripts**
+
+- A scripted edit and its export, panels in windows of their own, a live YouTube clip under a title, a refused export while a YouTube clip has no file, and unsaved work offered again after the engine was stopped.
+- All 306 effects and transitions applied and drawn, and every export, interchange and caption format written and opened again.
 
 **Not yet verified / known limitations**
+
+- In the full editor: recording with a real microphone, the speech models that are downloaded on request, sound cards other than the built-in one. Changes in one editor do not reach the other after the first time. Its other limits are listed in [`docs/full-editor.md`](docs/full-editor.md#known-limits).
 
 - Live YouTube sign-in and uploads have only been tested against mocks; no real credentials were supplied. The OAuth flow, review sheet and resumable upload code are implemented but unverified end-to-end.
 - YouTube Shorts, live streams, marking clips during ads, and dissolving between two live YouTube clips (only the upper one plays live; export handles it).
 - Dragging files from Finder into the window (picker and drop-target code exist; only picker import was verified by hand).
 - Choosing an original for a YouTube clip through the real macOS picker (an isolated copy used a fixed path), HTTPS import, launching offline, cancelling an export from the UI, full-disk handling, long-clip drift, and 4K.
-- FFmpeg/FFprobe are not bundled. On a Mac without them, import and export are unavailable. The Homebrew build is GPL (x264); bundling requires a codec/licence decision.
+- FFmpeg/FFprobe are not bundled. On a Mac without them, import and export in the simple editor are unavailable. The Homebrew build is GPL (x264); bundling requires a codec/licence decision.
 - The app is ad-hoc signed, not Developer ID signed or notarized; building locally changes the signature, so macOS may re-ask for file access.
 - One unexplained preview freeze was seen once when launched hidden (`open -g`) behind other windows; it did not recur in normal or later hidden launches. Watch for it.
 - YouTube can change its site or player at any time, which may affect the embedded stage or clip-marking flow.
@@ -317,6 +355,7 @@ To report a vulnerability, follow [`SECURITY.md`](SECURITY.md).
 ## Documentation
 
 - [`docs/architecture.md`](docs/architecture.md) — process model, stage, timeline/preview, export pipeline, storage, agent bridge, security.
+- [`docs/full-editor.md`](docs/full-editor.md) — what the full editor can do, its files, limits, languages and checks.
 - [`docs/agent-tools.md`](docs/agent-tools.md) — agent terminal setup, MCP tool reference, safety model, example prompts.
 - [`docs/development.md`](docs/development.md) — environment, build, test, packaging, troubleshooting, verification status and distribution licensing notes.
 - [`docs/demo-script.md`](docs/demo-script.md) — demo video chapters, disclosure, production notes, and credits.
@@ -330,7 +369,7 @@ Contributions are welcome — especially fixes for the unverified areas above, p
 
 Cutline is released under the [MIT License](LICENSE). © 2026 Cutline contributors.
 
-Third-party software and assets keep their own licenses: FFmpeg is invoked as an external executable and is not included in this repository; the demo video includes CC-BY 3.0 footage and original generated music; the interface uses MUI components (MIT) with a theme written for Cutline, and icons from Material Symbols (Apache 2.0). See [Credits](#credits) and [`docs/demo-script.md`](docs/demo-script.md).
+Third-party software and assets keep their own licenses: FFmpeg is invoked as an external executable and is not included in this repository; the demo video includes CC-BY 3.0 footage and original generated music; the interface uses MUI components (MIT) with a theme written for Cutline, and icons from Material Symbols (Apache 2.0). The editing engine uses open-source Rust crates, listed with their licences and sources in [`engine/THIRD-PARTY.md`](engine/THIRD-PARTY.md); the notices are also inside the app. See [Credits](#credits) and [`docs/demo-script.md`](docs/demo-script.md).
 
 ## Credits
 

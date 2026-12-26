@@ -1,0 +1,81 @@
+# The full editor
+
+Cutline has two editors. The simple one is for quick cuts. The full one has the tools of a professional editor: effects, colour, keyframes, a sound mixer, captions, several cameras and exchange with other programs.
+
+![The full editor with its monitors, tracks, effects and media](media/screenshot-full-editor.jpg)
+
+Click **Full editor** in the top bar. The first time, your simple edit is rebuilt there: tracks, trims, dissolves, titles, movement, sound levels and marks. The simple edit stays as it was, and changes in one editor do not reach the other. A project that has a full edit opens in the full editor from then on.
+
+## What it can do
+
+| Area | Features |
+| --- | --- |
+| Editing | Selection, track select, ripple, roll, rate stretch, razor, slip, slide and hand tools. Insert, overwrite, lift, extract, close gap, copy, paste, paste insert, link, group, nest, subclips, markers, sync locks, track targeting, trim view, several sequences in tabs, pictures and sound waves on the clips, marks for frames used twice and for cuts that take nothing out, 200 undo steps with a history list |
+| Effects | 132 video effects, 58 audio effects, 116 transitions, presets, adjustment layers, blend modes, speed changes with frame blending or optical flow, frame hold, stabiliser, scene cut detection |
+| Looking and playing | Source and edit monitors with rulers that zoom, a reference monitor for a second moment, magnification from 10 to 1600 %, full screen, separate quality for playing and for standing still, guides with saved sets, safe margins, grids, comparison, play in to out, around the playhead or slowly, loops, playing backwards with sound and faster without a higher pitch, inserting or dragging only the picture or only the sound of a clip |
+| Animation | Keyframes on every parameter that can move, with linear, curved, hold and eased steps, on the timeline and in Controls |
+| Picture | Move, scale and rotate on the picture, masks with tracking, titles and shapes with fill, stroke, background and shadow |
+| Colour | Basic correction, looks, LUT files, curves, wheels, HSL secondary, vignette, colour match, waveform, parade, vectorscope and histogram |
+| Sound | Track mixer with inserts, sends, submixes and automation of every send and effect value, clip gain, loudness matching, repair, ducking music under speech, music remix to a length, voice recording with a countdown, narration from text, level and loudness meters, sound while scrubbing |
+| Text | Caption tracks, import and export of SRT, VTT, SCC, MCC, STL, TTML and DFXP, speech to text, editing by transcript, removal of pauses and filler words |
+| Several cameras | Synchronise, multicam clips, live switching |
+| Files | Looking through the Mac's folders, proxies, finding missing files in a folder, collecting the edit and its files in one folder (sequences of pictures travel in the `.cutline` file instead), older versions to go back to, image sequences, import of Premiere Pro project files (sequences, clips, transitions, markers and basic colour), import and export of FCP XML, FCPXML, OTIO, EDL and AAF, export of OMF |
+| Bringing in | Files from the Finder dropped on a track at a moment, or anywhere else to add them to Media |
+| Organising | Bins as a list with columns, as pictures or placed freely, labels with names and shades of your own, colours kept with the project, metadata, markers that become YouTube chapters, a lined script with takes, marks, pictures, search and marking while you listen |
+| Export | YouTube presets, H.264, HEVC (with the Mac's encoder), ProRes, DNxHR, image sequences, GIF, WAV, AAC, MP3, FLAC, burned-in captions or a caption file, name, timecode or picture on top, loudness target, your own presets, a preview that plays with its own range, queue, several sequences at once |
+| The app | 19 languages, a darkest, dark and light look or the one of macOS, five colours for what is chosen, stronger contrast, less motion, a bigger or smaller interface, what to open at the start, panels in windows of their own, up to three media panels, lessons in the **Learn** panel, help, facts about the system, what this Mac can read and write, a log |
+
+Every command is in the menus or in the search (`⇧⌘P`), and nearly all can have a key of your choice, the tools and playback included. Those that first need a choice, such as which effect, cannot, and undo, redo, copy, cut, paste and the search keep theirs. Choose what is in each area in the layout menu at the right, under **Panels**. Agents have the editing commands among them, but no files of yours, no microphone and no upload, see [`agent-tools.md`](agent-tools.md#full-editor).
+
+The full editor reads and writes video by itself and does not need FFmpeg. The graphics chip draws the edit (Metal), and the processor does what it cannot. Pictures that were drawn are kept, up to the room set under **Settings → Memory**. A file that is on screen twice, as in a dissolve between two parts of one recording, is read by a decoder for each place, the next clip is opened before its cut, and the small pictures on the timeline have a reader of their own, so none of them holds up playback.
+
+## YouTube
+
+Mark a moment on the **YouTube** tab and it goes to the end of the timeline, as in the simple editor. Cutline never downloads from YouTube. Until you choose your own file of the video it plays from YouTube, behind your titles and graphics. It shows its cover until it has been played once. You can cut, move and arrange it before that. Its effects appear, and exporting, rendering previews and collecting files become possible, once the file is there. If your file starts at another moment you enter by how much, and every clip keeps its moment.
+
+## Files
+
+- The full edit is saved by itself in the app's data folder, `Engine/Edits/<project id>.fcproj`. If Cutline ends unexpectedly, the unsaved work is offered when you open that project again. While you work an older version is kept every few minutes, see **File → Older versions**.
+- **Save** puts it into the `.cutline` file as well, under `Edit/`, together with the media it uses. A file you remove from the edit stays in there, because undo can bring it back. Older versions of Cutline open the simple edit of such a file and ignore the rest.
+- When a `.cutline` file holds another version than this Mac, Cutline asks which one to open.
+
+## Speech
+
+Speech to text and narration run on your Mac. The recognition models, and the natural voices (about 335 MB), are downloaded only when you click the button that names their size, from the source shown there. A simple built-in voice needs no download.
+
+## Known limits
+
+- While a YouTube clip plays live, the handles on the picture are out of reach under it, only the uppermost of several is shown, and its position and size follow the clip but not its rotation.
+- **Look for a newer version** asks GitHub once and opens the page of the releases; nothing is installed by itself.
+- Panels move between the left and the right area, by dragging a tab or from its menu, and one can fill the window. The monitors, YouTube and the cameras stay in the middle. Every panel but YouTube can open in a window of its own; closing that window puts it back. In its own window the monitor shows the cover of a YouTube clip, not the live video.
+- All media panels show files the same way, as a list or as pictures. Each has its own bin, search and selection.
+- Messages from the editing engine are in English in every language.
+- The export queue is kept until the app closes, and each job takes the sequence as it is when its turn comes.
+- Third-party plug-ins and most camera raw formats are not supported.
+- Not tried by hand yet: recording with a real microphone, the speech models that are downloaded, sound cards other than the built-in one, and dragging files in from the Finder (its steps are tested, the drag itself is not).
+
+## Languages
+
+English stays in the code and is the key. `frontend/src/ui/words/<language>.json` holds the translations, and every element of the page looks its texts up as it is made (`jsxImportSource` in `tsconfig.json`). `{0}` stands for a name or number. Put `translate="no"` on an element that shows what the user wrote. Code must not look for elements by a label, because labels change with the language; use a `data-` attribute.
+
+Most translations were made with AI, and few were read by a native speaker, so corrections are welcome. `frontend/tests/words.test.mjs` fails when a language lacks more than one text in twenty. A text without a translation is shown in English.
+
+## Building and checking
+
+`frontend/tests/pro-coverage.test.mjs` checks that every command and every setting on the list of the full editor (`frontend/tests/fixtures/`) can be reached, or says why it is left out.
+
+```sh
+source scripts/env.sh
+bash scripts/engine.sh                  # builds the engine and prints its path
+python3 engine/tests/check.py <engine>     # exports, YouTube rules, crash, packing
+python3 engine/tests/formats.py <engine>   # writes and opens every export, interchange and caption format
+python3 engine/tests/coverage.py <engine>  # applies and draws all 306 effects and transitions
+(cd engine && cargo test --release)
+CUTLINE_ENGINE=<engine> tauri dev       # a development build uses this engine
+python3 engine/tests/bridge.py <engine> <empty folder>  # the page in a browser with the real engine
+python3 scripts/licenses.py             # rewrites engine/THIRD-PARTY.md after a dependency change
+```
+
+`scripts/package-macos.sh` builds the engine too and puts it beside the app's own program, with the licences in `Contents/Resources/Licenses`. The first engine build compiles about 525 packages.
+
+The engine uses open-source Rust crates. Their names, licences and sources are in [`engine/THIRD-PARTY.md`](../engine/THIRD-PARTY.md), and they are pinned in `engine/Cargo.toml`. After changing a revision there, run the checks above, and update `frontend/tests/fixtures/commands.json`, whose test fails when a command is neither reachable nor deliberately left out.

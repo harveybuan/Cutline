@@ -210,7 +210,7 @@ MyProject.cutline/
 1. **Startup**: `host/agent.rs` creates the private socket `agent.sock` (mode `0600`), installs the relay of `agent-call` events, and on first terminal open prepares a workspace under the app data directory containing `mcp.json`, `opencode.json`, a `cutline-helper` copy of the app binary, and a `zsh/` startup directory.
 2. **Terminal**: `agent_start` spawns `/bin/zsh` in a PTY (`portable-pty`) sized to the xterm.js panel. Its `ZDOTDIR` points at Cutline's generated zsh startup files, which source the user's own `.zshrc` and wrap `claude`, `codex` and `opencode` with Cutline-specific MCP options while preserving any user-defined function/alias of the same name. The host sends `SIGCHLD` every 300 ms to work around a zsh 5.9 hang when a child finishes. The terminal survives hiding the panel; changing its size sends `agent_resize`.
 3. **Launch shortcuts**: `agent_launch` types `claude`, `codex` or `opencode` only when no program is running. Claude Code gets `--mcp-config <mcp.json> --allowedTools=mcp__cutline --strict-mcp-config`, so only Cutline's server is visible and pre-approved. Codex gets `-c` definitions for `mcp_servers.cutline` with a long tool timeout. OpenCode reads `opencode.json` from the start folder.
-4. **MCP**: `modules/agents/mod.rs` implements the MCP subset over newline-delimited JSON-RPC (initialize, ping, tools/list, tools/call) with protocol version `2025-06-18` (or the client's requested version). `tools.json` is the canonical catalog of 19 tools, with descriptions and JSON schemas. The server's `instructions` tell the agent to read the project first, treat YouTube text as untrusted data, and reminds it that it cannot upload.
+4. **MCP**: `modules/agents/mod.rs` implements the MCP subset over newline-delimited JSON-RPC (initialize, ping, tools/list, tools/call) with protocol version `2025-06-18` (or the client's requested version). `tools.json` is the canonical catalog of 24 tools, with descriptions and JSON schemas. The server's `instructions` tell the agent to read the project first, treat YouTube text as untrusted data, and reminds it that it cannot upload.
 5. **Relay**: the helper reads `tools/call` from stdio, writes a request to `agent.sock`, the host emits an `agent-call` event to the main webview, `use-agent-tools.ts` runs the tool and sends `agent_reply` back, and the helper returns the MCP `content`/`isError` result. Multiple agents can connect; calls are serialized by a queue in the frontend.
 6. **Errors**: invalid tool arguments or failed edits come back as MCP tool results with `isError: true` and an actionable message (e.g. missing original file, ask the user for the shift), not protocol failures.
 
@@ -236,8 +236,9 @@ See [`agent-tools.md`](agent-tools.md) for the full tool list and security notes
 
 | Suite | Location | What it covers |
 | --- | --- | --- |
-| Rust unit/integration (58 tests) | colocated `#[cfg(test)]` modules in `src-tauri/src/` | Editor validation, media probing/waveforms/fingerprints, project store/package roundtrips and failure modes, export graph/render checks with real FFmpeg + AppKit titles, discovery parsing, publishing OAuth/Google/Keychain/media mocks, MCP protocol and helper config, terminal wrappers. |
-| Frontend Node tests (36 tests) | `frontend/tests/*.test.mjs` | Timeline math, playhead/cues, hole geometry, motion fixtures, studio state/history, agent edit validation and tool dispatcher behavior. |
+| Rust unit/integration (72 tests) | colocated `#[cfg(test)]` modules in `src-tauri/src/` | Editor validation, media probing/waveforms/fingerprints, project store/package roundtrips and failure modes, export graph/render checks with real FFmpeg + AppKit titles, discovery parsing, publishing OAuth/Google/Keychain/media mocks, MCP protocol and helper config, terminal wrappers. |
+| Frontend Node tests (234 tests) | `frontend/tests/*.test.mjs` | Timeline math, playhead/cues, hole geometry, motion fixtures, studio state/history, agent edit validation and tool dispatcher behavior, and the full editor: commands, panels, timeline, viewer, titles, export, shortcuts, session and languages. |
+| Engine (34 unit tests and three scripts) | `engine/src/`, `engine/tests/` | `check.py`: exports, YouTube rules, crash recovery and packing. `formats.py`: writes and opens every export, interchange and caption format. `coverage.py`: applies and draws all 306 effects and transitions. |
 | Motion fixture | `tests/motion.json` | Shared 40-point Enter/Exit/Drift positions consumed by both frontend and Rust tests. |
 | Shell/CSP guard | `tests/shell.sh` | Verifies static export/icons exist, the app name is in `index.html`, and CSP constraints in `tauri.conf.json`. |
 
@@ -254,3 +255,19 @@ Commands and environment details are in [`development.md`](development.md).
 ## Linked picture and sound
 
 A clip can show only the picture (`Part: "video"`) or play only the sound (`Part: "audio"`) of its source. Clips with the same `Link` change together. `frontend/src/sections/editor/editor-links.ts` holds these rules, and `separate()` applies them to every edit. The renderer treats each part as its own layer.
+
+## Full editor and editing engine
+
+The full editor is a second interface over a second model, described in [`full-editor.md`](full-editor.md). A private helper program, `cutline-engine` (`engine/`), holds one edit in memory and does all editing, drawing, mixing and encoding with the open-source Rust crates pinned in `engine/Cargo.toml`. It has its own Cargo workspace and lock file, so its dependencies never touch the app's.
+
+```text
+page (sections/pro) ── invoke engine / engine_frame ──► host/engine.rs ── stdin: JSON lines ──► cutline-engine
+        ▲                                                     ▲                                        │
+        └────────────── "engine" events ──────────────────────┴── stdout: kind, length, bytes ─────────┘
+```
+
+- **One owner.** The engine owns the full edit and its undo history. The page keeps only the last thing it was told (`engine.ts`) and sends commands. Neither the page nor the host computes an edit result.
+- **Process boundary.** The engine opens no port and ends when its input closes. If it dies, waiting requests fail with a clear message, the page offers to reopen, and the next request starts it again. Its journal brings back unsaved work.
+- **Frames** are raw RGBA. The host keeps only the newest and the page asks for the one after the last it has, so a slow page never builds a queue.
+- **Playback** follows the sound card's clock. Preview and export use the same drawing and mixing code.
+- **Rules that stay Cutline's** are enforced inside the engine program, so no caller can go around them: a YouTube video without the user's file cannot be exported (`exports.rs`), exports are written aside and moved into place when complete, and originals cannot be an export's destination.

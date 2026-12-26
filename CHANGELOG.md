@@ -4,9 +4,60 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ## [Unreleased]
 
+Cutline gets a second, full editor beside the simple one. A rough cut can now be finished in the same app, from the first marked moment on YouTube to graded, mixed and captioned export, on your own Mac.
+
+### Added
+
+**The full editor**
+
+- **Full editor** in the top bar rebuilds your simple edit with its tracks, trims, dissolves, titles, movement, sound levels and marks. The simple edit stays as it was, so trying it costs nothing.
+- **Editing tools**: ripple, roll, slip, slide, rate stretch, razor and track select, insert and overwrite, nesting, subclips, groups, markers, several sequences in tabs, and 200 undo steps with a history list. Changing one cut no longer means moving everything after it by hand.
+- **306 effects and transitions** (132 for the picture, 58 for sound, 116 transitions), adjustment layers, blend modes, masks with tracking, speed changes with optical flow, and a stabiliser.
+- **Keyframes** on every value that can move, with easing, on the timeline and in Controls.
+- **Colour**: correction, curves, wheels, LUT files, a secondary correction for one range of colours, matching of two shots, and four scopes to judge them by instead of by eye.
+- **Sound**: a track mixer with inserts, sends, submixes and automation, loudness matching, repair, music that gets quieter under speech, voice recording, and music that fits a length.
+- **Captions and words**: caption tracks, SRT, VTT, SCC, MCC, STL, TTML and DFXP files, speech to text on your Mac, editing by deleting words, and removal of pauses and filler words.
+- **Several cameras**: synchronise them, then cut between them while the edit plays.
+- **Exchange with other programs**: FCP XML, FCPXML, OTIO, EDL and AAF in and out, OMF out, and Premiere Pro project files in. Your work is not locked into Cutline.
+- **Export**: H.264, HEVC, ProRes, DNxHR, image sequences, GIF, WAV, AAC, MP3 and FLAC, with YouTube presets, a loudness target, captions in the picture or in a file, your own presets and a queue.
+- **Lined script**: place takes on the lines of a script and mark while you listen.
+
+**Your workspace**
+
+- Panels move between areas, fill the window or open in windows of their own, so a second screen can be used. Up to three media panels.
+- Looks (darkest, dark, light or the one of macOS), five colours, stronger contrast, less motion, and an interface from 70 to 160 % of its size.
+- 19 languages. Most translations were made with AI and few were read by a native speaker.
+- Nearly every command can be searched (`⇧⌘P`) and given a key of your choice.
+- A **Learn** panel with lessons, facts about the system for a problem report, a log, and a check for newer versions that asks GitHub only when you click it.
+- Projects can be taken off the list without deleting them, and you choose what opens at the start.
+
+**Agents**
+
+- Five new tools, 24 in all: `open_full_editor`, `get_full_edit`, `find_commands`, `run_commands` and `look_at_edit`. Up to 200 commands count as one undo step, and nothing changes when one of them fails. An agent can look at a picture of the edit to check its own work. There is still no tool to upload.
+
+**Safety of your work**
+
+- Editing, drawing and encoding run in a helper program of their own. If it stops, the app stays open and offers your unsaved work. Older versions are kept every few minutes.
+- `.cutline` files carry the full edit and its media. Older versions of Cutline open the simple edit in them.
+
+### Changed
+
+- **YouTube settings** is now **Settings**, with the look, language and size of the app above the YouTube part.
+- Files dropped from the Finder land on the track and at the moment you drop them in the full editor, or in Media anywhere else.
+- The full editor reads and writes video by itself and draws with the Mac's graphics chip. FFmpeg is still needed for the simple editor.
+- The download is larger, because the editing engine is part of the app. The licences of everything it is built from are in `Contents/Resources/Licenses`.
+
 ### Fixed
 
 - `tauri dev` starts again. It failed before it could open the window.
+
+### Known limitations
+
+- Changes in one editor do not reach the other after the first time.
+- A YouTube clip still needs your own file of the video before its effects show and before it can be exported. Cutline does not download from YouTube.
+- Not tried by hand yet: a real microphone, the speech models that are downloaded on request, other sound cards, and dragging files from the Finder.
+- No third-party plug-ins and few camera raw formats. Messages of the editing engine are in English.
+- The app is not notarized by Apple.
 
 ## [0.2.0] - 2026-12-26
 

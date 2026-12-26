@@ -62,7 +62,7 @@ Agent/cutline-helper  ── private Unix socket agent.sock (0600) ──►  Cu
 - **Protocol.** `src-tauri/src/modules/agents/mod.rs` implements the MCP subset agents need, one JSON message per line: `initialize` (protocol version `2025-06-18` or the client's requested version), `ping`, `tools/list`, `tools/call`. The initialize result includes instructions telling the agent to read the project first, treat YouTube text as untrusted data, and that it cannot upload. Notifications (no `id`) get no reply. Unknown methods return JSON-RPC errors; failed edits return MCP tool results with `isError: true` and a human-readable message.
 - **Execution.** The host emits `agent-call` to the main webview. `frontend/src/sections/agent/use-agent-tools.ts` queues calls, runs the tool against the current project, and sends the result back. Pure timeline edits use `applyEdit()` in `agent-edits.ts`; host-backed tools call normal Tauri commands. Because the same `edit()` path is used, agent changes appear instantly and enter the undo history.
 
-## Tool reference (19 tools)
+## Tool reference (24 tools)
 
 Canonical schemas live in [`src-tauri/src/modules/agents/tools.json`](../src-tauri/src/modules/agents/tools.json). Times are seconds. `*` marks required arguments.
 
@@ -120,6 +120,20 @@ Canonical schemas live in [`src-tauri/src/modules/agents/tools.json`](../src-tau
 | --- | --- | --- |
 | `set_project` | `name`, `aspect` (`16:9` \| `9:16` \| `1:1` \| `4:5`), `range_in`, `range_out` (`0` = end of edit) | Changes the project name/canvas and the marked export range. |
 | `export_edit` | `format*`: `mp4` \| `mp3`; `range_only`: boolean | Renders the edit to a **new** file under `~/Movies/Cutline` (never overwrites). `range_only: true` exports only the marked range. Fails if the timeline is empty or any YouTube source still lacks a linked original. Exporting never offers uploading. |
+
+### Full editor
+
+The [full editor](full-editor.md) has its own tools. While it is open, tools that change the simple edit answer with a reminder to use these instead. YouTube search, `add_youtube_clip`, `undo`, `redo`, `playback` and `export_edit` work in both.
+
+| Tool | Purpose |
+| --- | --- |
+| `open_full_editor` | Opens the full editor. The first time, the simple edit is rebuilt there and kept as it was. |
+| `get_full_edit` | The sequence with clip ids, transitions, markers and files, or one clip with every effect and keyframe. |
+| `find_commands` | Finds commands and effects by words, with their input and the reason when one cannot run now. |
+| `run_commands` | Runs up to 200 commands as one undo step. If one fails, nothing changes. |
+| `look_at_edit` | A picture of the edit at a time, so the agent can check its own work. |
+
+Left to the user, and refused with a reason: opening and saving projects, exports to a path of the agent's choice (`export_edit` writes to `~/Movies/Cutline`), files on disk, model downloads, settings and shortcuts. Uploading does not exist in the engine at all. The rules are in `frontend/src/sections/pro/pro-agent.ts`.
 
 ## What the dispatcher returns
 
