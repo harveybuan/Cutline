@@ -35,6 +35,15 @@ test('a moment says why it stands out', () => {
   assert.deepEqual(L.reasons({ ...moment(1), Chat: 6, Usual: 5, Sounds: [] }), []);
 });
 
+test('a card quotes the words nearest to the peak', () => {
+  const line = (Start, End, Text) => ({ Start, End, Text });
+  const lines = [line(80, 84, 'So watch this.'), line(100, 103, 'No way!'), line(112, 115, 'Hm.')];
+  // The peak lasts for five seconds.
+  assert.equal(L.quoteOf(lines, 98), 'No way!');
+  assert.equal(L.quoteOf(lines, 111), 'Hm.');
+  assert.equal(L.quoteOf([], 98), '');
+});
+
 test('times and sizes read like on a player', () => {
   assert.equal(L.clockOf(65.9), '01:05');
   assert.equal(L.clockOf(3 * 3600 + 62), '3:01:02');
@@ -46,7 +55,7 @@ test('times and sizes read like on a player', () => {
 
 test('odd wishes in storage fall back, and nothing records without agreement', async () => {
   const { readWishes } = await import('../src/sections/live/live.ts');
-  const usual = { minutes: 1440, record: false, save: false, agreed: false };
+  const usual = { minutes: 1440, record: false, save: false, agreed: false, speech: '' };
   for (const bad of [null, 'x', '3', '{"minutes":7,"record":"yes"}'])
     assert.deepEqual(readWishes(bad), usual);
   assert.equal(readWishes('{"record":true}').record, false);

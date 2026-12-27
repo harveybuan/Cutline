@@ -6,12 +6,14 @@ use crate::{
         chat,
         domain::{file_name, Source},
         recording::{fetcher, Recording},
+        speech::Speech,
     },
     shared::{msg, Outcome},
 };
 use base64::Engine;
 use serde_json::{json, Value};
 use std::{
+    io::Write,
     path::{Path, PathBuf},
     process::Command,
     sync::{Arc, Mutex},
@@ -136,6 +138,24 @@ pub async fn live_listen(app: AppHandle, start: f64, end: f64) -> Outcome<Value>
         let data = base64::engine::general_purpose::STANDARD.encode(picture);
         reply["Picture"] = json!(format!("data:image/jpeg;base64,{data}"));
         Ok(reply)
+    })
+    .await
+}
+/// Write down what is said in a part of the recording, with a model the user has downloaded. The
+/// sound stays on this Mac.
+#[tauri::command]
+pub async fn live_words(app: AppHandle, start: f64, end: f64, model: String) -> Outcome<Value> {
+    blocking(move || {
+        let state = app.state::<Desktop>();
+        let (sound, from) = state.live.get()?.sound(start, end)?;
+        // Gone again as soon as it was read.
+        let mut file = tempfile::NamedTempFile::new().map_err(msg)?;
+        file.write_all(&sound).map_err(msg)?;
+        let asked = json!({"path": file.path(), "model": model});
+        let said: Speech =
+            serde_json::from_value(state.engine.ask(&app, "words", asked)?).map_err(msg)?;
+        let said = said.within(from, start, end);
+        Ok(json!({"Language": said.language, "Lines": said.lines()}))
     })
     .await
 }

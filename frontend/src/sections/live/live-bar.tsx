@@ -11,6 +11,7 @@ import { Icon } from 'src/ui/icon';
 import { call } from '../studio/studio-api';
 import { Sheet } from '../studio/studio-controls';
 import { Tool, mono } from '../editor/editor-controls';
+import { SpeechSheet } from './live-speech';
 import { covered, reasons, clockOf, sizeOf, clipName } from './live-moments';
 import {
   stop,
@@ -64,7 +65,8 @@ export function LiveMark() {
 
 /** Starts a recording. The first time it asks whether the user may do that. */
 export function RecordButton() {
-  const { agreed, record, save, minutes, recording } = useLive();
+  const { agreed, record, save, speech, minutes, recording } = useLive();
+  const [speaking, setSpeaking] = useState(false);
   // Safari's engine does not focus a button for a click, so the menus need these.
   const options = useRef<HTMLSpanElement>(null);
   const [anchor, setAnchor] = useState<HTMLElement>();
@@ -141,8 +143,19 @@ export function RecordButton() {
             {check(save)}
             Save strong moments by itself
           </MenuItem>
+          <MenuItem
+            dense
+            onClick={() => {
+              setAnchor(undefined);
+              setSpeaking(true);
+            }}
+          >
+            {check(!!speech)}
+            Know what is said…
+          </MenuItem>
         </Menu>
       )}
+      {speaking && <SpeechSheet close={() => setSpeaking(false)} />}
       {asking && (
         <Sheet title="Record only what you may use" close={() => ask(undefined)}>
           <Typography variant="body2" color="text.secondary">
@@ -194,7 +207,7 @@ function Card({
 }) {
   return (
     <ButtonBase
-      title={label}
+      title={title + '\n' + label}
       aria-label={label + ': ' + title}
       disabled={disabled}
       onClick={onClick}
@@ -212,7 +225,7 @@ function Card({
         '&:hover': { bgcolor: 'action.hover' },
       })}
     >
-      <Box sx={{ maxWidth: 170 }}>
+      <Box sx={{ maxWidth: 220 }}>
         <Typography noWrap sx={{ fontSize: 12, fontWeight: 650 }}>
           {title}
         </Typography>
@@ -286,7 +299,7 @@ function SoundGraph() {
 
 /** The recording that runs or has just ended. It stays while the user looks at other pages. */
 export function LivePanel() {
-  const { recording: r, moments, saving, error } = useLive();
+  const { recording: r, moments, quotes, saving, error } = useLive();
   const [agents, setAgents] = useState<HTMLElement>();
   const [more, setMore] = useState<HTMLElement>();
   const others = useRef<HTMLSpanElement>(null);
@@ -398,7 +411,9 @@ export function LivePanel() {
             .map((m) => (
               <Card
                 key={m.Time}
-                title={clockOf(m.Time)}
+                title={[clockOf(m.Time), quotes[m.Time] && `“${quotes[m.Time]}”`]
+                  .filter(Boolean)
+                  .join(' ')}
                 detail={reasons(m).join(' · ') || length(m)}
                 label="Save this moment as a clip"
                 icon="material-symbols:save-outline-rounded"

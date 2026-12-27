@@ -105,6 +105,7 @@ pub fn run() {
             live::live_look,
             live::live_graph,
             live::live_listen,
+            live::live_words,
             live::live_clip,
             live::live_whole,
             live::live_reveal,

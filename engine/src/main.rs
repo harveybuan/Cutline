@@ -12,6 +12,7 @@ mod play_ahead;
 mod player;
 mod screen;
 mod shuttle;
+mod speech;
 mod versions;
 mod wire;
 mod youtube;
@@ -171,6 +172,16 @@ fn main() {
         engine.exports.clone(),
         engine.player.rolling.clone(),
     );
+    let (speech, asked) = std::sync::mpsc::channel::<(Value, Value)>();
+    std::thread::spawn(move || {
+        for (id, params) in asked {
+            let done = std::panic::catch_unwind(|| speech::words(&params));
+            reply(
+                &id,
+                done.unwrap_or_else(|_| Err("This could not be written down.".into())),
+            );
+        }
+    });
     wire::json(&json!({"event": "ready", "version": env!("CARGO_PKG_VERSION")}));
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         if line.trim().is_empty() {
@@ -185,6 +196,12 @@ fn main() {
         let method = request["method"].as_str().unwrap_or_default();
         if matches!(method, "graph" | "picture" | "still") {
             engine.look(method, &request);
+            continue;
+        }
+        // Takes seconds and needs nothing of the edit, so it must not hold it up. One after the
+        // other, as each uses every core.
+        if method == "words" {
+            let _ = speech.send((request["id"].clone(), request["params"].clone()));
             continue;
         }
         let result = engine.answer(method, &request["params"]);

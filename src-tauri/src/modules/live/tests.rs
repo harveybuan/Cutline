@@ -4,6 +4,7 @@ use super::{
     moments::{find, Sound},
     recording::*,
     sound::{self, listen, pause_near},
+    speech::{Speech, Word},
     yamnet,
 };
 use std::{
@@ -464,4 +465,50 @@ fn a_stream_without_sound_says_so() {
     wait("the stream ends", || rec.end().is_some());
     assert_eq!(rec.listen(1., 9.).unwrap_err(), "There is no sound there.");
     assert!(rec.moments().is_empty() && rec.look(1., 9., 4).is_ok());
+}
+
+#[test]
+fn words_become_lines_at_their_time_in_the_recording() {
+    let word = |text: &str, start: f64| Word {
+        text: text.into(),
+        start,
+        end: start + 0.3,
+        sure: 0.9,
+    };
+    let said = Speech {
+        language: "en".into(),
+        words: vec![
+            word("cut", 0.2),
+            word("Oh", 1.5),
+            word("no.", 1.9),
+            word("That", 2.3),
+            word("was", 2.6),
+            word("close", 5.0),
+            word("late", 12.0),
+        ],
+    };
+    // The model heard from 99 on, and 100 to 110 was asked for.
+    let said = said.within(99., 100., 110.);
+    let lines: Vec<_> = said.lines().iter().map(|l| l.text.clone()).collect();
+    assert_eq!(lines, ["Oh no.", "That was", "close"]);
+    assert_eq!(said.lines()[0].start, 100.5);
+    // A model that is stuck on noise.
+    let stuck = Speech {
+        language: "en".into(),
+        words: (0..20).map(|n| word("Thanks.", f64::from(n))).collect(),
+    };
+    assert_eq!(stuck.lines().len(), 3);
+}
+#[test]
+fn hands_the_model_the_right_stretch_of_sound() {
+    let home = tempfile::tempdir().unwrap();
+    let rec = Recording::start(source(), &home.path().join("b"), 3600., once(stream(24))).unwrap();
+    wait("the stream ends", || rec.end().is_some());
+    let (data, from) = rec.sound(5., 10.).unwrap();
+    assert_eq!(from, 4.);
+    let seconds = data.len() as f64 / 2. / sound::RATE as f64;
+    assert!((seconds - 7.).abs() < 0.05, "{seconds}");
+    // Nothing lies before the beginning.
+    assert_eq!(rec.sound(0., 4.).unwrap().1, 0.);
+    assert!(rec.sound(0., 9000.).is_err());
 }
