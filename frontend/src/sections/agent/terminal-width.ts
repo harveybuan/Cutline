@@ -1,7 +1,8 @@
 // How wide the terminal beside the editor is. Pure but for its storage, so Node can test it.
 
 const KEY = 'cutline.terminal.width';
-export const NARROWEST = 320;
+/** Its title and buttons still fit on one line. */
+export const NARROWEST = 360;
 /** The least room the editor keeps beside the terminal. */
 export const EDITOR = 640;
 /** With less room than this, the editor puts its right-hand panels away. */
