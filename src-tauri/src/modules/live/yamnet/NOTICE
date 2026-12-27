@@ -1,0 +1,8 @@
+YAMNet, a pretrained sound event classifier.
+Copyright 2019 The TensorFlow Authors. All Rights Reserved.
+Licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+weights.bin was made by scripts/yamnet.py from https://storage.googleapis.com/audioset/yamnet.h5:
+batch normalisation is folded into the weights and the large matrices are kept in eight bits.
+names.txt is the display_name column of yamnet_class_map.csv, from
+https://github.com/tensorflow/models/tree/master/research/audioset/yamnet

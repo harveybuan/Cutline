@@ -7,6 +7,10 @@ resolver = "2"
 [profile.dev]
 debug = 0
 
+# Recognising sounds would not keep up with a live stream without it.
+[profile.dev.package.cutline]
+opt-level = 1
+
 [profile.release]
 strip = true
 

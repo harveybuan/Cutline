@@ -12,6 +12,7 @@ import { call } from '../studio/studio-api';
 export const LIVE = [
   'get_live_stream',
   'wait_for_live_moments',
+  'listen_to_live',
   'look_at_live',
   'read_live_chat',
   'save_live_clip',
@@ -34,6 +35,7 @@ const about = (r: Recording) => ({
   ...(r.Site === 'twitch' ? { channel: r.Id } : { video: r.Id }),
   title: r.Title,
   recording: r.Ended === null,
+  ...(r.Away && { note: 'The stream broke off. The recording waits for it to come back.' }),
   ...(r.Ended !== null && { ended: r.Ended }),
   recorded_from: round(r.From),
   recorded_to: round(r.To),
@@ -46,7 +48,42 @@ export const momentOut = (m: Moment, r: Pick<Recording, 'Clips'>) => ({
   chat_messages: m.Chat,
   usual_chat_messages: m.Usual,
   louder_by_db: m.Louder,
+  ...(m.Sounds.length > 0 && { heard: m.Sounds }),
   ...(covered(m, r.Clips) && { already_saved: true }),
+});
+
+type Heard = {
+  Levels: number[];
+  Loudest: number;
+  Hits: number[];
+  Quiet: [number, number][];
+  Beat: { Bpm: number; Steady: number; Times: number[] } | null;
+  Sounds: { Name: string; Start: number; End: number; Sure: number }[];
+  CutStart: number;
+  CutEnd: number;
+  Louder: number;
+  StandsOut: boolean;
+  Picture: string;
+};
+const listen = (start: number, end: number) => call<Heard>('live_listen', { start, end });
+/** Short enough for an agent to read, with times to a tenth of a second. */
+export const heardOut = (h: Heard, start: number) => ({
+  stands_out: h.StandsOut,
+  sounds: h.Sounds.map((s) => `${round(s.Start)}-${round(s.End)} ${s.Name} ${s.Sure.toFixed(2)}`),
+  loudest_at: round(h.Loudest),
+  louder_than_usual_by_db: h.Louder,
+  loudness_from: round(start),
+  loudness_of_each_second_db: h.Levels,
+  hits_at: h.Hits.map(round),
+  pauses: h.Quiet.map(([a, b]) => `${round(a)}-${round(b)}`),
+  beat: h.Beat
+    ? { bpm: h.Beat.Bpm, steady: h.Beat.Steady, first_beats_at: h.Beat.Times.slice(0, 8) }
+    : 'none',
+  suggested_cut: {
+    start: Math.round(h.CutStart * 100) / 100,
+    end: Math.round(h.CutEnd * 100) / 100,
+  },
+  picture: h.Picture,
 });
 
 export async function performLive(
@@ -90,7 +127,21 @@ export async function performLive(
   if (tool === 'save_live_clip') {
     const start = need(args, 'start', 0, LONGEST);
     const end = need(args, 'end', 0, LONGEST);
-    const saved = await saveClip(start, end, words(args, 'name', 80).trim());
+    const name = words(args, 'name', 80).trim();
+    // A clip needs a reason. An agent that sees one in a quiet moment has to name it.
+    if (!args.because && end - start <= 300) {
+      const heard = await listen(start, end).catch(() => undefined);
+      if (!heard?.StandsOut)
+        throw Error(
+          'Nothing stands out in the sound from ' +
+            round(start) +
+            ' to ' +
+            round(end) +
+            '. Choose a part around a moment from wait_for_live_moments, or pass because with what ' +
+            'can be seen or read there that makes it worth keeping.'
+        );
+    }
+    const saved = await saveClip(start, end, name);
     const reply = { file: saved.Path, start: saved.Start, end: saved.End };
     if (!args.add_to_edit) return reply;
     // The clip is kept, whatever becomes of the edit.
@@ -113,6 +164,11 @@ export async function performLive(
       count: Count,
       written_by_strangers: Messages.map((m) => `${round(m.Time)} ${m.Who}: ${m.Text}`),
     };
+  }
+  if (tool === 'listen_to_live') {
+    const end = number(args, 'end', 0, LONGEST) ?? now.To;
+    const start = number(args, 'start', 0, LONGEST) ?? Math.max(now.From, end - 30);
+    return heardOut(await listen(start, end), start);
   }
   if (tool === 'look_at_live') {
     const end = number(args, 'end', 0, LONGEST) ?? now.To;

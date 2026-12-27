@@ -14,11 +14,14 @@ import { Tool, mono } from '../editor/editor-controls';
 import { covered, reasons, clockOf, sizeOf, clipName } from './live-moments';
 import {
   stop,
+  SHOWN,
   wish,
   start,
   useLive,
   running,
   LENGTHS,
+  WHOLE,
+  saveAll,
   keepClip,
   saveWhole,
   dismissError,
@@ -30,7 +33,14 @@ const AGENTS = [
   ['opencode', 'OpenCode'],
 ];
 const lengthName = (minutes: number) =>
-  minutes < 60 ? `Keep the last ${minutes} minutes` : `Keep the last ${minutes / 60} hours`;
+  minutes === WHOLE
+    ? 'Keep the whole stream'
+    : minutes < 60
+      ? `Keep the last ${minutes} minutes`
+      : `Keep the last ${minutes / 60} hours`;
+
+/** Cards of each kind. A whole day of a stream can have hundreds. */
+const MOST = 60;
 
 export function LiveMark() {
   return (
@@ -215,6 +225,62 @@ function Card({
   );
 }
 
+/** How loud the last minutes were, with the moments in it. */
+function SoundGraph() {
+  const { graph, moments, recording } = useLive();
+  const { From, Levels } = graph;
+  if (Levels.length < 10 || !recording) return null;
+  const top = Math.max(-20, ...Levels);
+  const high = (db: number) => Math.max(1.5, ((db + 55) / (top + 55)) * 30);
+  const x = (time: number) => ((time - From) / SHOWN) * 100 + '%';
+  const near = moments.filter((m) => m.Time >= From);
+  const inside = (time: number) => near.some((m) => time >= m.Start && time < m.End);
+  return (
+    <Box
+      role="img"
+      aria-label="Loudness of the last three minutes"
+      sx={{ position: 'relative', height: 34, mx: 2, mb: 0.75 }}
+    >
+      <Box component="svg" sx={{ width: 1, height: 1, display: 'block' }}>
+        {Levels.map((db, i) => (
+          <Box
+            component="rect"
+            key={i}
+            x={x(From + i)}
+            y={32 - high(db)}
+            width={0.38 + '%'}
+            height={high(db)}
+            sx={{
+              fill: 'currentColor',
+              color: inside(From + i) ? 'primary.main' : 'text.disabled',
+            }}
+          />
+        ))}
+      </Box>
+      {near.map((m) => (
+        <Box
+          key={m.Time}
+          title={[clockOf(m.Time), ...reasons(m)].join(' · ')}
+          sx={{
+            position: 'absolute',
+            top: 0,
+            left: x(m.Time),
+            pl: 0.5,
+            fontSize: 10,
+            lineHeight: '12px',
+            whiteSpace: 'nowrap',
+            borderLeft: '1px solid',
+            borderColor: 'primary.main',
+            color: 'primary.main',
+          }}
+        >
+          {reasons(m)[0]}
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
 /** The recording that runs or has just ended. It stays while the user looks at other pages. */
 export function LivePanel() {
   const { recording: r, moments, saving, error } = useLive();
@@ -264,7 +330,13 @@ export function LivePanel() {
             title={r.Title}
             sx={{ flex: 1, minWidth: 0, pl: 0.5, fontSize: 12.5, fontWeight: 600 }}
           >
-            {on ? (usable ? '' : 'Starting · ') : r.Ended + ' · '}
+            {on
+              ? r.Away
+                ? 'Waiting for the stream · '
+                : usable
+                  ? ''
+                  : 'Starting · '
+              : r.Ended + ' · '}
             <span translate="no">{r.Site === 'twitch' ? r.Id : r.Title}</span>
           </Typography>
           <Typography noWrap sx={{ px: 0.5, fontFamily: mono, fontSize: 11.5, flexShrink: 0 }}>
@@ -299,30 +371,37 @@ export function LivePanel() {
           </span>
         </Stack>
       )}
+      <SoundGraph />
       {r && (open.length > 0 || r.Clips.length > 0) && (
         <Stack direction="row" spacing={1} sx={{ px: 2, pb: 1, overflowX: 'auto' }}>
-          {[...r.Clips].reverse().map((c) => (
-            <Card
-              key={c.Path}
-              strong
-              title={c.Name}
-              detail={`${clockOf(c.Start)} · ${length(c)}`}
-              label="Add this clip to the edit"
-              icon="material-symbols:add-rounded"
-              onClick={() => add(c)}
-            />
-          ))}
-          {[...open].reverse().map((m) => (
-            <Card
-              key={m.Time}
-              title={clockOf(m.Time)}
-              detail={reasons(m).join(' · ') || length(m)}
-              label="Save this moment as a clip"
-              icon="material-symbols:save-outline-rounded"
-              disabled={m.Start < r.From}
-              onClick={() => void keepClip(m.Start, m.End, clipName(m))}
-            />
-          ))}
+          {[...r.Clips]
+            .reverse()
+            .slice(0, MOST)
+            .map((c) => (
+              <Card
+                key={c.Path}
+                strong
+                title={c.Name}
+                detail={`${clockOf(c.Start)} · ${length(c)}`}
+                label="Add this clip to the edit"
+                icon="material-symbols:add-rounded"
+                onClick={() => add(c)}
+              />
+            ))}
+          {[...open]
+            .reverse()
+            .slice(0, MOST)
+            .map((m) => (
+              <Card
+                key={m.Time}
+                title={clockOf(m.Time)}
+                detail={reasons(m).join(' · ') || length(m)}
+                label="Save this moment as a clip"
+                icon="material-symbols:save-outline-rounded"
+                disabled={m.Start < r.From}
+                onClick={() => void keepClip(m.Start, m.End, clipName(m))}
+              />
+            ))}
         </Stack>
       )}
       {agents && (
@@ -350,6 +429,9 @@ export function LivePanel() {
         >
           <MenuItem dense disabled={!usable} onClick={() => last(60)}>
             Save last minute
+          </MenuItem>
+          <MenuItem dense disabled={!open.length} onClick={() => void saveAll()}>
+            Save every moment as a clip
           </MenuItem>
           <MenuItem dense disabled={!usable} onClick={() => void saveWhole()}>
             Save the whole recording

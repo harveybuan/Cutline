@@ -4,5 +4,7 @@ pub mod chat;
 pub mod domain;
 pub mod moments;
 pub mod recording;
+pub mod sound;
 #[cfg(test)]
 mod tests;
+pub mod yamnet;
