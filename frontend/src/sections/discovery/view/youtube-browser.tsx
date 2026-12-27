@@ -1,5 +1,5 @@
-// The real YouTube site on the stage. Mark a start and an end while a video plays and the clip
-// goes straight to the timeline.
+// The real YouTube or Twitch site on the stage. Mark a start and an end while a YouTube video
+// plays and the clip goes straight to the timeline. A live stream can be recorded instead.
 import type { EditorClock } from '../../editor/editor-clock';
 
 import { useRef, useState, useEffect } from 'react';
@@ -9,17 +9,22 @@ import { Box, Stack, Button, Typography } from '@mui/material';
 import { Icon } from 'src/ui/icon';
 
 import { useNativeView } from '../native-view';
+import { read as readLive, start as record, useLive, running, chooseSite } from '../../live/live';
+import { LiveMark, LivePanel, RecordButton } from '../../live/live-bar';
 import { Tool, mono } from '../../editor/editor-controls';
 import { call, errorText } from '../../studio/studio-api';
 import { formatTime } from '../../editor/editor-timeline';
 
 export type Playback = {
+  Site: 'youtube' | 'twitch';
   Id: string;
   Title: string;
   Time: number;
   Duration: number;
   Playing: boolean;
   Ad: boolean;
+  /** It is on the air now, and not a recording of a stream. */
+  Live: boolean;
 };
 type Props = {
   clock: EditorClock;
@@ -30,8 +35,26 @@ const read = () => call<Playback | null>('browser_state');
 const act = (action: string) => call('browser_action', { action }).catch(() => {});
 
 export function BrowserTools() {
+  const { site } = useLive();
   return (
-    <Stack direction="row">
+    <Stack direction="row" alignItems="center">
+      {(['youtube', 'twitch'] as const).map((name) => (
+        <Button
+          key={name}
+          size="small"
+          color="inherit"
+          aria-pressed={site === name}
+          onClick={() => chooseSite(name)}
+          sx={{
+            minWidth: 0,
+            px: 0.75,
+            fontSize: 12,
+            color: site === name ? 'primary.main' : 'text.secondary',
+          }}
+        >
+          {name === 'twitch' ? 'Twitch' : 'YouTube'}
+        </Button>
+      ))}
       <Tool label="Back" icon="material-symbols:arrow-back-rounded" onClick={() => act('back')} />
       <Tool
         label="Forward"
@@ -39,7 +62,7 @@ export function BrowserTools() {
         onClick={() => act('forward')}
       />
       <Tool
-        label="YouTube home"
+        label="Home page"
         icon="material-symbols:home-outline-rounded"
         onClick={() => act('home')}
       />
@@ -52,7 +75,8 @@ export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
   const [video, setVideo] = useState<Playback | null>(null);
   const [start, setStart] = useState<{ id: string; at: number }>();
   const [error, fail] = useState('');
-  useNativeView(box, fail);
+  const { site, record: always } = useLive();
+  useNativeView(box, site, fail);
 
   useEffect(() => {
     let active = true;
@@ -74,9 +98,18 @@ export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
     return () => {
       active = false;
       clearInterval(timer);
+      setVideo(null);
       act('pause');
     };
-  }, [clock]);
+  }, [clock, site]);
+  // Each stream is recorded by itself only once, so one that was stopped stays stopped.
+  const taken = useRef('');
+  const onAir = video?.Live && !video.Ad ? video.Site + video.Id : '';
+  useEffect(() => {
+    if (!always || !onAir || taken.current === onAir || running(readLive().recording)) return;
+    taken.current = onAir;
+    void record();
+  }, [always, onAir]);
   useEffect(() => {
     if (paused) act('pause');
   }, [paused]);
@@ -96,7 +129,9 @@ export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
       if (start?.id === at.Id && Math.abs(at.Time - start.at) >= 0.1) onAdd(at, start.at, at.Time);
       setStart(undefined);
     });
-  const ready = !!video && !video.Ad && video.Duration > 0;
+  const live = !!video?.Live;
+  // Only a YouTube video can be put on the timeline without a file.
+  const ready = !!video && video.Site === 'youtube' && !live && !video.Ad && video.Duration > 0;
   const clipping = ready && start?.id === video.Id;
 
   return (
@@ -116,9 +151,13 @@ export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
         sx={{ height: 54, px: 2, flexShrink: 0 }}
       >
         <Typography noWrap sx={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600 }}>
-          {video?.Title || 'Search or open a video, then clip it here'}
+          {video?.Title ||
+            (site === 'twitch'
+              ? 'Open a channel that is live, then record it here'
+              : 'Search or open a video, then clip it here')}
         </Typography>
-        {video && (
+        {live && <LiveMark />}
+        {video && !live && (
           <Typography
             noWrap
             sx={{
@@ -134,38 +173,46 @@ export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
                 : formatTime(video.Time, 0) + ' / ' + formatTime(video.Duration, 0)}
           </Typography>
         )}
-        {clipping ? (
-          <Button size="small" color="inherit" onClick={() => setStart(undefined)}>
-            Cancel
-          </Button>
-        ) : (
-          <Button
-            size="small"
-            color="inherit"
-            disabled={!ready}
-            onClick={() => now((at) => onAdd(at, 0, at.Duration))}
-          >
-            Add whole video
-          </Button>
-        )}
-        <Button
-          size="small"
-          variant="contained"
-          color="primary"
-          disabled={!ready}
-          onClick={clipping ? finish : begin}
-          startIcon={
-            <Icon
-              icon={
-                clipping ? 'material-symbols:add-rounded' : 'material-symbols:content-cut-rounded'
+        {live && <RecordButton />}
+        {!live && site === 'youtube' && (
+          <>
+            {clipping ? (
+              <Button size="small" color="inherit" onClick={() => setStart(undefined)}>
+                Cancel
+              </Button>
+            ) : (
+              <Button
+                size="small"
+                color="inherit"
+                disabled={!ready}
+                onClick={() => now((at) => onAdd(at, 0, at.Duration))}
+              >
+                Add whole video
+              </Button>
+            )}
+            <Button
+              size="small"
+              variant="contained"
+              color="primary"
+              disabled={!ready}
+              onClick={clipping ? finish : begin}
+              startIcon={
+                <Icon
+                  icon={
+                    clipping
+                      ? 'material-symbols:add-rounded'
+                      : 'material-symbols:content-cut-rounded'
+                  }
+                  width={17}
+                />
               }
-              width={17}
-            />
-          }
-        >
-          {clipping ? 'End clip' : 'Start clip'}
-        </Button>
+            >
+              {clipping ? 'End clip' : 'Start clip'}
+            </Button>
+          </>
+        )}
       </Stack>
+      <LivePanel />
     </>
   );
 }

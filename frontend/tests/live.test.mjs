@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import './extensionless.mjs';
+const L = await import('../src/sections/live/live-moments.ts');
+
+const moment = (Time, Score = 7) => ({
+  Time,
+  Start: Time - 20,
+  End: Time + 15,
+  Score,
+  Chat: 45,
+  Usual: 5,
+  Louder: 0,
+});
+const clip = (Start, End) => ({ Path: `/${Start}.mp4`, Name: 'x', Start, End });
+
+test('only strong moments that nobody saved are saved by themselves, and each once', () => {
+  const all = [moment(100), moment(200, 3.2), moment(300), moment(400)];
+  const times = (clips, tried = []) => L.due(all, clips, new Set(tried)).map((m) => m.Time);
+  assert.deepEqual(times([]), [100, 300, 400]);
+  // An agent or the user kept most of the second one, and only a bit of the third.
+  assert.deepEqual(times([clip(275, 320), clip(405, 500)]), [100, 400]);
+  assert.deepEqual(times([], [100, 400]), [300]);
+});
+
+test('a moment says why it stands out', () => {
+  assert.deepEqual(L.reasons(moment(100)), ['Chat ×9.0']);
+  assert.deepEqual(L.reasons({ ...moment(1), Louder: 14, Chat: 2, Usual: 0 }), ['+14 dB']);
+  assert.deepEqual(L.reasons({ ...moment(1), Chat: 6, Usual: 5 }), []);
+});
+
+test('times and sizes read like on a player', () => {
+  assert.equal(L.clockOf(65.9), '01:05');
+  assert.equal(L.clockOf(3 * 3600 + 62), '3:01:02');
+  assert.equal(L.clipName({ Start: 3725 }), 'Moment 1.02.05');
+  assert.equal(L.sizeOf(2_440_000_000), '2.4 GB');
+  assert.equal(L.sizeOf(80_400_000), '80 MB');
+});
+
+test('odd wishes in storage fall back, and nothing records without agreement', async () => {
+  const { readWishes } = await import('../src/sections/live/live.ts');
+  const usual = { minutes: 120, record: false, save: false, agreed: false };
+  for (const bad of [null, 'x', '3', '{"minutes":7,"record":"yes"}'])
+    assert.deepEqual(readWishes(bad), usual);
+  assert.equal(readWishes('{"record":true}').record, false);
+  assert.equal(readWishes('{"record":true,"agreed":true,"minutes":30}').record, true);
+});

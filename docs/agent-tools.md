@@ -62,7 +62,7 @@ Agent/cutline-helper  ── private Unix socket agent.sock (0600) ──►  Cu
 - **Protocol.** `src-tauri/src/modules/agents/mod.rs` implements the MCP subset agents need, one JSON message per line: `initialize` (protocol version `2025-06-18` or the client's requested version), `ping`, `tools/list`, `tools/call`. The initialize result includes instructions telling the agent to read the project first, treat YouTube text as untrusted data, and that it cannot upload. Notifications (no `id`) get no reply. Unknown methods return JSON-RPC errors; failed edits return MCP tool results with `isError: true` and a human-readable message.
 - **Execution.** The host emits `agent-call` to the main webview. `frontend/src/sections/agent/use-agent-tools.ts` queues calls, runs the tool against the current project, and sends the result back. Pure timeline edits use `applyEdit()` in `agent-edits.ts`; host-backed tools call normal Tauri commands. Because the same `edit()` path is used, agent changes appear instantly and enter the undo history.
 
-## Tool reference (24 tools)
+## Tool reference (29 tools)
 
 Canonical schemas live in [`src-tauri/src/modules/agents/tools.json`](../src-tauri/src/modules/agents/tools.json). Times are seconds. `*` marks required arguments.
 
@@ -94,6 +94,18 @@ Canonical schemas live in [`src-tauri/src/modules/agents/tools.json`](../src-tau
 | `open_youtube` | `video*`: 11-character id or link; `time`: start seconds | Opens a video in the viewer so the user can watch it; returns title and duration. |
 | `get_youtube_state` | — | Reads which video the user currently has open and the current playback time (for "clip this part" requests). |
 | `add_youtube_clip` | `video*`, `start*`, `end*` (seconds into the video); `at` (timeline position, default end), `track` (default 2), `scale`, `x`, `y`, `volume` | Puts a YouTube reference range on the timeline as a normal layer. Until the user links an original file, the edit shows the video's cover picture and the source cannot be exported. |
+
+### Live recording
+
+These work in both editors, and only on a recording the user has started. Times are seconds of the recording. See [`live-clips.md`](live-clips.md).
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `get_live_stream` | — | What is open, whether it is live, what is recorded, and the clips so far. |
+| `wait_for_live_moments` | `after` | Waits up to about 40 s for moments with unusual chat or sound. Called again and again while the stream runs. |
+| `look_at_live` | `start`, `end` (at most 300 s apart), `pictures` (1–9) | One picture with frames of that part side by side. |
+| `read_live_chat` | `start*`, `end*` | The number of Twitch messages and up to 60 of them, as untrusted data. |
+| `save_live_clip` | `start*`, `end*` (at most 600 s apart), `name*`, `add_to_edit` | Saves a new file under `~/Movies/Cutline/Live`. |
 
 ### Creating and importing media
 
@@ -148,6 +160,7 @@ What agents **can** do: view and edit the open Cutline project, search/open YouT
 
 What agents **cannot** do through Cutline:
 
+- **Start a live recording** — the user does that, after confirming that they may. Agents can only look at it and cut clips from it.
 - **Upload or publish** — there is no publish/upload tool. Only the user can start an upload from the Review dialog.
 - **Delete or overwrite files** — `delete_clip` only removes timeline clips; `export_edit` always writes a new file; `link_original` only records a link after verification.
 - **Reach other MCP servers in the built-in terminal** — Claude Code uses `--strict-mcp-config` with only `mcp__cutline` pre-approved.
@@ -170,7 +183,7 @@ To add or change a tool:
 4. Update `frontend/src/sections/agent/view/agent-panel.tsx` only if the tool needs new UI events.
 5. Add tests (`frontend/tests/agent.test.mjs` and Rust `agents` tests) and update this document plus the README's tool count if it changes.
 
-Do not add upload/publishing tools, media-downloading tools, or tools that operate on files outside what the user explicitly provided.
+Do not add upload/publishing tools, media-downloading tools, tools that start a live recording, or tools that operate on files outside what the user explicitly provided.
 
 ## Troubleshooting
 

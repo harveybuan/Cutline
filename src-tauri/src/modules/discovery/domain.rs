@@ -1,4 +1,4 @@
-use crate::shared::Outcome;
+use crate::{modules::live::domain::Page, shared::Outcome};
 use serde::{Deserialize, Serialize};
 use url::Url;
 pub fn youtube(u: &Url) -> bool {
@@ -75,7 +75,13 @@ pub fn video_url(s: &str) -> Outcome<(String, u64)> {
 #[serde(rename_all = "PascalCase")]
 pub struct Playback {
     #[serde(skip_deserializing)]
+    pub site: String,
+    /// The video, or the channel of a live stream on Twitch.
+    #[serde(skip_deserializing)]
     pub id: String,
+    /// The page says that this is on the air now. Recording finds out for certain.
+    #[serde(default)]
+    pub live: bool,
     pub title: String,
     pub time: f64,
     pub duration: f64,
@@ -96,7 +102,21 @@ impl Playback {
         p.time = p.time.clamp(0., 86400.);
         p.duration = p.duration.clamp(0., 86400.);
         p.id = id;
+        p.site = "youtube".into();
         Ok(p)
+    }
+    /// Only the page of a channel can be live. A past broadcast or a clip has another address.
+    pub fn twitch(page: Page, reply: &str) -> Outcome<Option<Self>> {
+        let (id, channel) = match page {
+            Page::Channel(name) => (name, true),
+            Page::Recorded(id) => (id, false),
+            Page::Other => return Ok(None),
+        };
+        let mut p = Self::read(id, reply)?;
+        p.title = p.title.trim_end_matches(" - Twitch").into();
+        p.site = "twitch".into();
+        p.live &= channel;
+        Ok(Some(p))
     }
 }
 /// One search result. Its words come from strangers, so they are cut short and

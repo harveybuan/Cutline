@@ -123,7 +123,12 @@ test('agents can reuse a source and animate it', () => {
 });
 test('every tool offered to agents is handled', () => {
   const offered = JSON.parse(readFileSync('../src-tauri/src/modules/agents/tools.json', 'utf8'));
-  const code = ['agent/agent-edits.ts', 'agent/use-agent-tools.ts', 'pro/pro-agent.ts']
+  const code = [
+    'agent/agent-edits.ts',
+    'agent/agent-live.ts',
+    'agent/use-agent-tools.ts',
+    'pro/pro-agent.ts',
+  ]
     .map((f) => readFileSync('src/sections/' + f, 'utf8'))
     .join();
   for (const { name } of offered)

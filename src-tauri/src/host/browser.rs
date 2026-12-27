@@ -1,15 +1,30 @@
 use crate::{
-    modules::discovery::domain::{valid_id, video_url, youtube, Cue, Found, Playback},
+    modules::{
+        discovery::domain::{valid_id, video_url, youtube, Cue, Found, Playback},
+        live::domain::{page, twitch, TWITCH},
+    },
     shared::{msg, Outcome},
 };
 use serde::Deserialize;
-use std::{sync::mpsc, time::Duration};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::Duration,
+};
 use tauri::{
     webview::{NewWindowResponse, WebviewBuilder},
     AppHandle, LogicalPosition, LogicalSize, Manager, Rect, Webview, WebviewUrl,
 };
 use url::Url;
 const TAB: &str = "discovery";
+/// Twitch has a view of its own, so each site stays where the user left it.
+const TWITCH_TAB: &str = "twitch";
+static ON_TWITCH: AtomicBool = AtomicBool::new(false);
+/// Twitch turns away a browser that does not name itself. This engine is Safari's.
+const SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
+    (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 /// Two videos behind the edit. One plays while the other waits at the next cut.
 const PLAYERS: [&str; 2] = ["player", "player-next"];
 const HOME: &str = "https://www.youtube.com/";
@@ -18,6 +33,26 @@ const ZOOM: f64 = 0.8;
 /// The largest loaded video is the one being watched, on watch pages and Shorts.
 const FIND: &str = "[...document.querySelectorAll('video')].filter(v => v.readyState > 0)\
     .sort((a, b) => b.offsetWidth * b.offsetHeight - a.offsetWidth * a.offsetHeight)[0]";
+/// YouTube's player knows whether the broadcast is on the air now. A finished stream stays marked
+/// as live content, and a premiere is not a stream, so neither of those is asked alone.
+const LIVE_NOW: &str = "(() => { try {
+    const p = document.getElementById('movie_player');
+    const d = p.getVideoData(), r = p.getPlayerResponse() || {};
+    const v = r.videoDetails || {};
+    if (v.videoId && v.videoId !== d.video_id) return false;
+    return !!d.isLive && v.isLiveContent !== false;
+} catch { return false; } })()";
+/// A channel that is off the air shows an old broadcast or a banner in the same place. Live, its
+/// video has no end and the number of viewers is shown.
+const ON_AIR: &str = "
+    const viewers = !!document.querySelector('[data-a-target=\"animated-channel-viewers-count\"]');
+    const endless = !!v && v.readyState > 0 && (!isFinite(v.duration) || v.duration > 1e8);
+    return { Title: document.title,
+        Time: v ? v.currentTime : 0,
+        Duration: v && isFinite(v.duration) ? v.duration : 0,
+        Playing: !!v && !v.paused,
+        Live: viewers || endless,
+        Ad: !!document.querySelector('[data-a-target=\"video-ad-label\"]') };";
 const RESULTS: &str = "(() => ({
     Query: new URLSearchParams(location.search).get('search_query') || '',
     Items: [...document.querySelectorAll('ytd-video-renderer')].slice(0, 12).map(e => {
@@ -64,27 +99,61 @@ pub async fn page_top(app: AppHandle, viewport: f64) -> Outcome<f64> {
     let native = main.size().map_err(msg)?.to_logical::<f64>(scale).height;
     Ok((native - viewport).max(0.))
 }
+fn on_twitch() -> bool {
+    ON_TWITCH.load(Ordering::Relaxed)
+}
+/// The view of the site that is chosen.
 fn view(app: &AppHandle) -> Outcome<Webview> {
+    if on_twitch() {
+        return app
+            .get_webview(TWITCH_TAB)
+            .ok_or("Twitch is not open yet.".into());
+    }
     app.get_webview(TAB)
         .ok_or("YouTube is not open yet.".into())
+}
+const HUSH: &str = "document.querySelectorAll('video').forEach(v => v.pause())";
+/// Choose which site the stage shows. The page places it afterwards.
+#[tauri::command]
+pub async fn browser_site(app: AppHandle, site: String) -> Outcome<()> {
+    let to = match site.as_str() {
+        "twitch" => true,
+        "youtube" => false,
+        _ => return Err("Unknown site".into()),
+    };
+    if on_twitch() != to {
+        if let Ok(old) = view(&app) {
+            old.eval(HUSH).map_err(msg)?;
+            old.hide().map_err(msg)?;
+        }
+        ON_TWITCH.store(to, Ordering::Relaxed);
+    }
+    Ok(())
 }
 /// Place YouTube over its empty box on the stage. The page stays loaded while it
 /// is hidden, so switching to the edit never loses the user's place.
 #[tauri::command]
 pub async fn place_browser(app: AppHandle, bounds: Bounds, visible: bool) -> Outcome<()> {
     let rect = bounds.rect(&app)?;
-    if let Some(w) = app.get_webview(TAB) {
+    if let Ok(w) = view(&app) {
         w.set_bounds(rect).map_err(msg)?;
         return if visible { w.show() } else { w.hide() }.map_err(msg);
     }
     if !visible {
         return Ok(());
     }
-    let builder = WebviewBuilder::new(TAB, WebviewUrl::External(HOME.parse().map_err(msg)?))
-        .incognito(true)
-        .on_download(|_, _| false)
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .on_navigation(youtube);
+    let builder = if on_twitch() {
+        let home = TWITCH.parse().map_err(msg)?;
+        WebviewBuilder::new(TWITCH_TAB, WebviewUrl::External(home))
+            .user_agent(SAFARI)
+            .on_navigation(|u| u.scheme() == "about" || twitch(u))
+    } else {
+        let home = HOME.parse().map_err(msg)?;
+        WebviewBuilder::new(TAB, WebviewUrl::External(home)).on_navigation(youtube)
+    }
+    .incognito(true)
+    .on_download(|_, _| false)
+    .on_new_window(|_, _| NewWindowResponse::Deny);
     app.get_window("workspace")
         .ok_or("Window unavailable")?
         .add_child(builder, rect.position, rect.size)
@@ -245,7 +314,7 @@ async fn ask(w: Webview, script: String) -> Outcome<String> {
     .map_err(msg)?;
     super::blocking(move || {
         rx.recv_timeout(Duration::from_secs(2))
-            .map_err(|_| "YouTube is still loading.".into())
+            .map_err(|_| "The page is still loading.".into())
     })
     .await
 }
@@ -254,6 +323,13 @@ async fn ask(w: Webview, script: String) -> Outcome<String> {
 #[tauri::command]
 pub async fn browser_state(app: AppHandle) -> Outcome<Option<Playback>> {
     let w = view(&app)?;
+    if on_twitch() {
+        let page = page(w.url().map_err(msg)?.as_str());
+        return Playback::twitch(
+            page,
+            &ask(w, format!("(() => {{ const v = {FIND}; {ON_AIR} }})()")).await?,
+        );
+    }
     let Ok((id, _)) = video_url(w.url().map_err(msg)?.as_str()) else {
         return Ok(None);
     };
@@ -262,6 +338,7 @@ pub async fn browser_state(app: AppHandle) -> Outcome<Option<Playback>> {
          Time: v ? v.currentTime : 0,\
          Duration: v && isFinite(v.duration) ? v.duration : 0,\
          Playing: !!v && !v.paused,\
+         Live: {LIVE_NOW},\
          Ad: !!document.querySelector('.ad-showing') }}; }})()"
     );
     Playback::read(id, &ask(w, script).await?).map(Some)
@@ -274,6 +351,8 @@ pub async fn browser_open(
     time: f64,
     query: Option<String>,
 ) -> Outcome<Option<String>> {
+    // Searching and opening are for YouTube, so an agent that does either brings it back.
+    browser_site(app.clone(), "youtube".into()).await?;
     let w = view(&app)?;
     let mut url = Url::parse(HOME).map_err(msg)?;
     let id = match (video, query) {
@@ -308,8 +387,11 @@ pub async fn browser_action(app: AppHandle, action: String) -> Outcome<()> {
     match action.as_str() {
         "back" => w.eval("history.back()"),
         "forward" => w.eval("history.forward()"),
-        "home" => w.navigate(HOME.parse().map_err(msg)?),
-        "pause" => w.eval("document.querySelectorAll('video').forEach(v => v.pause())"),
+        "home" => {
+            let home = if on_twitch() { TWITCH } else { HOME };
+            w.navigate(home.parse().map_err(msg)?)
+        }
+        "pause" => w.eval(HUSH),
         _ => return Err("Unknown browser action".into()),
     }
     .map_err(msg)
