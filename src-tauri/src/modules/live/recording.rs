@@ -261,9 +261,10 @@ impl Recording {
         });
         let mut killed = false;
         let mut seen = 0;
-        loop {
+        let written = loop {
             // Asked before the list is read, so that the last pieces are not missed.
-            let done = matches!(to.try_wait(), Ok(Some(_)) | Err(_));
+            let status = to.try_wait();
+            let done = !matches!(status, Ok(None));
             if !killed && spare(&self.dir) < SPARE {
                 self.full.store(true, Ordering::Relaxed);
                 self.stop.store(true, Ordering::Relaxed);
@@ -284,19 +285,32 @@ impl Recording {
                 });
             }
             if done {
-                break;
+                break matches!(status, Ok(Some(s)) if s.success());
             }
             std::thread::sleep(Duration::from_millis(250));
-        }
+        };
         let _ = from.kill();
         let _ = from.wait();
         let _ = pump.join();
-        let log = std::fs::read_to_string(self.dir.join("fetch.log")).unwrap_or_default();
+        let read = |name: &str| std::fs::read_to_string(self.dir.join(name)).unwrap_or_default();
+        let (log, trouble) = (read("fetch.log"), read("write.log"));
         let mut inner = self.lock();
         inner.end = Some(if self.full.load(Ordering::Relaxed) {
             "Stopped, because the drive is almost full.".into()
         } else if self.stop.load(Ordering::Relaxed) {
             "Stopped.".into()
+        } else if !written && !(inner.pieces.is_empty() && log.contains("error:")) {
+            // Without a stream FFmpeg fails as well, and then Streamlink knows better why.
+            let why: String = trouble
+                .lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(300)
+                .collect();
+            format!("The recording could not be written. {why}")
+                .trim()
+                .into()
         } else if inner.pieces.is_empty() {
             reason(&log)
         } else {

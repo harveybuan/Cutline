@@ -198,6 +198,15 @@ fn drops_what_is_too_old_and_says_why_it_ended() {
     let rec = Recording::start(source(), &dir, 10., offline).unwrap();
     wait("it fails", || rec.end().is_some());
     assert!(rec.end().unwrap().contains("no live stream"));
+    let mut noise = Command::new("sh");
+    noise.args(["-c", "head -c 300000 /dev/zero"]);
+    let rec = Recording::start(source(), &dir, 10., noise).unwrap();
+    wait("it cannot be written", || rec.end().is_some());
+    let end = rec.end().unwrap();
+    assert!(
+        end.starts_with("The recording could not be written. "),
+        "{end}"
+    );
     let missing = Recording::start(source(), &dir, 10., Command::new("no-such-program"));
     assert!(missing.err().unwrap().contains("brew install streamlink"));
 }
