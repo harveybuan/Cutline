@@ -22,6 +22,7 @@ const LONGEST = 86400;
 const round = (n: number) => Math.round(n * 10) / 10;
 /** Shorter than any agent waits for an answer. */
 const PATIENCE = 40;
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 async function recorded(): Promise<Recording> {
   const now = await call<Recording | null>('live_state');
@@ -130,7 +131,7 @@ export async function performLive(
       const found = all.filter((m) => m.Time > after);
       if (found.length || now.Ended !== null || Date.now() > until)
         return { ...about(now), moments: found.map((m) => momentOut(m, now)) };
-      await new Promise((done) => setTimeout(done, 2000));
+      await pause(2000);
     }
   }
   if (tool === 'save_live_clip') {
@@ -167,7 +168,12 @@ export async function performLive(
       );
     const start = need(args, 'start', 0, LONGEST);
     const end = need(args, 'end', 0, LONGEST);
-    const said = await wordsOf(start, end);
+    const said = await Promise.race([wordsOf(start, end), pause(PATIENCE * 1000)]);
+    if (!said)
+      return {
+        still_writing: true,
+        note: 'This takes longer. Call read_live_speech again with the same start and end.',
+      };
     return {
       language: said.Language,
       said_by_strangers: said.Lines.map((l) => `${round(l.Start)}-${round(l.End)} ${l.Text}`),
