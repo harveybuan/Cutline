@@ -136,6 +136,7 @@ export async function performLive(
     const end = need(args, 'end', 0, LONGEST);
     const name = words(args, 'name', 80).trim();
     // A clip needs a reason. An agent that sees one in a quiet moment has to name it.
+    if (end - start > 600) throw Error('A clip can be at most 600 seconds long.');
     if (!args.because && !(await standsOut(start, end)))
       throw Error(
         'Nothing stands out in the sound from ' +

@@ -1,0 +1,54 @@
+name: Mac
+# Builds and tests Cutline on a real Mac, starts the app and takes pictures of it.
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: brew install ffmpeg streamlink cliclick
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: mac-${{ hashFiles('Cargo.lock') }}
+      - name: Page
+        working-directory: frontend
+        run: |
+          npx --yes yarn@1.22.22 install --frozen-lockfile
+          node_modules/.bin/tsc --noEmit
+          node_modules/.bin/eslint src
+          node --test tests/*.test.mjs
+          npx yarn@1.22.22 build
+      - name: Guard
+        run: bash tests/shell.sh
+      - name: Rust tests
+        run: cargo test --workspace
+      - name: App
+        run: frontend/node_modules/.bin/tauri build --debug --bundles app --config '{"build":{"beforeBuildCommand":""}}'
+      - name: Start the app
+        run: python3 tests/mac/app.py target/debug/bundle/macos/Cutline.app pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          if-no-files-found: ignore
