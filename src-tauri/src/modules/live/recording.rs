@@ -163,7 +163,8 @@ pub fn reason(log: &str) -> String {
         .unwrap_or("")
         .trim();
     if line.contains("No playable streams") {
-        return "There is no live stream here. It may be offline, or only for members.".into();
+        return "Streamlink found no live stream to record. It may have just ended, be for members \
+                only, or be blocked by your network. Try again in a moment.".into();
     }
     let line: String = line.chars().take(300).collect();
     format!("The stream could not be recorded. {line}")
