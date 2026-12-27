@@ -11,6 +11,7 @@ const moment = (Time, Score = 7) => ({
   Chat: 45,
   Usual: 5,
   Louder: 0,
+  Sounds: ['laughter'],
 });
 const clip = (Start, End) => ({ Path: `/${Start}.mp4`, Name: 'x', Start, End });
 
@@ -21,25 +22,31 @@ test('only strong moments that nobody saved are saved by themselves, and each on
   // An agent or the user kept most of the second one, and only a bit of the third.
   assert.deepEqual(times([clip(275, 320), clip(405, 500)]), [100, 400]);
   assert.deepEqual(times([], [100, 400]), [300]);
+  // Busy chat over nothing that can be heard is left to the user.
+  assert.deepEqual(L.due([{ ...moment(100), Sounds: [] }], [], new Set()), []);
+  assert.equal(L.due([{ ...moment(100), Sounds: [], Louder: 9 }], [], new Set()).length, 1);
 });
 
 test('a moment says why it stands out', () => {
-  assert.deepEqual(L.reasons(moment(100)), ['Chat ×9.0']);
-  assert.deepEqual(L.reasons({ ...moment(1), Louder: 14, Chat: 2, Usual: 0 }), ['+14 dB']);
-  assert.deepEqual(L.reasons({ ...moment(1), Chat: 6, Usual: 5 }), []);
+  assert.deepEqual(L.reasons(moment(100)), ['Laughter', 'Chat ×9.0']);
+  assert.deepEqual(L.reasons({ ...moment(1), Louder: 14, Chat: 2, Usual: 0, Sounds: [] }), [
+    '+14 dB',
+  ]);
+  assert.deepEqual(L.reasons({ ...moment(1), Chat: 6, Usual: 5, Sounds: [] }), []);
 });
 
 test('times and sizes read like on a player', () => {
   assert.equal(L.clockOf(65.9), '01:05');
   assert.equal(L.clockOf(3 * 3600 + 62), '3:01:02');
   assert.equal(L.clipName({ Start: 3725 }), 'Moment 1.02.05');
+  assert.equal(L.clipName(moment(100)), 'Laughter 01.20');
   assert.equal(L.sizeOf(2_440_000_000), '2.4 GB');
   assert.equal(L.sizeOf(80_400_000), '80 MB');
 });
 
 test('odd wishes in storage fall back, and nothing records without agreement', async () => {
   const { readWishes } = await import('../src/sections/live/live.ts');
-  const usual = { minutes: 120, record: false, save: false, agreed: false };
+  const usual = { minutes: 1440, record: false, save: false, agreed: false };
   for (const bad of [null, 'x', '3', '{"minutes":7,"record":"yes"}'])
     assert.deepEqual(readWishes(bad), usual);
   assert.equal(readWishes('{"record":true}').record, false);

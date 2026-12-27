@@ -10,6 +10,8 @@ export type Moment = {
   Usual: number;
   /** Decibels above the usual level. */
   Louder: number;
+  /** What was recognised: laughter, cheering, shouting and so on. */
+  Sounds: string[];
 };
 export type Saved = { Path: string; Name: string; Start: number; End: number };
 export type Recording = {
@@ -23,22 +25,28 @@ export type Recording = {
   /** Chat is read along. */
   Chat: boolean;
   Clips: Saved[];
+  /** It broke off, and the recording waits for it to come back. */
+  Away: boolean;
   /** Why it is over. */
   Ended: string | null;
 };
 /** Moments this strong are saved without asking, when the user wants that. */
-export const STRONG = 6;
+export const STRONG = 5;
 
 /** Most of the moment is in a clip already. */
 export const covered = (m: Moment, clips: Saved[]) =>
   clips.some((c) => Math.min(c.End, m.End) - Math.max(c.Start, m.Start) >= (m.End - m.Start) / 2);
-/** The strong moments that nobody has saved yet, oldest first. */
+/** Something is heard there. Busy chat alone can be a raid or a giveaway. */
+export const audible = (m: Moment) => m.Sounds.length > 0 || m.Louder >= 6;
+/** The strong moments that can be heard and that nobody has saved yet, oldest first. */
 export const due = (moments: Moment[], clips: Saved[], tried: ReadonlySet<number>) =>
-  moments.filter((m) => m.Score >= STRONG && !tried.has(m.Time) && !covered(m, clips));
+  moments.filter(
+    (m) => m.Score >= STRONG && audible(m) && !tried.has(m.Time) && !covered(m, clips)
+  );
 
 /** Why a moment stands out. */
 export function reasons(m: Moment): string[] {
-  const found: string[] = [];
+  const found = m.Sounds.slice(0, 2).map((s) => s[0].toUpperCase() + s.slice(1));
   const times = m.Chat / Math.max(1, m.Usual);
   if (m.Chat >= 3 && times >= 1.5) found.push(`Chat ×${times.toFixed(times < 10 ? 1 : 0)}`);
   if (m.Louder >= 4) found.push(`+${m.Louder} dB`);
@@ -51,6 +59,11 @@ export function clockOf(seconds: number): string {
   const rest = two(Math.floor(s / 60) % 60) + ':' + two(s % 60);
   return s >= 3600 ? Math.floor(s / 3600) + ':' + rest : rest;
 }
-export const clipName = (m: { Start: number }) => 'Moment ' + clockOf(m.Start).replaceAll(':', '.');
+/** Named after what is heard, when that is known. */
+export const clipName = (m: { Start: number; Sounds?: string[] }) => {
+  const [first] = m.Sounds ?? [];
+  const what = first ? first[0].toUpperCase() + first.slice(1) : 'Moment';
+  return what + ' ' + clockOf(m.Start).replaceAll(':', '.');
+};
 export const sizeOf = (bytes: number) =>
   bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.round(bytes / 1e6) + ' MB';

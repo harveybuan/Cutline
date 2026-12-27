@@ -1,5 +1,6 @@
-//! Finds the moments people reacted to: chat suddenly busier, or sound suddenly louder, than in
-//! the ten minutes before.
+//! Finds the moments people reacted to: laughter, cheers and shouts, chat suddenly busier, or
+//! sound suddenly louder, than in the ten minutes before.
+use super::yamnet::{Reactions, KINDS};
 use serde::Serialize;
 /// Seconds that are judged together.
 const BIN: f64 = 5.;
@@ -25,13 +26,15 @@ pub struct Moment {
     pub time: f64,
     pub start: f64,
     pub end: f64,
-    /// 3 is remarkable, 14 is the most there is.
+    /// 3 is remarkable, 6 is strong.
     pub score: f64,
     /// Chat messages in five seconds, and how many are usual.
     pub chat: usize,
     pub usual: f64,
     /// Decibels above the usual level.
     pub louder: f64,
+    /// Kinds of `KINDS` that are heard here and are not usual.
+    pub sounds: Vec<&'static str>,
 }
 fn median(values: &mut [f64]) -> f64 {
     values.sort_by(f64::total_cmp);
@@ -47,9 +50,10 @@ fn unusual(before: &[f64], value: f64, least: impl Fn(f64) -> f64) -> (f64, f64)
         usual,
     )
 }
-/// The moments of a recording in the order they happened. `chat` holds the time of every message.
+/// The moments of a recording in the order they happened. `chat` holds the time of every message,
+/// and `heard` what was recognised when.
 /// Only moments whose clip is recorded to its end are told.
-pub fn find(sound: &[Sound], chat: &[f64]) -> Vec<Moment> {
+pub fn find(sound: &[Sound], chat: &[f64], heard: &[(f64, Reactions)]) -> Vec<Moment> {
     let (Some(first), Some(last)) = (sound.first(), sound.last()) else {
         return vec![];
     };
@@ -66,14 +70,28 @@ pub fn find(sound: &[Sound], chat: &[f64]) -> Vec<Moment> {
             count[n - from] += 1.;
         }
     }
+    let mut kinds = vec![vec![0f64; to - from]; KINDS.len()];
+    for (time, sure) in heard {
+        let n = (time / BIN).floor() as usize;
+        if (from..to).contains(&n) {
+            for (all, v) in kinds.iter_mut().zip(sure) {
+                all[n - from] = all[n - from].max(f64::from(*v));
+            }
+        }
+    }
+    // The loudest second counts. In an average, a short shout would be lost.
     let mut at = 0;
     let level: Vec<f64> = (from..to)
         .map(|n| {
-            let middle = (n as f64 + 0.5) * BIN;
-            while at + 1 < sound.len() && sound[at].end <= middle {
+            let (a, b) = (n as f64 * BIN, (n + 1) as f64 * BIN);
+            while at + 1 < sound.len() && sound[at].end <= a {
                 at += 1;
             }
-            sound[at].db
+            sound[at..]
+                .iter()
+                .take_while(|s| s.start < b)
+                .map(|s| s.db)
+                .fold(super::sound::SILENCE, f64::max)
         })
         .collect();
     let mut found: Vec<Moment> = vec![];
@@ -86,7 +104,21 @@ pub fn find(sound: &[Sound], chat: &[f64]) -> Vec<Moment> {
             .copied()
             .fold(f64::MIN, f64::max);
         let (loud, quiet) = unusual(&level[since..i], loudest, |_| 2.);
-        let score = busy + loud * 0.75;
+        let mut sounds = vec![];
+        let mut reaction = 0f64;
+        for (all, (name, _, weight)) in kinds.iter().zip(KINDS) {
+            // People laugh or cheer during the peak or just before the chat does.
+            let sure = all[i.saturating_sub(1)..=i]
+                .iter()
+                .copied()
+                .fold(0., f64::max);
+            let (rare, _) = unusual(&all[since..i.saturating_sub(1)], sure, |_| 0.12);
+            if sure >= 0.25 && rare >= 1.5 {
+                sounds.push(name);
+                reaction = reaction.max(rare * weight);
+            }
+        }
+        let score = busy + loud * 0.75 + reaction;
         let time = (i + from) as f64 * BIN;
         let end = time + BIN + TAIL;
         if score < REMARKABLE || end > last.end {
@@ -100,6 +132,7 @@ pub fn find(sound: &[Sound], chat: &[f64]) -> Vec<Moment> {
             chat: count[i] as usize,
             usual,
             louder: (loudest - quiet).max(0.).round(),
+            sounds,
         };
         match found.last_mut() {
             Some(old) if time - old.time < APART => {

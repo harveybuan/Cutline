@@ -3,7 +3,7 @@ import type { Saved, Moment, Recording } from './live-moments';
 
 import { useSyncExternalStore } from 'react';
 
-import { due, clipName } from './live-moments';
+import { due, covered, clipName } from './live-moments';
 import { call, desktop, errorText } from '../studio/studio-api';
 
 export type Site = 'youtube' | 'twitch';
@@ -17,16 +17,23 @@ type Wishes = {
   /** The user has read what may be recorded. */
   agreed: boolean;
 };
+export type Graph = { From: number; Levels: number[] };
+/** Seconds in the graph. */
+export const SHOWN = 180;
 type State = Wishes & {
   site: Site;
   recording: Recording | null;
   moments: Moment[];
+  /** Loudness of the last seconds, in decibels. */
+  graph: Graph;
   /** Clips being cut at the moment. */
   saving: number;
   error: string;
 };
 const KEY = 'cutline.live';
-export const LENGTHS = [30, 120, 480];
+/** A whole stream is one of up to a day. */
+export const WHOLE = 1440;
+export const LENGTHS = [WHOLE, 480, 120, 30];
 
 /** Anything odd in storage falls back. */
 export function readWishes(raw: string | null): Wishes {
@@ -38,7 +45,7 @@ export function readWishes(raw: string | null): Wishes {
   }
   const agreed = found.agreed === true;
   return {
-    minutes: LENGTHS.find((n) => n === found.minutes) ?? 120,
+    minutes: LENGTHS.find((n) => n === found.minutes) ?? WHOLE,
     record: agreed && found.record === true,
     save: found.save === true,
     agreed,
@@ -49,6 +56,7 @@ let state: State = {
   site: 'youtube',
   recording: null,
   moments: [],
+  graph: { From: 0, Levels: [] },
   saving: 0,
   error: '',
 };
@@ -92,7 +100,10 @@ async function follow() {
     // Finding moments reads the whole recording, so that happens less often.
     round += 1;
     const moments = over || round % 3 === 1 ? await call<Moment[]>('live_moments') : state.moments;
-    set({ recording, moments });
+    const graph = recording?.To
+      ? await call<Graph>('live_graph', { seconds: SHOWN }).catch(() => state.graph)
+      : { From: 0, Levels: [] };
+    set({ recording, moments, graph });
     if (over) return;
     if (state.save && recording)
       for (const m of due(moments, recording.Clips, tried)) {
@@ -110,7 +121,7 @@ export async function start() {
     const recording = await call<Recording>('live_start', { minutes: state.minutes });
     tried = new Set();
     round = 0;
-    set({ recording, moments: [], error: '' });
+    set({ recording, moments: [], graph: { From: 0, Levels: [] }, error: '' });
     clearTimeout(timer);
     timer = setTimeout(follow, 500);
   } catch (e) {
@@ -134,6 +145,14 @@ export async function saveClip(from: number, to: number, name: string): Promise<
 /** For the user, who sees what went wrong. An agent gets the reason as an answer. */
 export const keepClip = (from: number, to: number, name: string) =>
   saveClip(from, to, name).catch((e) => set({ error: errorText(e) }));
+/** Save a clip of every moment in the recording that is not in one yet, from its beginning. */
+export async function saveAll() {
+  const { recording } = state;
+  if (!recording) return;
+  for (const m of state.moments)
+    if (m.Start >= recording.From && !covered(m, state.recording?.Clips ?? []))
+      await keepClip(m.Start, m.End, clipName(m));
+}
 export async function saveWhole() {
   set({ saving: state.saving + 1 });
   try {

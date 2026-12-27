@@ -9,10 +9,10 @@ brew install streamlink ffmpeg
 ## Using it
 
 1. On the stage, choose **Twitch** or **YouTube** and open a stream. A red **LIVE** mark appears when it is on the air.
-2. Press **Record**. The first time, Cutline asks you to confirm that you may record it. The arrow beside it sets how much is kept (30 minutes, 2 or 8 hours), and can record every live stream you open.
+2. Press **Record**. The first time, Cutline asks you to confirm that you may record it. The arrow beside it sets how much is kept (the whole stream, or the last 8 hours, 2 hours or 30 minutes), and can record every live stream you open.
 3. Keep clips in any of these ways:
    - **Save last 30 s**, or the last minute from the **…** menu.
-   - Click a moment that Cutline found.
+   - Click a moment that Cutline found, or choose **Save every moment as a clip** in the **…** menu.
    - Turn on **Save strong moments by itself**.
    - Choose **Agent**. The terminal opens and the agent watches until the recording ends.
 4. Click a saved clip to add it to the edit.
@@ -30,13 +30,23 @@ The page only gives a hint. Streamlink has the last word: without a live stream 
 
 ## How moments are found
 
-The recording is judged in steps of five seconds against the ten minutes before. Chat (Twitch only) and sound each add to a score, 3 is remarkable, and 6 is strong. A clip starts 20 seconds before the peak, because people write after they have seen something. Nothing is marked in the first minute. It knows nothing about what is shown, which is what the agent is for.
+A clip needs a reason. The recording is judged in steps of five seconds against the ten minutes before, by three things that add to a score:
 
-The agent sees pictures and chat. It does not hear the sound.
+- **What is heard.** A small model on your Mac recognises laughter, cheering, applause, shouting, screaming, gasps, explosions and gunfire. Sounds that go on all the time, such as shots in a shooter, do not count.
+- **How loud it is.** The loudest second counts, so a short shout is not lost in an average.
+- **Chat**, on Twitch: suddenly more messages than usual.
+
+A score of 3 is a moment and 5 is strong. Only strong moments that can be heard are saved by themselves; busy chat alone can be a raid. A clip starts about 20 seconds before the peak and is cut in a pause, not inside a word. Nothing is marked in the first minute. The bars under a recording show the loudness of the last three minutes with the moments in them.
+
+### Listening
+
+`listen_to_live` lets any agent that speaks MCP (Claude Code, Codex, OpenCode or another) listen to a part of the recording. It returns the recognised sounds with their times, the loudness of every second, hits, pauses, the beat when there is music, whether anything stands out, and where to cut: on the beat, or else in a pause. `save_live_clip` refuses a part in which nothing stands out, unless the agent names what can be seen or read there.
+
+The model is [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) by Google (Apache-2.0, 521 sounds, 4 MB). It is part of the app, needs no account or connection, and takes about a sixtieth of the time it listens to. It names sounds, it does not write down what is said.
 
 ## How it works
 
-`Streamlink → Cutline → FFmpeg → pieces of about four seconds`, copied without encoding. Clips are encoded again (H.264, CRF 18) so that they start at the exact frame. Old pieces are deleted, and recording stops when less than 5 GB is free. The code is in `src-tauri/src/modules/live`, the commands in `src-tauri/src/host/live.rs`, and the page in `frontend/src/sections/live`.
+`Streamlink → Cutline → FFmpeg → pieces of about four seconds`, copied without encoding. Clips are encoded again (H.264, CRF 18) so that they start at the exact frame. When a stream breaks off, Cutline asks for it again for about two minutes and goes on in the same recording. When less than 5 GB is free, the oldest five minutes are deleted to make room, and only a recording of under 15 minutes stops instead. A 1080p60 stream takes about 2 to 4 GB an hour. The code is in `src-tauri/src/modules/live`, the commands in `src-tauri/src/host/live.rs`, and the page in `frontend/src/sections/live`.
 
 ## Rules
 
@@ -53,4 +63,6 @@ The agent sees pictures and chat. It does not hear the sound.
 - Streams only for members or subscribers cannot be recorded, as Cutline never signs in.
 - The stream is loaded twice, once to watch and once to record.
 - Twitch adverts are left out, which can leave a jump in the recording.
-- If the connection is lost for long, the recording ends and has to be started again.
+- A recording begins when you press **Record**. What was streamed before cannot be recorded.
+- A whole stream is at most a day long. If a stream stays away for more than two minutes, the recording ends and has to be started again.
+- A beat of more than about 160 a minute can be reported at half its pace.

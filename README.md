@@ -67,7 +67,7 @@ The app is local-first: projects live in a local SQLite database and autosave as
 ### Live clips from Twitch and YouTube
 
 - Switch the stage to **Twitch**, or open a YouTube live stream, and press **Record**. Clips can be cut while the stream goes on.
-- Cutline marks moments where chat gets busier (Twitch) or the sound louder. Save one with a click, or let strong ones be saved by themselves.
+- Cutline listens along. A small model on your Mac recognises laughter, cheering, shouting and more, and moments are marked where people react, the sound jumps or chat gets busier. Save one with a click, or let strong ones be saved by themselves, over the whole stream.
 - **Agent** starts Claude Code, Codex or OpenCode in the terminal with the task of watching the recording and keeping the best moments.
 - Needs [Streamlink](https://streamlink.github.io/): `brew install streamlink`. Details and limits: [`docs/live-clips.md`](docs/live-clips.md).
 
@@ -304,7 +304,7 @@ add a title at 1s, and show me the result without exporting.
 │       ├── export/                 FFmpeg filter graph, AppKit title rasteriser, render/capture
 │       ├── discovery/              YouTube URL/ID handling and browser helpers
 │       ├── publishing/             YouTube OAuth, Keychain vault, resumable upload
-│       └── agents/                 MCP protocol + canonical tools.json (29 tools)
+│       └── agents/                 MCP protocol + canonical tools.json (30 tools)
 ├── docs/                           architecture, full editor, agent tools, demo script, development notes, media
 ├── scripts/                        build environment, engine, licences, versions and macOS packaging
 └── tests/                          shared motion fixtures and shell/CSP guards

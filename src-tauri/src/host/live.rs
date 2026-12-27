@@ -45,6 +45,7 @@ fn describe(rec: &Recording) -> Value {
         "Chat": rec.source.site == "twitch",
         "Clips": rec.clips(),
         "Ended": rec.end(),
+        "Away": rec.away(),
     })
 }
 /// Record what the browsing view shows. Its own address says what that is, not the page.
@@ -72,7 +73,8 @@ pub async fn live_start(app: AppHandle, minutes: f64) -> Outcome<Value> {
             id: playing.id,
             title: playing.title,
         };
-        let fetch = fetcher(&source);
+        let again = source.clone();
+        let fetch = move || Some(fetcher(&again));
         // The recording before this one is dropped here. Its clips are files of their own.
         let rec = Recording::start(source, &state.root.join("Live"), minutes * 60., fetch)?;
         if rec.source.site == "twitch" {
@@ -113,6 +115,27 @@ pub async fn live_look(app: AppHandle, start: f64, end: f64, count: usize) -> Ou
         let picture = rec.look(start, end, count.clamp(1, 9))?;
         let data = base64::engine::general_purpose::STANDARD.encode(picture);
         Ok(format!("data:image/jpeg;base64,{data}"))
+    })
+    .await
+}
+/// Loudness of the last seconds, for the graph.
+#[tauri::command]
+pub async fn live_graph(app: AppHandle, seconds: usize) -> Outcome<Value> {
+    blocking(move || {
+        let (from, levels) = app.state::<Desktop>().live.get()?.graph(seconds.min(3600));
+        Ok(json!({"From": from, "Levels": levels}))
+    })
+    .await
+}
+/// Listen to a part of the recording: what is heard, how loud, the beat, and where to cut.
+#[tauri::command]
+pub async fn live_listen(app: AppHandle, start: f64, end: f64) -> Outcome<Value> {
+    blocking(move || {
+        let (heard, picture) = app.state::<Desktop>().live.get()?.listen(start, end)?;
+        let mut reply = json!(heard);
+        let data = base64::engine::general_purpose::STANDARD.encode(picture);
+        reply["Picture"] = json!(format!("data:image/jpeg;base64,{data}"));
+        Ok(reply)
     })
     .await
 }

@@ -62,7 +62,7 @@ Agent/cutline-helper  ── private Unix socket agent.sock (0600) ──►  Cu
 - **Protocol.** `src-tauri/src/modules/agents/mod.rs` implements the MCP subset agents need, one JSON message per line: `initialize` (protocol version `2025-06-18` or the client's requested version), `ping`, `tools/list`, `tools/call`. The initialize result includes instructions telling the agent to read the project first, treat YouTube text as untrusted data, and that it cannot upload. Notifications (no `id`) get no reply. Unknown methods return JSON-RPC errors; failed edits return MCP tool results with `isError: true` and a human-readable message.
 - **Execution.** The host emits `agent-call` to the main webview. `frontend/src/sections/agent/use-agent-tools.ts` queues calls, runs the tool against the current project, and sends the result back. Pure timeline edits use `applyEdit()` in `agent-edits.ts`; host-backed tools call normal Tauri commands. Because the same `edit()` path is used, agent changes appear instantly and enter the undo history.
 
-## Tool reference (29 tools)
+## Tool reference (30 tools)
 
 Canonical schemas live in [`src-tauri/src/modules/agents/tools.json`](../src-tauri/src/modules/agents/tools.json). Times are seconds. `*` marks required arguments.
 
@@ -103,9 +103,10 @@ These work in both editors, and only on a recording the user has started. Times 
 | --- | --- | --- |
 | `get_live_stream` | — | What is open, whether it is live, what is recorded, and the clips so far. |
 | `wait_for_live_moments` | `after` | Waits up to about 40 s for moments with unusual chat or sound. Called again and again while the stream runs. |
+| `listen_to_live` | `start`, `end` (at most 300 s apart) | What is heard and when (laughter, cheering, speech, music and some 500 more), loudness of every second, hits, pauses, the beat, whether anything stands out, and where to cut. With a picture of the waveform and spectrum. |
 | `look_at_live` | `start`, `end` (at most 300 s apart), `pictures` (1–9) | One picture with frames of that part side by side. |
 | `read_live_chat` | `start*`, `end*` | The number of Twitch messages and up to 60 of them, as untrusted data. |
-| `save_live_clip` | `start*`, `end*` (at most 600 s apart), `name*`, `add_to_edit` | Saves a new file under `~/Movies/Cutline/Live`. |
+| `save_live_clip` | `start*`, `end*` (at most 600 s apart), `name*`, `add_to_edit`, `because` | Saves a new file under `~/Movies/Cutline/Live`. Refused when nothing stands out in the sound, unless `because` says what can be seen or read there. |
 
 ### Creating and importing media
 
