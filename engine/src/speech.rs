@@ -56,6 +56,10 @@ pub fn words(params: &Value) -> Result<Value, String> {
         .map(|w| json!({"Text": w.text, "Start": w.start.seconds(), "End": w.end.seconds(), "Sure": w.confidence}))
         .collect();
     // It names some language for silence, too.
-    let language = if words.is_empty() { "" } else { &found.language };
+    let language = if words.is_empty() {
+        ""
+    } else {
+        &found.language
+    };
     Ok(json!({"Language": language, "Words": words}))
 }
