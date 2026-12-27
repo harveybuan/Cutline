@@ -44,6 +44,37 @@ test('a card quotes the words nearest to the peak', () => {
   assert.equal(L.quoteOf([], 98), '');
 });
 
+test('words are written down once, and a part of a known part is taken from it', async () => {
+  const asked = [];
+  let broken = false;
+  const lines = [
+    { Start: 10, End: 14, Text: 'one' },
+    { Start: 20, End: 24, Text: 'two' },
+  ];
+  const spoken = L.remember(async (start, end, model) => {
+    asked.push([start, end, model]);
+    if (broken) throw Error('no');
+    return { Language: 'en', Lines: lines };
+  });
+  const [all, late] = await Promise.all([spoken.read(5, 30, 'a'), spoken.read(18, 30, 'a')]);
+  assert.deepEqual([all.Lines.length, late.Lines.map((l) => l.Text)], [2, ['two']]);
+  assert.equal(late.Language, 'en');
+  await spoken.read(5, 30, 'b');
+  await spoken.read(4, 30, 'a');
+  assert.deepEqual(asked, [
+    [5, 30, 'a'],
+    [5, 30, 'b'],
+    [4, 30, 'a'],
+  ]);
+  // Another recording, and one that fails first.
+  spoken.forget();
+  broken = true;
+  await assert.rejects(spoken.read(5, 30, 'a'));
+  broken = false;
+  assert.equal((await spoken.read(5, 30, 'a')).Lines.length, 2);
+  assert.equal(asked.length, 5);
+});
+
 test('times and sizes read like on a player', () => {
   assert.equal(L.clockOf(65.9), '01:05');
   assert.equal(L.clockOf(3 * 3600 + 62), '3:01:02');

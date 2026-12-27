@@ -54,6 +54,33 @@ export function reasons(m: Moment): string[] {
   if (m.Louder >= 4) found.push(`+${m.Louder} dB`);
   return found;
 }
+/** Remembers what was written down, since a model takes long and the same part is asked for again.
+ * Work that goes on is shared, too. A part inside a known one is taken from it. */
+export function remember<T extends { Lines: Line[] }>(
+  write: (start: number, end: number, model: string) => Promise<T>
+) {
+  type Part = { start: number; end: number; model: string; said: Promise<T> };
+  let parts: Part[] = [];
+  return {
+    forget: () => {
+      parts = [];
+    },
+    async read(start: number, end: number, model: string): Promise<T> {
+      let part = parts.find((k) => k.model === model && k.start <= start && k.end >= end);
+      if (!part) {
+        const fresh = { start, end, model, said: write(start, end, model) };
+        // A failure is not worth remembering.
+        fresh.said.catch(() => {
+          parts = parts.filter((k) => k !== fresh);
+        });
+        parts = [...parts.slice(-99), fresh];
+        part = fresh;
+      }
+      const said = await part.said;
+      return { ...said, Lines: said.Lines.filter((l) => l.End > start && l.Start < end) };
+    },
+  };
+}
 /** The words nearest to the peak of a moment, short enough for its card. */
 export function quoteOf(lines: Line[], time: number): string {
   const far = (l: Line) => Math.max(l.Start - time - 5, time - l.End, 0);

@@ -3,7 +3,7 @@ import type { Line, Saved, Moment, Recording } from './live-moments';
 
 import { useSyncExternalStore } from 'react';
 
-import { due, covered, quoteOf, clipName } from './live-moments';
+import { due, covered, quoteOf, remember, clipName } from './live-moments';
 import { call, desktop, errorText } from '../studio/studio-api';
 
 export type Site = 'youtube' | 'twitch';
@@ -94,8 +94,8 @@ export function wish(change: Partial<Wishes>) {
 }
 
 export type Speech = { Language: string; Lines: Line[] };
-export const words = (start: number, end: number) =>
-  call<Speech>('live_words', { start, end, model: state.speech });
+const spoken = remember((start, end, model) => call<Speech>('live_words', { start, end, model }));
+export const words = (start: number, end: number) => spoken.read(start, end, state.speech);
 /** Write down one moment after the other, the newest first. A stream finds them faster than that
  * only for a while. */
 let writing = false;
@@ -108,7 +108,9 @@ async function quote() {
         .reverse()
         .find((m) => !(m.Time in state.quotes) && m.Start >= (state.recording?.From ?? Infinity));
       if (!next || !state.speech) return;
-      const text = await words(next.Start, next.End)
+      // Agents want to know what led to a moment, so a little more is written down.
+      const { From, To } = state.recording ?? { From: next.Start, To: next.End };
+      const text = await words(Math.max(From, next.Start - 10), Math.min(To, next.End + 5))
         .then((said) => quoteOf(said.Lines, next.Time))
         // Without words the card still says what was heard.
         .catch(() => '');
@@ -154,6 +156,7 @@ export async function start() {
     const recording = await call<Recording>('live_start', { minutes: state.minutes });
     tried = new Set();
     round = 0;
+    spoken.forget();
     set({ recording, moments: [], quotes: {}, graph: { From: 0, Levels: [] }, error: '' });
     clearTimeout(timer);
     timer = setTimeout(follow, 500);
