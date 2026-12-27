@@ -229,27 +229,29 @@ export function Preview({
         <Typography variant="caption" sx={{ mr: 'auto', fontVariantNumeric: 'tabular-nums' }}>
           {clock(at)}
         </Typography>
-        <Button
-          size="small"
-          onClick={() => onRange({ mode: 'custom', start: at, end: to > at ? to : length })}
-        >
-          Set in
-        </Button>
-        <Button
-          size="small"
-          onClick={() => {
-            const end = Math.min(length, at + frame);
-            onRange({ mode: 'custom', start: from < end ? from : 0, end });
-          }}
-        >
-          Set out
-        </Button>
-        <Button size="small" onClick={() => go(from)}>
-          Go to in
-        </Button>
-        <Button size="small" onClick={() => go(to - frame)}>
-          Go to out
-        </Button>
+        <Stack direction="row" spacing={0.5} flexShrink={0}>
+          <Button
+            size="small"
+            onClick={() => onRange({ mode: 'custom', start: at, end: to > at ? to : length })}
+          >
+            Set in
+          </Button>
+          <Button
+            size="small"
+            onClick={() => {
+              const end = Math.min(length, at + frame);
+              onRange({ mode: 'custom', start: from < end ? from : 0, end });
+            }}
+          >
+            Set out
+          </Button>
+          <Button size="small" onClick={() => go(from)}>
+            Go to in
+          </Button>
+          <Button size="small" onClick={() => go(to - frame)}>
+            Go to out
+          </Button>
+        </Stack>
       </Stack>
       <Pick
         label="Range"

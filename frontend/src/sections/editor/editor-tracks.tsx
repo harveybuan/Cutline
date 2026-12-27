@@ -536,7 +536,10 @@ export function Timeline(props: Props) {
         alignItems="center"
         justifyContent="space-between"
         sx={{
-          height: 48,
+          // Beside a wide terminal the controls take a second row.
+          minHeight: 48,
+          flexWrap: 'wrap',
+          columnGap: 1,
           flexShrink: 0,
           px: 1.5,
           borderBottom: '1px solid',
@@ -648,7 +651,7 @@ export function Timeline(props: Props) {
                 position: 'sticky',
                 left: 0,
                 zIndex: 8,
-                pl: 1.8,
+                pl: 2,
                 pr: 1,
                 width: LABEL,
                 flexShrink: 0,

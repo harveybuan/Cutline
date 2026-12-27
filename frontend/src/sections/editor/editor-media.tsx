@@ -79,7 +79,7 @@ export function MediaBin({
       </PanelBar>
 
       {!project.Assets.length ? (
-        <Stack sx={{ m: 1.75, mt: 0.25, gap: 1.75 }}>
+        <Stack sx={{ m: 2, mt: 0.25, gap: 1.75 }}>
           <ButtonBase
             onClick={onImport}
             sx={(theme) => ({
@@ -123,7 +123,7 @@ export function MediaBin({
         </Stack>
       ) : (
         <>
-          <Stack direction="row" spacing={0.5} sx={{ px: 1.5, pb: 1.5 }}>
+          <Stack direction="row" spacing={0.5} sx={{ px: 2, pb: 1.5 }}>
             {['All', 'Video', 'Audio'].map((tab) => (
               <Button
                 key={tab}
@@ -203,7 +203,7 @@ export function MediaBin({
                     sx={{
                       flex: 1,
                       minWidth: 0,
-                      p: 0.875,
+                      p: 1,
                       gap: 1,
                       justifyContent: 'flex-start',
                       textAlign: 'left',
@@ -308,7 +308,7 @@ export function MediaBin({
             color="inherit"
             variant="outlined"
             size="small"
-            sx={{ m: 1.5, fontSize: 12, flexShrink: 0 }}
+            sx={{ mx: 2, my: 1.5, fontSize: 12, flexShrink: 0 }}
             startIcon={<Icon icon="material-symbols:upload-rounded" width={17} />}
           >
             Import media

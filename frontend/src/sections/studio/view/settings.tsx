@@ -56,12 +56,14 @@ export function Settings({ close }: { close: () => void }) {
       <Form methods={methods} onSubmit={save}>
         <Stack spacing={2}>
           <FormField
+            size="small"
             name="client"
             label="Desktop OAuth client ID"
             autoComplete="off"
             disabled={!!account}
           />
           <FormField
+            size="small"
             name="secret"
             label="Desktop OAuth client secret"
             type="password"

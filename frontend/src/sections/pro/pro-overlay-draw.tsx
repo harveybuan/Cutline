@@ -37,7 +37,13 @@ export function OverlayTools() {
   const { sequence } = useEngine();
   const clip = chosen(sequence).some((c) => c.video);
   return (
-    <Stack direction="row" role="toolbar" aria-label="Picture tools" flexWrap="wrap">
+    <Stack
+      direction="row"
+      role="toolbar"
+      aria-label="Picture tools"
+      flexWrap="wrap"
+      sx={{ px: 1.25, py: 0.25 }}
+    >
       {TOOLS.map(([id, label, icon]) => (
         <Tool
           key={id}

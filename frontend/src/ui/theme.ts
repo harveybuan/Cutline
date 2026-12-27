@@ -151,6 +151,8 @@ function build(
           }),
           body: { letterSpacing: 0 },
           input: { letterSpacing: 'inherit' },
+          // A browser draws these in a font of its own.
+          'button, select, textarea': { fontFamily: 'inherit' },
         },
       },
       MuiPaper: { styleOverrides: { root: { backgroundImage: 'none' } } },
@@ -167,6 +169,7 @@ function build(
           tooltip: { backgroundColor: shades.tooltip, fontSize: 11, lineHeight: 1.5 },
         },
       },
+      MuiButtonBase: { styleOverrides: { root: { fontFamily: 'inherit' } } },
       MuiButton: {
         defaultProps: { disableElevation: true },
         styleOverrides: {
@@ -249,7 +252,14 @@ function build(
           },
         },
       },
-      MuiInputBase: { styleOverrides: { input: { fontSize: 15, lineHeight: '24px' } } },
+      // The size is on the root, so that a field can be given another one.
+      MuiInputBase: {
+        styleOverrides: {
+          root: { fontSize: 15, lineHeight: '24px' },
+          input: { lineHeight: 'inherit' },
+          sizeSmall: { fontSize: 13, lineHeight: '20px' },
+        },
+      },
       MuiOutlinedInput: {
         styleOverrides: {
           root: {
@@ -258,13 +268,55 @@ function build(
                 borderColor: line(0.45),
               },
           },
+          // Small fields are as dense as the panels around them.
+          sizeSmall: {
+            '& .MuiOutlinedInput-notchedOutline': { padding: '0 4px' },
+            '& .MuiOutlinedInput-notchedOutline > legend': { fontSize: '0.85em' },
+          },
           input: { height: 'auto', padding: '16px 14px' },
-          inputSizeSmall: { padding: '8px 14px' },
+          inputSizeSmall: { padding: '6px 10px' },
+          multiline: { '&.MuiInputBase-sizeSmall': { padding: '6px 10px' } },
           inputMultiline: { padding: 0 },
           notchedOutline: { borderColor: line(0.2) },
         },
       },
-      MuiInputLabel: { styleOverrides: { root: { fontSize: 15 }, shrink: { fontWeight: 600 } } },
+      MuiAutocomplete: {
+        styleOverrides: {
+          // As high as the other small fields, with its text where theirs is.
+          inputRoot: {
+            '&.MuiOutlinedInput-root.MuiInputBase-sizeSmall': {
+              paddingTop: 3.5,
+              paddingBottom: 3.5,
+              paddingLeft: 2,
+            },
+          },
+        },
+      },
+      MuiInputLabel: {
+        styleOverrides: {
+          root: { fontSize: 15 },
+          shrink: { fontWeight: 600 },
+          sizeSmall: {
+            fontSize: 13,
+            lineHeight: '20px',
+            '&.MuiInputLabel-outlined': { transform: 'translate(10px, 6px)' },
+            // 11 pixels: three quarters of 13 cannot be read well.
+            '&.MuiInputLabel-outlined.MuiInputLabel-shrink': {
+              transform: 'translate(10px, -9px) scale(0.85)',
+              maxWidth: 'calc(118% - 24px)',
+            },
+          },
+        },
+      },
+      MuiFormControlLabel: {
+        styleOverrides: {
+          root: {
+            // The drawn switch, not the room around it, starts at the margin.
+            '&:has(> .MuiSwitch-sizeSmall)': { marginLeft: -4 },
+          },
+          label: { fontSize: 13 },
+        },
+      },
       MuiFormHelperText: { styleOverrides: { root: { margin: '8px 0 0', lineHeight: 1.5 } } },
       MuiSelect: { styleOverrides: { icon: { color: 'inherit', opacity: 0.6 } } },
       MuiSlider: {

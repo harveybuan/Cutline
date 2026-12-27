@@ -66,7 +66,7 @@ function Item({
         width: 1,
         justifyContent: 'flex-start',
         py: 0.4,
-        pl: depth * 1.5 + 2.5,
+        pl: depth * 1.5 + 2,
         fontSize: 12,
         '&:hover, &:focus-visible': { bgcolor: 'action.hover' },
       }}
@@ -94,7 +94,7 @@ function Folder({
       <ButtonBase
         aria-expanded={all || open}
         onClick={() => setOpen(!open)}
-        sx={{ width: 1, justifyContent: 'flex-start', gap: 0.5, py: 0.5, pl: depth * 1.5 + 1 }}
+        sx={{ width: 1, justifyContent: 'flex-start', gap: 0.5, py: 0.5, pl: depth * 1.5 + 1.5 }}
       >
         <Icon
           icon={
@@ -185,7 +185,7 @@ export function EffectsPanel() {
   };
   return (
     <Stack sx={{ height: 1, minHeight: 0 }}>
-      <Box sx={{ p: 1 }}>
+      <Box sx={{ px: 2, pt: 1.5, pb: 1 }}>
         <InputBase
           fullWidth
           value={search}
@@ -206,14 +206,19 @@ export function EffectsPanel() {
         <Typography
           component="h3"
           variant="subtitle2"
-          sx={{ px: 1.5, pt: 1.5, pb: 0.5, fontSize: 12.5 }}
+          sx={{ px: 2, pt: 1.5, pb: 0.5, fontSize: 12.5 }}
         >
           Presets
         </Typography>
         {found.map((preset) => (
-          <Stack key={preset.name} direction="row" alignItems="center">
+          <Stack
+            key={preset.name}
+            direction="row"
+            alignItems="center"
+            sx={{ pr: preset.builtin ? 0 : 1 }}
+          >
             {renaming === preset.name ? (
-              <Box sx={{ flex: 1, px: 1 }}>
+              <Box sx={{ flex: 1, pl: 2, pr: 1 }}>
                 <TextBox
                   label={'New name of preset ' + preset.name}
                   value={preset.name}
@@ -252,7 +257,7 @@ export function EffectsPanel() {
             )}
           </Stack>
         ))}
-        <Stack direction="row" spacing={1} sx={{ px: 1, pt: 1 }}>
+        <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ px: 2, pt: 1 }}>
           <Button size="small" variant="outlined" onClick={() => void importPresets()}>
             Import presets
           </Button>
@@ -265,7 +270,7 @@ export function EffectsPanel() {
             Export presets
           </Button>
         </Stack>
-        <Box sx={{ p: 1 }}>
+        <Box sx={{ px: 2, pt: 1, pb: 2 }}>
           {first === undefined ? (
             <Typography variant="caption" color="text.secondary">
               Select a clip to save its effects as a preset.

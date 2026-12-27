@@ -94,7 +94,9 @@ export function BinEntryRow({
     <Box
       role="listitem"
       sx={
-        mode === 'list' ? { display: 'flex', width: 'max-content', minWidth: 1 } : { minWidth: 0 }
+        mode === 'list'
+          ? { display: 'flex', width: 'max-content', minWidth: 1 }
+          : { minWidth: 0, position: 'relative' }
       }
     >
       {renaming ? (
@@ -145,8 +147,12 @@ export function BinEntryRow({
               {entry.name}
             </Typography>
             <Typography
+              noWrap
+              component="div"
               variant="caption"
               color={offline && !onYouTube ? 'error' : 'text.secondary'}
+              // The buttons of a card lie at the end of this line.
+              sx={{ pr: grid ? (offline ? '50px' : '20px') : 0 }}
             >
               {offline
                 ? onYouTube
@@ -181,7 +187,11 @@ export function BinEntryRow({
         direction="row"
         alignItems="center"
         justifyContent="flex-end"
-        sx={mode === 'list' ? { ...edge, bgcolor: 'background.paper' } : undefined}
+        sx={
+          mode === 'list'
+            ? { ...edge, bgcolor: 'background.paper' }
+            : { position: 'absolute', right: 4, bottom: 4, height: 18 }
+        }
       >
         {offline && (
           <Tool

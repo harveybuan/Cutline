@@ -311,6 +311,7 @@ export function ParamControl({
       <Switch
         size="small"
         checked={'Bool' in held && held.Bool}
+        sx={{ ml: '-7px' }}
         slotProps={{ input: { 'aria-label': label } }}
         onChange={(_, on) => void onSet(on)}
       />

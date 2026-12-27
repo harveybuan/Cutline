@@ -21,7 +21,8 @@ import { TICKS, seconds } from './engine-types';
 import { SoundGraph } from './pro-viewer-graph';
 import { call } from '../studio/studio-api';
 import { useViewer, setViewer } from './pro-viewer';
-import { useQuery, perform, Pick } from './pro-fields';
+import { useQuery, perform } from './pro-fields';
+import { Pick } from './pro-params';
 import { formatTime } from '../editor/editor-timeline';
 import { frameTicks, marksInput } from './pro-viewer-range';
 import { Tool, mono, PanelBar } from '../editor/editor-controls';
@@ -403,15 +404,15 @@ export function SourceMonitor() {
       sx={{ height: 1, minHeight: 0, '&:focus-visible': { outline: '1px solid #4c9dff' } }}
     >
       <PanelBar icon="material-symbols:movie-outline-rounded" title="Source">
-        <Box sx={{ width: 120 }}>
+        <Box sx={{ width: 90 }}>
           <Pick
             label="Magnification"
             value={String(zoom)}
-            choices={[
+            options={[
               ['fit', 'Fit'],
               ...zooms.map((z): [string, string] => [String(z), Math.round(z * 100) + '%']),
             ]}
-            onChange={(next) => setViewer({ sourceZoom: next === 'fit' ? 'fit' : Number(next) })}
+            onPick={(next) => setViewer({ sourceZoom: next === 'fit' ? 'fit' : Number(next) })}
           />
         </Box>
       </PanelBar>
@@ -497,7 +498,13 @@ export function SourceMonitor() {
         />
       )}
       <Box sx={{ px: 2 }}>{!audio && graph}</Box>
-      <Stack direction="row" flexWrap="wrap" alignItems="center" gap={0.5} sx={{ px: 2, pt: 0.5 }}>
+      <Stack
+        direction="row"
+        flexWrap="wrap"
+        alignItems="center"
+        gap={0.5}
+        sx={{ pl: 1.25, pr: 2, pt: 0.5 }}
+      >
         <Tool
           label="Go to the in mark · ⇧I"
           icon="material-symbols:skip-previous-rounded"
@@ -560,7 +567,13 @@ export function SourceMonitor() {
           {markOut !== null && `  Out ${formatTime(markOut)}`}
         </Typography>
       </Stack>
-      <Stack direction="row" flexWrap="wrap" alignItems="center" gap={1} sx={{ px: 2, pb: 1.5 }}>
+      <Stack
+        direction="row"
+        flexWrap="wrap"
+        alignItems="center"
+        gap={1}
+        sx={{ pl: 1.5, pr: 2, pb: 1.5 }}
+      >
         <Button size="small" disabled={!ready} onClick={() => void marking('markers.markIn')}>
           Mark in
         </Button>
@@ -595,11 +608,15 @@ export function SourceMonitor() {
           aria-label="What insert and overwrite take"
           value={streams}
           onChange={(_, next: string[]) => next.length && setStreams(next)}
+          sx={{
+            p: '2px',
+            '& .MuiToggleButton-root': { py: 0, px: 1, fontSize: 12, borderRadius: 0.75 },
+          }}
         >
-          <ToggleButton value="picture" sx={{ py: 0.25, textTransform: 'none' }}>
+          <ToggleButton value="picture" sx={{ textTransform: 'none' }}>
             Picture
           </ToggleButton>
-          <ToggleButton value="sound" sx={{ py: 0.25, textTransform: 'none' }}>
+          <ToggleButton value="sound" sx={{ textTransform: 'none' }}>
             Sound
           </ToggleButton>
         </ToggleButtonGroup>

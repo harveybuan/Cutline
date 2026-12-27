@@ -56,7 +56,7 @@ export function ReferenceMonitor() {
       component="section"
       aria-label="Reference monitor"
       spacing={1}
-      sx={{ p: 1.5, height: 1, overflow: 'auto' }}
+      sx={{ p: 2, height: 1, overflow: 'auto' }}
     >
       <Box
         sx={{ bgcolor: 'black', display: 'grid', placeItems: 'center' }}

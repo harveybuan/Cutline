@@ -209,7 +209,7 @@ export function Browse() {
           }
         />
       </PanelBar>
-      <Stack direction="row" spacing={1} sx={{ px: 1.5, pb: 1 }}>
+      <Stack direction="row" spacing={1} sx={{ px: 2, pb: 1 }}>
         <TextField
           select
           size="small"
@@ -228,7 +228,7 @@ export function Browse() {
           Choose folder
         </Button>
       </Stack>
-      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 1 }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 1.5 }}>
         {!shown &&
           places.map(
             ([title, all]) =>
@@ -243,7 +243,14 @@ export function Browse() {
                       key={place.path}
                       title={place.path}
                       onClick={() => void go({ path: place.path })}
-                      sx={{ width: 1, gap: 1, p: 0.5, justifyContent: 'flex-start', fontSize: 12 }}
+                      sx={{
+                        width: 1,
+                        gap: 1,
+                        p: 0.5,
+                        borderRadius: 1,
+                        justifyContent: 'flex-start',
+                        fontSize: 12,
+                      }}
                     >
                       <Icon icon="material-symbols:folder-outline-rounded" width={18} />
                       {place.name}
@@ -253,7 +260,7 @@ export function Browse() {
               )
           )}
         {shown && !shown.entries.length && (
-          <Typography variant="caption" color="text.secondary">
+          <Typography variant="caption" color="text.secondary" sx={{ px: 0.5 }}>
             Nothing here that the editor can use
           </Typography>
         )}
@@ -295,7 +302,7 @@ export function Browse() {
         ))}
       </Box>
       {shown && (
-        <Stack direction="row" spacing={1} sx={{ p: 1 }}>
+        <Stack direction="row" spacing={1} sx={{ px: 2, py: 1.5 }}>
           <Button
             fullWidth
             size="small"

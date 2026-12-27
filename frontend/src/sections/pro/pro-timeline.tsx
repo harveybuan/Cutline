@@ -116,7 +116,7 @@ function Follow({
 }
 
 function Lanes({ sequence }: { sequence: Sequence }) {
-  const { state, playing } = useEngine();
+  const { playing } = useEngine();
   const { colour } = useLabels();
   const effects = useEffects();
   const { editor, captions } = useExtras(sequence);
@@ -348,7 +348,6 @@ function Lanes({ sequence }: { sequence: Sequence }) {
   return (
     <>
       <Toolbar
-        state={state!}
         sequence={sequence}
         tool={tool}
         pick={pickTool}

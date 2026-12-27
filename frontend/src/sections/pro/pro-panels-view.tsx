@@ -123,14 +123,14 @@ export function Panels({
           value={open || false}
           onChange={(_, id) => onOpen(id)}
           variant="scrollable"
-          scrollButtons="auto"
-          allowScrollButtonsMobile
+          // The menu beside them lists every tab, so arrows would only take room from the tabs.
+          scrollButtons={false}
           sx={{
             flex: 1,
             minWidth: 0,
             minHeight: 38,
+            pl: 0.75,
             '& .MuiTab-root': { minHeight: 38, minWidth: 0, px: 1.25, fontSize: 12 },
-            '& .MuiTabs-scrollButtons': { width: 24 },
           }}
         >
           {tabs.map((id) => (

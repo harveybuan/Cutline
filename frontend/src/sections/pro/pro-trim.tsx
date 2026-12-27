@@ -86,7 +86,7 @@ export function TrimMonitor() {
     <Tool label={label} icon={icon} onClick={() => void run(command)} />
   );
   return (
-    <Stack component="section" aria-label="Trim monitor" spacing={1} sx={{ p: 1 }}>
+    <Stack component="section" aria-label="Trim monitor" spacing={1} sx={{ p: 2 }}>
       <Stack direction="row" spacing={1}>
         <Frame title="Outgoing" side={monitor.outgoing} rate={rate} />
         <Frame title="Incoming" side={monitor.incoming} rate={rate} />

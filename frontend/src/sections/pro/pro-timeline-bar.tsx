@@ -1,6 +1,6 @@
 // The tools and buttons above the lanes, and the right-click menu of clips.
 import type { ToolName } from './pro-key-tools';
-import type { State, Sequence } from './engine-types';
+import type { Sequence } from './engine-types';
 
 import { useRef, useState } from 'react';
 
@@ -29,7 +29,6 @@ export const remove = (sequence: Sequence, ripple: boolean) => {
 };
 
 export function Toolbar({
-  state,
   sequence,
   tool,
   pick,
@@ -42,7 +41,6 @@ export function Toolbar({
   renderBar,
   onRenderBar,
 }: {
-  state: State;
   sequence: Sequence;
   tool: ToolName;
   pick: (tool: ToolName) => void;
@@ -72,7 +70,14 @@ export function Toolbar({
     <Box
       role="toolbar"
       aria-label="Timeline tools"
-      sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', px: 1, py: 0.25, gap: 0.25 }}
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        px: 1.25,
+        py: 0.25,
+        gap: 0.25,
+      }}
     >
       {TOOLS.map((t) => (
         <Tool
@@ -119,19 +124,6 @@ export function Toolbar({
       />
       {split}
       <Tool
-        label={state.undo ? 'Undo ' + state.undo : 'Undo'}
-        icon="material-symbols:undo-rounded"
-        disabled={!state.undo}
-        onClick={() => void run('edit.undo')}
-      />
-      <Tool
-        label={state.redo ? 'Redo ' + state.redo : 'Redo'}
-        icon="material-symbols:redo-rounded"
-        disabled={!state.redo}
-        onClick={() => void run('edit.redo')}
-      />
-      {split}
-      <Tool
         label={workArea ? 'Hide work area bar' : 'Show work area bar'}
         icon="material-symbols:width-rounded"
         active={workArea}
@@ -143,26 +135,27 @@ export function Toolbar({
         active={renderBar}
         onClick={onRenderBar}
       />
-      <Box sx={{ flex: 1 }} />
-      <Slider
-        size="small"
-        aria-label="Timeline zoom"
-        min={0}
-        max={1}
-        step={0.005}
-        value={zoom}
-        onChange={(_, value) => onZoom(value as number)}
-        sx={{ width: 110, mx: 1 }}
-      />
-      <Tool label="Zoom to fit" icon="material-symbols:fit-width-rounded" onClick={onFit} />
-      <ViewMenu />
-      <span ref={addButton} style={{ display: 'inline-flex' }}>
-        <Tool
-          label="Add tracks"
-          icon="material-symbols:add-rounded"
-          onClick={() => setAdding(true)}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, ml: 'auto' }}>
+        <Slider
+          size="small"
+          aria-label="Timeline zoom"
+          min={0}
+          max={1}
+          step={0.005}
+          value={zoom}
+          onChange={(_, value) => onZoom(value as number)}
+          sx={{ width: 110, mr: 1 }}
         />
-      </span>
+        <Tool label="Zoom to fit" icon="material-symbols:fit-width-rounded" onClick={onFit} />
+        <ViewMenu />
+        <span ref={addButton} style={{ display: 'inline-flex' }}>
+          <Tool
+            label="Add tracks"
+            icon="material-symbols:add-rounded"
+            onClick={() => setAdding(true)}
+          />
+        </span>
+      </Box>
       <Menu anchorEl={() => addButton.current!} open={adding} onClose={() => setAdding(false)}>
         <MenuItem onClick={() => add(1, 0)}>Add video track</MenuItem>
         <MenuItem onClick={() => add(0, 1)}>Add audio track</MenuItem>

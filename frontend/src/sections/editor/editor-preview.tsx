@@ -701,7 +701,7 @@ export function Preview(props: Props) {
         justifyContent="space-between"
         sx={{ height: 46, px: 2, flexShrink: 0 }}
       >
-        <Stack direction="row" spacing={0.5}>
+        <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
           {(['youtube', 'edit'] as const).map((item) => (
             <Button
               key={item}
@@ -729,9 +729,10 @@ export function Preview(props: Props) {
           <BrowserTools />
         ) : (
           <Typography
+            noWrap
             variant="caption"
             color="text.secondary"
-            sx={{ fontVariantNumeric: 'tabular-nums' }}
+            sx={{ pl: 1, fontVariantNumeric: 'tabular-nums' }}
           >
             {project.Width} × {project.Height} &nbsp; · &nbsp; {FPS} fps
           </Typography>
@@ -749,7 +750,8 @@ export function Preview(props: Props) {
           display: mode === 'edit' ? 'grid' : 'none',
           gridTemplateColumns: '1fr auto 1fr',
           alignItems: 'center',
-          px: 1.5,
+          whiteSpace: 'nowrap',
+          px: 2,
         }}
       >
         <Timecode clock={clock} end={end} onSeek={onSeek} />

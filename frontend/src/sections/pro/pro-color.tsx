@@ -377,6 +377,7 @@ function Grade({ clip }: { clip: number }) {
           color="inherit"
           aria-expanded={showLooks}
           onClick={() => setShowLooks(!showLooks)}
+          sx={{ mx: -0.5, alignSelf: 'flex-start' }}
         >
           {showLooks ? 'Hide the pictures' : 'Show pictures of the looks'}
         </Button>

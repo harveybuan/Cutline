@@ -7,7 +7,7 @@ import type { Loaded, Opened, Status, Publish, Receipt, Summary, Imported } from
 import { hideProject, hiddenProjects } from '../hidden-projects';
 
 import { listen } from '@tauri-apps/api/event';
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 
 import {
   Box,
@@ -35,6 +35,7 @@ import { ProEditor } from '../../pro/pro-editor';
 import { filesOver, filesDropped } from '../../pro/pro-files-drop';
 import { ExportPanel } from '../../pro/pro-export';
 import { AgentPanel } from '../../agent/view/agent-panel';
+import { crowded, widthIn, keepWidth, storedWidth } from '../../agent/terminal-width';
 import { Sheet, Action, LinkField } from '../studio-controls';
 import { ExportDialog } from '../../publishing/view/export-dialog';
 import {
@@ -71,6 +72,17 @@ import {
 
 type Modal = 'projects' | 'link' | 'export' | 'settings' | 'align' | 'version' | 'found' | '';
 type History = { current: Project; past: Project[]; future: Project[] };
+const watchRoom = (fn: () => void) => {
+  window.addEventListener('resize', fn);
+  return () => window.removeEventListener('resize', fn);
+};
+/** The width of the page, which changes with the window and with the size of the interface. */
+const useRoom = () =>
+  useSyncExternalStore(
+    watchRoom,
+    () => document.documentElement.clientWidth,
+    () => 1440
+  );
 const fresh = (current: Project): History => ({ current, past: [], future: [] });
 export function Studio() {
   // Drawn anew when the language or the look changes.
@@ -83,6 +95,10 @@ export function Studio() {
   const [modal, show] = useState<Modal>('');
   const [clock] = useState(() => new EditorClock());
   const [agentOpen, showAgent] = useState(false);
+  const [chosenWidth, chooseWidth] = useState(storedWidth);
+  const room = useRoom();
+  const agentWidth = widthIn(chosenWidth, room);
+  const compact = crowded(agentOpen, agentWidth, room);
   const [dropping, hover] = useState(false);
   const [ready, setReady] = useState(false);
   const [saved, setSaved] = useState('Local project');
@@ -630,11 +646,14 @@ export function Studio() {
         userSelect: 'none',
       }}
     >
-      <Stack
-        direction="row"
-        spacing={1.5}
-        alignItems="center"
+      <Box
+        component="header"
         sx={{
+          display: 'grid',
+          // Equal sides keep the name in the middle of the window while there is room.
+          gridTemplateColumns: 'minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr)',
+          alignItems: 'center',
+          columnGap: 1.5,
           px: 2,
           height: 62,
           flexShrink: 0,
@@ -643,58 +662,56 @@ export function Studio() {
           bgcolor: 'background.paper',
         }}
       >
-        <Stack direction="row" spacing={0.7} alignItems="center">
-          <Box component="img" src="/cutline.svg" width={35} alt="" />
-          <Typography sx={{ fontWeight: 800, fontSize: 19, letterSpacing: -0.6 }}>
-            Cutline
-          </Typography>
+        <Stack direction="row" spacing={1.5} alignItems="center">
+          <Stack direction="row" spacing={0.7} alignItems="center">
+            <Box component="img" src="/cutline.svg" width={35} alt="" />
+            <Typography sx={{ fontWeight: 800, fontSize: 19, letterSpacing: -0.6 }}>
+              Cutline
+            </Typography>
+          </Stack>
+          <Divider flexItem orientation="vertical" sx={{ height: 24, alignSelf: 'center' }} />
+          <Button
+            color="inherit"
+            size="small"
+            onClick={openProjects}
+            disabled={!!busy}
+            startIcon={<Icon icon="material-symbols:folder-open-rounded" />}
+          >
+            Projects
+          </Button>
+          <Tooltip title="Save the edit and its media as one file (⌘S)">
+            <span>
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => saveFile()}
+                disabled={!!busy}
+                startIcon={<Icon icon="material-symbols:save-outline-rounded" />}
+              >
+                Save
+              </Button>
+            </span>
+          </Tooltip>
+          <Stack direction="row">
+            <Action
+              label={
+                full && engine.state?.undo ? 'Undo ' + engine.state.undo + ' (⌘Z)' : 'Undo (⌘Z)'
+              }
+              disabled={full ? !engine.state?.undo : !history.past.length}
+              icon="material-symbols:undo-rounded"
+              action={() => (full ? void undo() : restore(false))}
+            />
+            <Action
+              label={
+                full && engine.state?.redo ? 'Redo ' + engine.state.redo + ' (⇧⌘Z)' : 'Redo (⇧⌘Z)'
+              }
+              disabled={full ? !engine.state?.redo : !history.future.length}
+              icon="material-symbols:redo-rounded"
+              action={() => (full ? void redo() : restore(true))}
+            />
+          </Stack>
         </Stack>
-        <Divider flexItem orientation="vertical" sx={{ height: 24, alignSelf: 'center' }} />
-        <Button
-          color="inherit"
-          size="small"
-          onClick={openProjects}
-          disabled={!!busy}
-          startIcon={<Icon icon="material-symbols:folder-open-rounded" />}
-        >
-          Projects
-        </Button>
-        <Tooltip title="Save the edit and its media as one file (⌘S)">
-          <span>
-            <Button
-              color="inherit"
-              size="small"
-              onClick={() => saveFile()}
-              disabled={!!busy}
-              startIcon={<Icon icon="material-symbols:save-outline-rounded" />}
-            >
-              Save
-            </Button>
-          </span>
-        </Tooltip>
-        <Stack direction="row">
-          <Action
-            label={full && engine.state?.undo ? 'Undo ' + engine.state.undo + ' (⌘Z)' : 'Undo (⌘Z)'}
-            disabled={full ? !engine.state?.undo : !history.past.length}
-            icon="material-symbols:undo-rounded"
-            action={() => (full ? void undo() : restore(false))}
-          />
-          <Action
-            label={
-              full && engine.state?.redo ? 'Redo ' + engine.state.redo + ' (⇧⌘Z)' : 'Redo (⇧⌘Z)'
-            }
-            disabled={full ? !engine.state?.redo : !history.future.length}
-            icon="material-symbols:redo-rounded"
-            action={() => (full ? void redo() : restore(true))}
-          />
-        </Stack>
-        <Stack
-          direction="row"
-          alignItems="center"
-          justifyContent="center"
-          spacing={0.6}
-          sx={{ flex: 1, minWidth: 0 }}
-        >
+        <Stack direction="row" alignItems="center" spacing={0.6} sx={{ minWidth: 0 }}>
           <InputBase
             inputProps={{ 'aria-label': 'Project name', maxLength: 100 }}
             value={p.Name}
@@ -709,14 +726,14 @@ export function Studio() {
               fontSize: 14,
               fontWeight: 650,
               width: Math.min(32, Math.max(11, p.Name.length + 3)) + 'ch',
-              maxWidth: '80%',
+              minWidth: 0,
               borderRadius: 1,
               '& input': { textAlign: 'center', textOverflow: 'ellipsis' },
               '&:hover,&:focus-within': { bgcolor: 'action.hover' },
             }}
           />
           <Tooltip title={saved}>
-            <span>
+            <span style={{ display: 'inline-flex' }}>
               <Icon
                 icon="material-symbols:check-circle-outline-rounded"
                 width={16}
@@ -732,48 +749,50 @@ export function Studio() {
             </span>
           </Tooltip>
         </Stack>
-        <Button
-          color={full ? 'primary' : 'inherit'}
-          variant={full ? 'soft' : 'text'}
-          aria-pressed={full}
-          size="small"
-          disabled={!!busy}
-          title="Effects, colour, keyframes, sound mixing, captions and more"
-          onClick={() => {
-            if (full) note('This is the simple edit from before. Changes here stay here.');
-            clock.stop();
-            setFull(!full);
-          }}
-          startIcon={<Icon icon="material-symbols:tune-rounded" />}
-        >
-          Full editor
-        </Button>
-        <Action
-          label="Settings"
-          icon="material-symbols:settings-outline-rounded"
-          action={openSettings}
-        />
-        <Button
-          color={agentOpen ? 'primary' : 'inherit'}
-          variant={agentOpen ? 'soft' : 'text'}
-          aria-pressed={agentOpen}
-          size="small"
-          onClick={() => showAgent(!agentOpen)}
-          startIcon={<Icon icon="material-symbols:terminal-rounded" />}
-        >
-          Terminal
-        </Button>
-        <Button
-          variant="contained"
-          color="primary"
-          sx={{ px: 2.25 }}
-          disabled={(full ? !engine.state?.duration : !p.Clips.length) || !!busy}
-          onClick={openExport}
-          startIcon={<Icon icon="material-symbols:ios-share-rounded" />}
-        >
-          Export
-        </Button>
-      </Stack>
+        <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="flex-end">
+          <Button
+            color={full ? 'primary' : 'inherit'}
+            variant={full ? 'soft' : 'text'}
+            aria-pressed={full}
+            size="small"
+            disabled={!!busy}
+            title="Effects, colour, keyframes, sound mixing, captions and more"
+            onClick={() => {
+              if (full) note('This is the simple edit from before. Changes here stay here.');
+              clock.stop();
+              setFull(!full);
+            }}
+            startIcon={<Icon icon="material-symbols:tune-rounded" />}
+          >
+            Full editor
+          </Button>
+          <Action
+            label="Settings"
+            icon="material-symbols:settings-outline-rounded"
+            action={openSettings}
+          />
+          <Button
+            color={agentOpen ? 'primary' : 'inherit'}
+            variant={agentOpen ? 'soft' : 'text'}
+            aria-pressed={agentOpen}
+            size="small"
+            onClick={() => showAgent(!agentOpen)}
+            startIcon={<Icon icon="material-symbols:terminal-rounded" />}
+          >
+            Terminal
+          </Button>
+          <Button
+            variant="contained"
+            color="primary"
+            sx={{ px: 2.25 }}
+            disabled={(full ? !engine.state?.duration : !p.Clips.length) || !!busy}
+            onClick={openExport}
+            startIcon={<Icon icon="material-symbols:ios-share-rounded" />}
+          >
+            Export
+          </Button>
+        </Stack>
+      </Box>
       <Stack direction="row" sx={{ flex: 1, minHeight: 0 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           {full ? (
@@ -784,14 +803,14 @@ export function Studio() {
               leave={() => setFull(false)}
               onSaved={setSaved}
               paused={!!modal}
-              compact={agentOpen}
+              compact={compact}
             />
           ) : (
             <Editor
               key={p.Id}
               project={p}
               clock={clock}
-              compact={agentOpen}
+              compact={compact}
               onChange={edit}
               mediaUrl={getUrl}
               onRelink={relink}
@@ -814,7 +833,17 @@ export function Studio() {
             />
           )}
         </Box>
-        <AgentPanel open={agentOpen} close={() => showAgent(false)} />
+        <AgentPanel
+          open={agentOpen}
+          width={agentWidth}
+          onWidth={(pixels) => {
+            // Kept as it can be shown, so dragging back answers at once.
+            const next = pixels && widthIn(Math.max(1, pixels), room);
+            chooseWidth(next);
+            keepWidth(next);
+          }}
+          close={() => showAgent(false)}
+        />
       </Stack>
       {modal === 'settings' && <Settings close={() => show(settingsFrom)} />}
       {modal === 'projects' && (

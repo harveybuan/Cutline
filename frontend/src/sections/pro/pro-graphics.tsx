@@ -19,7 +19,7 @@ import { Layers } from './pro-graphics-layers';
 import { Properties } from './pro-graphics-properties';
 import { Templates } from './pro-graphics-templates';
 import { TemplateSettings } from './pro-graphics-template-settings';
-import { Group, perform, useQuery } from './pro-fields';
+import { Group, perform, useQuery, innerTabs } from './pro-fields';
 import { group, notify, plain, pickFiles, useEngine } from './engine';
 import { errorText } from '../studio/studio-api';
 import { sameLayer } from './pro-graphics-model';
@@ -75,7 +75,12 @@ export function GraphicsPanel() {
   return (
     <Stack component="section" aria-label="Graphics" sx={{ height: 1, minHeight: 0 }}>
       <PanelBar icon="material-symbols:title-rounded" title="Graphics" />
-      <Tabs value={tab} onChange={(_, next) => setTab(next)} aria-label="Title tools">
+      <Tabs
+        value={tab}
+        onChange={(_, next) => setTab(next)}
+        aria-label="Title tools"
+        sx={innerTabs}
+      >
         <Tab label="Edit" />
         <Tab label="Templates" />
       </Tabs>
