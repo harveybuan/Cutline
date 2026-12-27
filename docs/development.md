@@ -69,6 +69,8 @@ Without the Tauri host, native commands fail and desktop features are unavailabl
 Run from the repository root (after `source scripts/env.sh`):
 
 ```sh
+# The same on a real Mac, for every pull request: .github/workflows/mac.yml
+
 # Rust (90 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
 cargo test --workspace
 
