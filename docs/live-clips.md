@@ -32,7 +32,7 @@ The page only gives a hint. Streamlink has the last word: without a live stream 
 
 A clip needs a reason. The recording is judged in steps of five seconds against the ten minutes before, by three things that add to a score:
 
-- **What is heard.** A small model on your Mac recognises laughter, cheering, applause, shouting, screaming, gasps, explosions and gunfire. Sounds that go on all the time, such as shots in a shooter, do not count.
+- **What is heard.** A small model on your Mac recognises laughter, cheering, applause, clapping, shouting, screaming, gasps, explosions and gunfire. Sounds that go on all the time, such as shots in a shooter, do not count.
 - **How loud it is.** The loudest second counts, so a short shout is not lost in an average.
 - **Chat**, on Twitch: suddenly more messages than usual.
 
@@ -57,7 +57,7 @@ The model is [YAMNet](https://github.com/tensorflow/models/tree/master/research/
 
 ## Known limits
 
-- Twitch was tried on a real stream with the page in a headless browser: live, offline and VOD pages were told apart, and 1080p60 clips were recorded and saved. Real Twitch chat, recording from YouTube, and the packaged Mac app were not tried yet.
+- Twitch was tried on real streams with the page in a headless browser: live, offline and VOD pages were told apart, and 1080p60 clips were recorded and saved. In 25 minutes of one stream five moments were found and one was strong enough to be saved by itself; a calm one of five minutes had none. One stream was followed until its maker ended it. Real Twitch chat, recording from YouTube, and the packaged Mac app were not tried yet.
 - YouTube may ask for proof that you are not a robot, mostly on servers and VPNs. Streamlink cannot record then.
 - A site can change its page or block recording tools. An updated Streamlink usually helps: `brew upgrade streamlink`.
 - Streams only for members or subscribers cannot be recorded, as Cutline never signs in.

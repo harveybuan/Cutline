@@ -244,7 +244,7 @@ pub fn hear(sound: &[f32]) -> Vec<Vec<f32>> {
 
 /// Sounds that tell of something worth a clip: how it is called here, its names in the network,
 /// and how much it counts. Shots and explosions go on all the time in some games.
-pub const KINDS: [(&str, &[&str], f64); 8] = [
+pub const KINDS: [(&str, &[&str], f64); 9] = [
     (
         "laughter",
         &[
@@ -257,7 +257,8 @@ pub const KINDS: [(&str, &[&str], f64); 8] = [
         0.6,
     ),
     ("cheering", &["Cheering", "Whoop"], 0.6),
-    ("applause", &["Applause", "Clapping"], 0.5),
+    ("applause", &["Applause"], 0.5),
+    ("clapping", &["Clapping"], 0.5),
     (
         "shouting",
         &["Shout", "Yell", "Bellow", "Children shouting"],

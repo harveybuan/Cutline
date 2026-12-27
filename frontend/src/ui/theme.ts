@@ -158,13 +158,15 @@ function build(
       MuiPaper: { styleOverrides: { root: { backgroundImage: 'none' } } },
       MuiStack: { defaultProps: { useFlexGap: true } },
       MuiTooltip: {
-        ...(!tips && {
-          defaultProps: {
+        defaultProps: {
+          // Only words, so a click goes to what lies under them.
+          disableInteractive: true,
+          ...(!tips && {
             disableHoverListener: true,
             disableFocusListener: true,
             disableTouchListener: true,
-          },
-        }),
+          }),
+        },
         styleOverrides: {
           tooltip: { backgroundColor: shades.tooltip, fontSize: 11, lineHeight: 1.5 },
         },

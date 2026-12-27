@@ -722,7 +722,7 @@ impl Recording {
         let width = if count <= 1 { 1280 } else { 1440 / columns };
         let filter = format!(
             "trim=start={:.3}:duration={:.3},setpts=PTS-STARTPTS,fps={}/{:.3}:start_time=0,\
-             scale={width}:-2,tile={columns}x{rows}",
+             tpad=stop=8:stop_mode=clone,scale={width}:-2,tile={columns}x{rows}",
             (start - first).max(0.),
             end - start,
             count.max(1),
