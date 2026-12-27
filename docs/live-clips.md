@@ -47,7 +47,8 @@ The agent sees pictures and chat. It does not hear the sound.
 
 ## Known limits
 
-- Not tried yet against the real Twitch and YouTube sites, or in the packaged app. The recorder was tested with the real Streamlink on a local live stream.
+- Twitch was tried on a real stream with the page in a headless browser: live, offline and VOD pages were told apart, and 1080p60 clips were recorded and saved. Real Twitch chat, recording from YouTube, and the packaged Mac app were not tried yet.
+- YouTube may ask for proof that you are not a robot, mostly on servers and VPNs. Streamlink cannot record then.
 - A site can change its page or block recording tools. An updated Streamlink usually helps: `brew upgrade streamlink`.
 - Streams only for members or subscribers cannot be recorded, as Cutline never signs in.
 - The stream is loaded twice, once to watch and once to record.
