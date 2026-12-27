@@ -69,7 +69,7 @@ Without the Tauri host, native commands fail and desktop features are unavailabl
 Run from the repository root (after `source scripts/env.sh`):
 
 ```sh
-# Rust (90 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
+# Rust (89 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
 cargo test --workspace
 
 # Rust formatting and lints

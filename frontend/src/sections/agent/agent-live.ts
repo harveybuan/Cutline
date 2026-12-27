@@ -66,6 +66,13 @@ type Heard = {
   Picture: string;
 };
 const listen = (start: number, end: number) => call<Heard>('live_listen', { start, end });
+/** Something is heard in at least one part. As much is listened to at once as the host allows. */
+async function standsOut(start: number, end: number) {
+  // A rest of less than a second has nothing to tell.
+  for (let from = start; end - from >= 1; from += 300)
+    if ((await listen(from, Math.min(end, from + 300))).StandsOut) return true;
+  return false;
+}
 /** Short enough for an agent to read, with times to a tenth of a second. */
 export const heardOut = (h: Heard, start: number) => ({
   stands_out: h.StandsOut,
@@ -129,18 +136,15 @@ export async function performLive(
     const end = need(args, 'end', 0, LONGEST);
     const name = words(args, 'name', 80).trim();
     // A clip needs a reason. An agent that sees one in a quiet moment has to name it.
-    if (!args.because && end - start <= 300) {
-      const heard = await listen(start, end).catch(() => undefined);
-      if (!heard?.StandsOut)
-        throw Error(
-          'Nothing stands out in the sound from ' +
-            round(start) +
-            ' to ' +
-            round(end) +
-            '. Choose a part around a moment from wait_for_live_moments, or pass because with what ' +
-            'can be seen or read there that makes it worth keeping.'
-        );
-    }
+    if (!args.because && !(await standsOut(start, end)))
+      throw Error(
+        'Nothing stands out in the sound from ' +
+          round(start) +
+          ' to ' +
+          round(end) +
+          '. Choose a part around a moment from wait_for_live_moments, or pass because with what ' +
+          'can be seen or read there that makes it worth keeping.'
+      );
     const saved = await saveClip(start, end, name);
     const reply = { file: saved.Path, start: saved.Start, end: saved.End };
     if (!args.add_to_edit) return reply;
