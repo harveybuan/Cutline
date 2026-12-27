@@ -163,7 +163,7 @@ export function Scopes() {
   if (!reading) return <Hint>{playing ? 'Scopes update when playback stops.' : 'Reading…'}</Hint>;
   return (
     <Box sx={panel}>
-      <Stack spacing={1.5} sx={{ p: 1.5 }}>
+      <Stack spacing={1.5} sx={{ p: 2 }}>
         {playing && (
           <Typography variant="caption" color="text.secondary">
             Paused during playback.

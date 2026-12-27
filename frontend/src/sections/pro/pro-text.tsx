@@ -8,7 +8,7 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Stack from '@mui/material/Stack';
 
-import { useQuery } from './pro-fields';
+import { useQuery, innerTabs } from './pro-fields';
 import { StylePanel } from './pro-text-style';
 import { Transcript } from './pro-transcript';
 import { CaptionList } from './pro-text-captions';
@@ -38,11 +38,11 @@ export function TextPanel() {
   const [tab, setTab] = useState(0);
   return (
     <Stack component="section" aria-label="Text" sx={{ height: 1, minHeight: 0 }}>
-      <Tabs value={tab} onChange={(_, next) => setTab(next)} aria-label="Text tools">
+      <Tabs value={tab} onChange={(_, next) => setTab(next)} aria-label="Text tools" sx={innerTabs}>
         <Tab label="Captions" />
         <Tab label="Transcript" />
       </Tabs>
-      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', pb: 2 }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', pt: 1.5, pb: 2 }}>
         {tab === 0 ? <Captions /> : <Transcript />}
       </Box>
     </Stack>

@@ -191,7 +191,8 @@ function StripView({
       sx={{
         width: 230,
         flexShrink: 0,
-        p: 1,
+        px: 2,
+        py: 1,
         borderRight: 1,
         borderColor: 'divider',
         overflow: 'auto',
@@ -432,7 +433,8 @@ export function Mixer() {
         alignItems="center"
         spacing={1}
         sx={{
-          p: 1,
+          px: 2,
+          py: 1,
           flexShrink: 0,
           flexWrap: 'wrap',
           '& .MuiButton-root': { whiteSpace: 'nowrap' },
@@ -482,24 +484,25 @@ export function Mixer() {
             </MenuItem>
           </Menu>
         )}
-        <Box sx={{ flex: 1 }} />
-        <Box sx={{ width: 76 }}>
-          <Value
-            label="Peak level for normalising, in decibels"
-            value={target}
-            min={-96}
-            max={0}
-            unit="dB"
-            onCommit={setTarget}
-          />
-        </Box>
-        <Button
-          size="small"
-          variant="outlined"
-          onClick={() => void run('sequence.normalizeMixTrack', { db: target })}
-        >
-          Normalise mix
-        </Button>
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ ml: 'auto' }}>
+          <Box sx={{ width: 76 }}>
+            <Value
+              label="Peak level for normalising, in decibels"
+              value={target}
+              min={-96}
+              max={0}
+              unit="dB"
+              onCommit={setTarget}
+            />
+          </Box>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => void run('sequence.normalizeMixTrack', { db: target })}
+          >
+            Normalise mix
+          </Button>
+        </Stack>
       </Stack>
       <Stack direction="row" sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         {[

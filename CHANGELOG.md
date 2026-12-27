@@ -4,6 +4,21 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ## [Unreleased]
 
+### Added
+
+- **The terminal can be made wider or narrower** by dragging its left edge, or with the arrow keys once the edge has focus. The width is remembered. A double-click or Enter goes back to the usual width, and the same now works on the edges between the panels.
+
+### Changed
+
+- The panels on the right stay open beside the terminal when the window has room for them.
+- All panels keep the same distance from their sides, small fields are as dense as the controls around them, and the project name is in the middle of the window.
+- The tabs of the panels use the room their scroll arrows took. The menu beside them still lists every panel.
+- Undo and redo of the full editor are in the top bar only, no longer a second time above the timeline.
+
+### Fixed
+
+- Cut-off field labels in Info and Source, lists drawn in the browser's own font, and buttons that wrapped one at a time in the mixer, in Export and above the timeline.
+
 ## [0.3.0] - 2026-12-27
 
 Cutline gets a second, full editor beside the simple one. A rough cut can now be finished in the same app, from the first marked moment on YouTube to graded, mixed and captioned export, on your own Mac.

@@ -9,6 +9,8 @@ import { useRef, useState, useEffect } from 'react';
 
 import { Box, Alert, Stack, Button } from '@mui/material';
 
+import { Edge } from 'src/ui/edge';
+
 import { call, errorText } from '../../studio/studio-api';
 import { Tool, PanelBar } from '../../editor/editor-controls';
 
@@ -20,7 +22,18 @@ const AGENTS = [
 type Output = { Id: number; Data: string };
 const bytes = (data: string) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
 
-export function AgentPanel({ open, close }: { open: boolean; close: () => void }) {
+export function AgentPanel({
+  open,
+  width,
+  onWidth,
+  close,
+}: {
+  open: boolean;
+  width: number;
+  /** Pixels, or 0 to let the window decide. */
+  onWidth: (pixels: number) => void;
+  close: () => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const terminal = useRef<{ term: Terminal; fit: FitAddon } | undefined>(undefined);
   const session = useRef<number | undefined>(undefined);
@@ -145,7 +158,8 @@ export function AgentPanel({ open, close }: { open: boolean; close: () => void }
       component="aside"
       aria-label="Terminal"
       sx={{
-        width: 'clamp(400px, 32vw, 620px)',
+        width,
+        position: 'relative',
         flexShrink: 0,
         minHeight: 0,
         display: open ? 'flex' : 'none',
@@ -154,6 +168,15 @@ export function AgentPanel({ open, close }: { open: boolean; close: () => void }
         bgcolor: 'background.paper',
       }}
     >
+      <Edge
+        label="Width of the terminal"
+        side="left"
+        at="-1px"
+        grow={-1}
+        from={(edge) => edge.parentElement!.getBoundingClientRect().width}
+        set={onWidth}
+        reset={() => onWidth(0)}
+      />
       <PanelBar icon="material-symbols:terminal-rounded" title="Terminal">
         {running ? (
           AGENTS.map(([agent, name]) => (

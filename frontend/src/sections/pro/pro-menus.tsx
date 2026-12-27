@@ -259,7 +259,7 @@ export function MenuBar({
         : node
     );
   return (
-    <Stack component="nav" aria-label="Menus" direction="row" alignItems="center">
+    <Stack component="nav" aria-label="Menus" direction="row" alignItems="center" sx={{ px: 1.5 }}>
       {tree().map((node) => (
         <Button
           key={node.label}

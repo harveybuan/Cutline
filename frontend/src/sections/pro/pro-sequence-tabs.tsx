@@ -44,6 +44,7 @@ export function SequenceTabs() {
         sx={{
           minWidth: 0,
           minHeight: 28,
+          pl: 0.75,
           '& .MuiTab-root': { minHeight: 28, py: 0, px: 1.25, fontSize: 12 },
         }}
       >

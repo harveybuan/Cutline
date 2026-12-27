@@ -133,7 +133,7 @@ export function MetadataPanel() {
     <Stack component="section" aria-label="Info" sx={{ height: 1, minHeight: 0 }}>
       <PanelBar icon="material-symbols:info-outline-rounded" title="Info" />
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', pb: 2 }}>
-        <Box sx={{ px: 2, pb: 2, pt: 0.5 }}>
+        <Box sx={{ px: 2, pb: 2, pt: 1 }}>
           <Pick
             label="Show details of"
             value={file ? chosen : ''}

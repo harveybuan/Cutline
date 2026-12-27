@@ -37,7 +37,11 @@ import {
 function Clock({ end }: { end: number }) {
   const time = usePlayhead();
   return (
-    <Stack direction="row" alignItems="center" sx={{ fontSize: 11, color: 'text.secondary' }}>
+    <Stack
+      direction="row"
+      alignItems="center"
+      sx={{ ml: '-10px', fontSize: 11, color: 'text.secondary' }}
+    >
       <Value inline time value={time} label="Playhead time" max={end} onCommit={(t) => seek(t)} />
       <span>/ {formatTime(end, 0)}</span>
     </Stack>
@@ -101,7 +105,7 @@ export function Monitor() {
   }, [revision, sequence?.id]);
 
   return (
-    <Stack sx={{ height: 1, bgcolor: 'background.default' }}>
+    <Stack sx={{ height: 1, bgcolor: 'background.default', containerType: 'inline-size' }}>
       <OverlayTools />
       <Screen
         size={{ width, height }}
@@ -127,12 +131,18 @@ export function Monitor() {
       {!!end && <EditRuler end={end} fps={fps} sequence={sequence} />}
       <Box
         sx={{
-          height: 50,
+          minHeight: 50,
           flexShrink: 0,
           display: 'grid',
           gridTemplateColumns: '1fr auto 1fr',
           alignItems: 'center',
-          px: 1.5,
+          whiteSpace: 'nowrap',
+          px: 2,
+          // Beside a wide terminal the buttons on the right take a second row.
+          '@container (max-width: 480px)': {
+            gridTemplateColumns: '1fr auto',
+            '& > :last-child': { gridColumn: '1 / -1' },
+          },
         }}
       >
         <Clock end={end} />

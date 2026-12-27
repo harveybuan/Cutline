@@ -216,6 +216,14 @@ export function Colour({
   );
 }
 
+/** The tabs inside a panel, quieter than those of the panels. */
+export const innerTabs = {
+  flexShrink: 0,
+  minHeight: 34,
+  px: 1,
+  '& .MuiTab-root': { minHeight: 34, minWidth: 0, px: 1, py: 0.5, fontSize: 12.5 },
+} as const;
+
 export function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Stack spacing={1.25} sx={{ px: 2, pb: 2 }}>

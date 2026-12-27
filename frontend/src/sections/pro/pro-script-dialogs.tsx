@@ -223,7 +223,7 @@ export function Help({ example }: { example: () => void }) {
           <li key={step}>{step}</li>
         ))}
       </Box>
-      <Button size="small" onClick={example}>
+      <Button size="small" onClick={example} sx={{ mx: -0.5 }}>
         Add an example script
       </Button>
     </Box>

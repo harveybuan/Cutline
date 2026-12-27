@@ -275,7 +275,7 @@ export function ExportPanel({
             void pause();
             void quickExport(onDone);
           }}
-          sx={{ mr: 'auto' }}
+          sx={{ ml: -1, mr: 'auto' }}
         >
           Quick export
         </Button>

@@ -278,7 +278,7 @@ export function Bin() {
           set={(command, input) => void setView(command, input)}
         />
       </PanelBar>
-      <Stack spacing={0.5} sx={{ px: 1.5, pb: 1 }}>
+      <Stack spacing={0.5} sx={{ px: 2, pb: 1 }}>
         <TextField
           size="small"
           placeholder="Search"
@@ -320,7 +320,7 @@ export function Bin() {
           direction="row"
           role="group"
           aria-label="Sort by"
-          sx={{ px: 1.5, overflow: 'hidden', flexShrink: 0 }}
+          sx={{ px: 2, overflow: 'hidden', flexShrink: 0 }}
         >
           {columns.map((c) => (
             <ButtonBase
@@ -376,8 +376,8 @@ export function Bin() {
             overflow: 'auto',
             position: 'relative',
             outline: 'none',
-            px: 1,
-            pb: 1,
+            px: 1.5,
+            pb: 1.5,
             ...(grid && {
               display: 'grid',
               gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${panel?.view.iconSize ?? 110}px), 1fr))`,
@@ -387,7 +387,7 @@ export function Bin() {
           }}
         >
           {!shown.length && (
-            <Typography variant="caption" color="text.secondary" sx={{ px: 1 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ px: 0.5 }}>
               {search ? 'Nothing matches' : 'Choose files or drop them here'}
             </Typography>
           )}

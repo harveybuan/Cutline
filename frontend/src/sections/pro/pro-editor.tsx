@@ -3,6 +3,7 @@
 
 import type { ReactNode } from 'react';
 import type { Project } from '../studio/types';
+import type { Size } from './pro-workspaces';
 import type { PanelDo } from './pro-panel-actions';
 import type { PanelId, Arrangement } from './pro-panels';
 import type { Playback } from '../discovery/view/youtube-browser';
@@ -11,8 +12,11 @@ import { useRef, useState, useEffect } from 'react';
 
 import { Box, Alert, Stack, Button, Snackbar, Typography } from '@mui/material';
 
+import { Edge } from 'src/ui/edge';
+
 import { nowIn } from './pro-panel-actions';
 import { Panels } from './pro-panels-view';
+import { clamp } from './pro-workspaces';
 import { step, openIn, visible, groupOf, showPanel, otherSide, closePanel } from './pro-panels';
 import { Bin } from './pro-bin';
 import { Mixer } from './pro-mixer';
@@ -38,7 +42,7 @@ import { TimecodePanel } from './pro-timecode';
 import { ReferenceMonitor } from './pro-reference';
 import { Notes, MetadataPanel } from './pro-metadata';
 import { ShortcutEditor } from './pro-shortcuts';
-import { Edge, useLayout, WorkspaceMenu } from './pro-workspaces-menu';
+import { useLayout, WorkspaceMenu } from './pro-workspaces-menu';
 import { GraphicsPanel } from './pro-graphics';
 import { HistoryPanel } from './pro-history';
 import { Browse } from './pro-browse';
@@ -78,7 +82,11 @@ const BODIES: Record<Exclude<PanelId, 'youtube' | 'source' | 'script'>, () => Re
   scopes: () => <Scopes />,
   reference: () => <ReferenceMonitor />,
   timecode: () => <TimecodePanel />,
-  notes: () => <Notes />,
+  notes: () => (
+    <Box sx={{ height: 1, overflow: 'auto', pt: 2 }}>
+      <Notes />
+    </Box>
+  ),
   media2: () => <Bin />,
   media3: () => <Bin />,
   learn: () => <Learn />,
@@ -250,8 +258,12 @@ export function ProEditor({ project, paths, leave, onSaved, paused, compact }: P
   const leftWidth = wide(layout.leftWidth, 'clamp(230px, 20vw, 340px)');
   const rightWidth = wide(layout.rightWidth, 'clamp(290px, 23vw, 400px)');
   const timeline = layout.timeline ? `min(${layout.timeline}px, 70%)` : 'clamp(240px, 38%, 480px)';
-  const widthOf = (label: string) => (edge: HTMLElement) =>
-    edge.parentElement?.querySelector(`[data-area="${label}"]`)?.getBoundingClientRect().width ?? 0;
+  const sizeOf = (label: string, way: 'width' | 'height') => (edge: HTMLElement) =>
+    edge.parentElement?.querySelector(`[data-area="${label}"]`)?.getBoundingClientRect()[way] ?? 0;
+  const resize = (size: Size) => ({
+    set: (pixels: number) => change({ [size]: clamp(size, pixels) }),
+    reset: () => change({ [size]: 0 }),
+  });
   return (
     <Stack sx={{ height: 1 }}>
       <MenuBar
@@ -321,7 +333,7 @@ export function ProEditor({ project, paths, leave, onSaved, paused, compact }: P
             shownStage === 'youtube' ? (
               <BrowserTools />
             ) : (
-              <Typography variant="caption" color="text.secondary" sx={{ px: 1.5 }}>
+              <Typography variant="caption" color="text.secondary" noWrap sx={{ pl: 1, pr: 2 }}>
                 {sequence && sequence.settings.width + ' × ' + sequence.settings.height}
               </Typography>
             )
@@ -358,46 +370,33 @@ export function ProEditor({ project, paths, leave, onSaved, paused, compact }: P
         </Box>
         {hasLeft && (
           <Edge
-            size="leftWidth"
             label="Width of the left panel"
-            from={widthOf('Library')}
+            side="left"
+            at={leftWidth}
+            end={timeline}
             grow={1}
-            set={(leftWidth) => change({ leftWidth })}
-            sx={{
-              position: 'absolute',
-              top: 0,
-              bottom: `calc(${timeline})`,
-              left: leftWidth,
-              width: 5,
-            }}
+            from={sizeOf('Library', 'width')}
+            {...resize('leftWidth')}
           />
         )}
         {hasRight && (
           <Edge
-            size="rightWidth"
             label="Width of the right panel"
-            from={widthOf('Adjustments')}
+            side="right"
+            at={rightWidth}
+            end={timeline}
             grow={-1}
-            set={(rightWidth) => change({ rightWidth })}
-            sx={{
-              position: 'absolute',
-              top: 0,
-              bottom: `calc(${timeline})`,
-              right: rightWidth,
-              width: 5,
-            }}
+            from={sizeOf('Adjustments', 'width')}
+            {...resize('rightWidth')}
           />
         )}
         <Edge
-          size="timeline"
           label="Height of the timeline"
-          from={(edge) =>
-            edge.parentElement?.querySelector('[data-area="Timeline"]')?.getBoundingClientRect()
-              .height ?? 0
-          }
+          side="bottom"
+          at={timeline}
           grow={-1}
-          set={(height) => change({ timeline: height })}
-          sx={{ position: 'absolute', left: 0, right: 0, bottom: `calc(${timeline})`, height: 5 }}
+          from={sizeOf('Timeline', 'height')}
+          {...resize('timeline')}
         />
       </Box>
       {floats.map((id) => (

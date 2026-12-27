@@ -197,7 +197,7 @@ export function Multicam() {
       role="group"
       aria-label="Camera angles. Keys 1 to 9 choose a camera."
       onKeyDown={keys}
-      sx={{ ...panel, p: 1 }}
+      sx={{ ...panel, p: 2 }}
     >
       {inspect?.clip && <Angles inspect={inspect} onPick={pick} />}
       <Button

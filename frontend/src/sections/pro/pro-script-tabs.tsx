@@ -26,7 +26,7 @@ export function ScriptTabs({
       role="tablist"
       aria-label="Open scripts"
       direction="row"
-      sx={{ flexShrink: 0, overflowX: 'auto', px: 1, borderBottom: 1, borderColor: 'divider' }}
+      sx={{ flexShrink: 0, overflowX: 'auto', px: 0.5, borderBottom: 1, borderColor: 'divider' }}
     >
       {tabs.map((item, at) => (
         <ButtonBase

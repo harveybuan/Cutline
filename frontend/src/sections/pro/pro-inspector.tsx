@@ -223,7 +223,7 @@ function EffectBlock({
   const built = info?.path === '';
   return (
     <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
-      <Stack direction="row" alignItems="center" sx={{ px: 1 }}>
+      <Stack direction="row" alignItems="center" sx={{ pl: 1.5, pr: 1 }}>
         <ButtonBase
           aria-expanded={open}
           onClick={() => setOpen(!open)}

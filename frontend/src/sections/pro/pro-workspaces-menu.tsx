@@ -1,5 +1,5 @@
-// The layout menu, the edges that can be dragged, and keeping both in storage.
-import type { Size, Layout, Stored } from './pro-workspaces';
+// The layout menu, and keeping the layout and its sizes in storage.
+import type { Layout, Stored } from './pro-workspaces';
 
 import { useState, useEffect } from 'react';
 
@@ -14,7 +14,7 @@ import { Icon } from 'src/ui/icon';
 
 import { Sheet } from '../studio/studio-controls';
 import { PANELS } from './pro-panels';
-import { load, clamp, choose, saveAs, remove, BUILT_IN, original } from './pro-workspaces';
+import { load, choose, saveAs, remove, BUILT_IN, original } from './pro-workspaces';
 
 const KEY = 'cutline.full-editor.layout';
 
@@ -28,67 +28,6 @@ export function useLayout() {
   const change = (part: Partial<Layout>) =>
     set((old) => ({ ...old, current: { ...old.current, ...part } }));
   return { stored, set, change };
-}
-
-/**
- * An edge between two areas. Dragging or the arrow keys change a size in pixels. `from` reads the
- * size on screen, because a size of 0 means the window decides it.
- */
-export function Edge({
-  size,
-  label,
-  from,
-  grow,
-  set,
-  sx,
-}: {
-  size: Size;
-  label: string;
-  from: (edge: HTMLElement) => number;
-  /** 1 when moving right or down makes it bigger, -1 when smaller. */
-  grow: 1 | -1;
-  set: (pixels: number) => void;
-  sx: Record<string, unknown>;
-}) {
-  const across = size === 'timeline';
-  const move = (start: number) => (amount: number) => set(clamp(size, start + amount * grow));
-  return (
-    <Box
-      role="separator"
-      tabIndex={0}
-      aria-label={label}
-      aria-orientation={across ? 'horizontal' : 'vertical'}
-      onPointerDown={(event: React.PointerEvent<HTMLElement>) => {
-        event.preventDefault();
-        const edge = event.currentTarget;
-        const at = across ? event.clientY : event.clientX;
-        const to = move(from(edge));
-        edge.setPointerCapture(event.pointerId);
-        const drag = (e: PointerEvent) => to((across ? e.clientY : e.clientX) - at);
-        const stop = () => {
-          edge.removeEventListener('pointermove', drag);
-          edge.removeEventListener('lostpointercapture', stop);
-        };
-        edge.addEventListener('pointermove', drag);
-        edge.addEventListener('lostpointercapture', stop);
-      }}
-      onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => {
-        const step = across
-          ? { ArrowDown: 16, ArrowUp: -16 }[event.key]
-          : { ArrowRight: 16, ArrowLeft: -16 }[event.key];
-        if (!step) return;
-        event.preventDefault();
-        move(from(event.currentTarget))(step);
-      }}
-      sx={{
-        zIndex: 2,
-        touchAction: 'none',
-        cursor: across ? 'row-resize' : 'col-resize',
-        '&:hover, &:focus-visible': { bgcolor: 'primary.main', outline: 'none' },
-        ...sx,
-      }}
-    />
-  );
 }
 
 export function WorkspaceMenu({
