@@ -136,7 +136,8 @@ pub fn find(sound: &[Sound], chat: &[f64], heard: &[(f64, Reactions)]) -> Vec<Mo
         };
         match found.last_mut() {
             Some(old) if time - old.time < APART => {
-                if moment.score > old.score {
+                // Clearly more, or the first one stays: the seconds after a peak score alike.
+                if moment.score > old.score + 1. {
                     *old = moment;
                 }
             }
