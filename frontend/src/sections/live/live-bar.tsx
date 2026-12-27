@@ -225,13 +225,15 @@ function Card({
   );
 }
 
+/** Decibels from the top of the graph to its bottom. Speech changes by about ten. */
+const RANGE = 28;
 /** How loud the last minutes were, with the moments in it. */
 function SoundGraph() {
   const { graph, moments, recording } = useLive();
   const { From, Levels } = graph;
   if (Levels.length < 10 || !recording) return null;
   const top = Math.max(-20, ...Levels);
-  const high = (db: number) => Math.max(1.5, ((db + 55) / (top + 55)) * 30);
+  const high = (db: number) => Math.max(1.5, ((db - top + RANGE) / RANGE) * 28);
   const x = (time: number) => ((time - From) / SHOWN) * 100 + '%';
   const near = moments.filter((m) => m.Time >= From);
   const inside = (time: number) => near.some((m) => time >= m.Start && time < m.End);
@@ -239,7 +241,7 @@ function SoundGraph() {
     <Box
       role="img"
       aria-label="Loudness of the last three minutes"
-      sx={{ position: 'relative', height: 34, mx: 2, mb: 0.75 }}
+      sx={{ position: 'relative', height: 44, mx: 2, mb: 0.75 }}
     >
       <Box component="svg" sx={{ width: 1, height: 1, display: 'block' }}>
         {Levels.map((db, i) => (
@@ -247,7 +249,7 @@ function SoundGraph() {
             component="rect"
             key={i}
             x={x(From + i)}
-            y={32 - high(db)}
+            y={44 - high(db)}
             width={0.38 + '%'}
             height={high(db)}
             sx={{
@@ -264,12 +266,13 @@ function SoundGraph() {
           sx={{
             position: 'absolute',
             top: 0,
-            left: x(m.Time),
-            pl: 0.5,
+            // Near the end the name goes to the left of its line.
+            ...(m.Time - From > SHOWN - 30
+              ? { right: `calc(100% - ${x(m.Time)})`, pr: 0.5, borderRight: '1px solid' }
+              : { left: x(m.Time), pl: 0.5, borderLeft: '1px solid' }),
             fontSize: 10,
             lineHeight: '12px',
             whiteSpace: 'nowrap',
-            borderLeft: '1px solid',
             borderColor: 'primary.main',
             color: 'primary.main',
           }}
