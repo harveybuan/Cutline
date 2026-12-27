@@ -578,6 +578,26 @@ impl Recording {
         let picture = pour(cmd, data)?;
         Ok((self.judge(heard, sounds, start, end), picture))
     }
+    /// The plain sound of a range for the speech model. A second more at both ends, where there is
+    /// one, keeps the first and the last word whole. Also says where it begins.
+    pub fn sound(&self, start: f64, end: f64) -> Outcome<(Vec<u8>, f64)> {
+        self.check(start, end, 300.)?;
+        let (from, to) = self.span();
+        let (start, end) = ((start - 1.).max(from), (end + 1.).min(to));
+        let (files, first) = self.open(start, end)?;
+        let mut cmd = ffmpeg();
+        cmd.args(["-f", "mpegts", "-i", "pipe:0"])
+            .args(["-af", "aresample=async=1:first_pts=0"])
+            .args(["-ss", &format!("{:.3}", (start - first).max(0.))])
+            .args(["-t", &format!("{:.3}", end - start)])
+            .args(plain_sound());
+        match feed(cmd, files) {
+            Err(e) if e.contains("not contain any stream") => {
+                Err("There is no sound there.".into())
+            }
+            other => Ok((other?, start)),
+        }
+    }
     /// Compare a range with the ten minutes before it, and say where to cut.
     fn judge(&self, heard: Heard, sounds: Vec<Named>, start: f64, end: f64) -> Listened {
         let (from, fine) = self.curve();

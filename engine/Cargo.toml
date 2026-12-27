@@ -26,6 +26,8 @@ filmcraft-platform = { git = "https://github.com/storytold/filmcraft", rev = "61
 filmcraft-audio-dsp = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
 filmcraft-media = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
 filmcraft-frame = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+# The same speech library the engine uses, to write down sound that belongs to no project.
+craft-asr = { git = "https://github.com/storytold/craft-libs", rev = "52b9746cbc2f5e2952f63bedda247643cd0614fa", features = ["candle"] }
 filmcraft-time = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
 # The GPU crate leaves the choice of a graphics system to the program. Without one it draws nothing.
 wgpu = { version = "30", default-features = false, features = ["metal", "wgsl"] }

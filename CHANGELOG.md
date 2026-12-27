@@ -7,7 +7,8 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 ### Added
 
 - **Live clips**: watch Twitch or a YouTube live stream on the stage, record it, and cut clips while it goes on. A small model on your Mac recognises laughter, cheering, shouting and more; Cutline marks those moments and jumps in sound or chat, cuts in a pause or on the beat, and can save strong ones by itself over the whole stream. It goes on when a stream breaks off. Needs Streamlink.
-- **An agent that watches live**: one click starts Claude Code, Codex or OpenCode on the recording, with six new tools to wait for moments, listen, look, read chat and save clips. A part in which nothing happens is not saved.
+- **Know what is said in a live stream**: turn on speech to text and every moment quotes the words at its peak. Agents can read what was said, to choose, cut and name clips better. It runs on your Mac with a Whisper model that you download once.
+- **An agent that watches live**: one click starts Claude Code, Codex or OpenCode on the recording, with seven new tools to wait for moments, listen, look, read chat and speech, and save clips. A part in which nothing happens is not saved.
 - **The terminal can be made wider or narrower** by dragging its left edge, or with the arrow keys once the edge has focus. The width is remembered. A double-click or Enter goes back to the usual width, and the same now works on the edges between the panels.
 
 ### Changed

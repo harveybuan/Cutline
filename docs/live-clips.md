@@ -42,7 +42,13 @@ A score of 3 is a moment and 5 is strong. Only strong moments that can be heard 
 
 `listen_to_live` lets any agent that speaks MCP (Claude Code, Codex, OpenCode or another) listen to a part of the recording. It returns the recognised sounds with their times, the loudness of every second, hits, pauses, the beat when there is music, whether anything stands out, and where to cut: on the beat, or else in a pause. `save_live_clip` refuses a part in which nothing stands out, unless the agent names what can be seen or read there.
 
-The model is [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) by Google (Apache-2.0, 521 sounds, 4 MB). It is part of the app, needs no account or connection, and takes about a sixtieth of the time it listens to. It names sounds, it does not write down what is said.
+The model is [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) by Google (Apache-2.0, 521 sounds, 4 MB). It is part of the app, needs no account or connection, and takes about a sixtieth of the time it listens to. It names sounds; for words there is speech to text.
+
+### Speech to text
+
+It is off until you turn it on: the arrow beside **Record** → **Know what is said…**. You choose a Whisper model there and download it once (OpenAI's weights, from Hugging Face). It is the same model that the full editor uses for transcripts, so one that is already there is not downloaded again. The sound is written down on your Mac and never leaves it.
+
+The card of a moment then quotes the words nearest to its peak, and agents can use `read_live_speech` to read every sentence of a part with its time. A model can mishear, above all names and speech over music.
 
 ## How it works
 

@@ -5,7 +5,7 @@ import type { Moment, Recording } from '../live/live-moments';
 import type { Playback } from '../discovery/view/youtube-browser';
 
 import { need, words, number } from './agent-edits';
-import { read, saveClip } from '../live/live';
+import { read, words as wordsOf, saveClip } from '../live/live';
 import { covered } from '../live/live-moments';
 import { call } from '../studio/studio-api';
 
@@ -15,6 +15,7 @@ export const LIVE = [
   'listen_to_live',
   'look_at_live',
   'read_live_chat',
+  'read_live_speech',
   'save_live_clip',
 ];
 const LONGEST = 86400;
@@ -117,6 +118,7 @@ export async function performLive(
           }
         : 'Nothing is recorded. The user starts it with Record under a live stream.',
       saves_strong_moments_by_itself: read().save,
+      speech_to_text: read().speech ? 'on' : 'off',
     };
   }
   if (tool === 'wait_for_live_moments') {
@@ -157,6 +159,21 @@ export async function performLive(
     }
   }
   const now = await recorded();
+  if (tool === 'read_live_speech') {
+    if (!read().speech)
+      throw Error(
+        'Speech to text is off. The user turns it on with the arrow beside Record, under Know ' +
+          'what is said. Until then use listen_to_live and read_live_chat.'
+      );
+    const start = need(args, 'start', 0, LONGEST);
+    const end = need(args, 'end', 0, LONGEST);
+    const said = await wordsOf(start, end);
+    return {
+      language: said.Language,
+      said_by_strangers: said.Lines.map((l) => `${round(l.Start)}-${round(l.End)} ${l.Text}`),
+      note: 'A model wrote this down. Names and words can be wrong, above all over music.',
+    };
+  }
   if (tool === 'read_live_chat') {
     if (!now.Chat) throw Error('Chat is only read on Twitch. Use look_at_live.');
     const start = need(args, 'start', 0, LONGEST);

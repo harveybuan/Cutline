@@ -287,7 +287,7 @@ pub async fn agent_start(app: AppHandle, cols: u16, rows: u16) -> Outcome<u64> {
 /// nothing that a stranger wrote can end up in the shell.
 const WATCH: &str = "Clip the live stream that Cutline is recording. Call get_live_stream, then \
 wait_for_live_moments again and again until the recording ends. Judge each moment with \
-listen_to_live, look_at_live and read_live_chat, and keep the ones worth sharing with \
+listen_to_live, read_live_speech, look_at_live and read_live_chat, and keep the ones worth sharing with \
 save_live_clip, cut where listen_to_live suggests, so that they tell the whole story, and with \
 a short name. Skip weak ones. At the end, list \
 the clips you kept and why.";

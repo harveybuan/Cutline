@@ -13,6 +13,8 @@ export type Moment = {
   /** What was recognised: laughter, cheering, shouting and so on. */
   Sounds: string[];
 };
+/** What was said between two pauses. */
+export type Line = { Start: number; End: number; Text: string };
 export type Saved = { Path: string; Name: string; Start: number; End: number };
 export type Recording = {
   Site: 'twitch' | 'youtube';
@@ -51,6 +53,12 @@ export function reasons(m: Moment): string[] {
   if (m.Chat >= 3 && times >= 1.5) found.push(`Chat ×${times.toFixed(times < 10 ? 1 : 0)}`);
   if (m.Louder >= 4) found.push(`+${m.Louder} dB`);
   return found;
+}
+/** The words nearest to the peak of a moment, short enough for its card. */
+export function quoteOf(lines: Line[], time: number): string {
+  const far = (l: Line) => Math.max(l.Start - time - 5, time - l.End, 0);
+  const [best] = [...lines].sort((a, b) => far(a) - far(b));
+  return best ? best.Text : '';
 }
 /** Hours only when there are some. */
 export function clockOf(seconds: number): string {

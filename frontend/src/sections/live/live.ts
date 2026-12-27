@@ -1,9 +1,9 @@
 // The live recording as the page knows it. The recording itself runs in the host.
-import type { Saved, Moment, Recording } from './live-moments';
+import type { Line, Saved, Moment, Recording } from './live-moments';
 
 import { useSyncExternalStore } from 'react';
 
-import { due, covered, clipName } from './live-moments';
+import { due, covered, quoteOf, clipName } from './live-moments';
 import { call, desktop, errorText } from '../studio/studio-api';
 
 export type Site = 'youtube' | 'twitch';
@@ -16,6 +16,8 @@ type Wishes = {
   save: boolean;
   /** The user has read what may be recorded. */
   agreed: boolean;
+  /** The model that writes down what is said. Empty when that is off. */
+  speech: string;
 };
 export type Graph = { From: number; Levels: number[] };
 /** Seconds in the graph. */
@@ -26,6 +28,8 @@ type State = Wishes & {
   moments: Moment[];
   /** Loudness of the last seconds, in decibels. */
   graph: Graph;
+  /** What was said at a moment, by its time. */
+  quotes: Record<number, string>;
   /** Clips being cut at the moment. */
   saving: number;
   error: string;
@@ -49,6 +53,7 @@ export function readWishes(raw: string | null): Wishes {
     record: agreed && found.record === true,
     save: found.save === true,
     agreed,
+    speech: typeof found.speech === 'string' ? found.speech : '',
   };
 }
 let state: State = {
@@ -57,6 +62,7 @@ let state: State = {
   recording: null,
   moments: [],
   graph: { From: 0, Levels: [] },
+  quotes: {},
   saving: 0,
   error: '',
 };
@@ -79,11 +85,37 @@ export const chooseSite = (site: Site) => state.site !== site && set({ site });
 export const dismissError = () => set({ error: '' });
 export function wish(change: Partial<Wishes>) {
   set(change);
-  const { minutes, record, save, agreed } = state;
+  const { minutes, record, save, agreed, speech } = state;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ minutes, record, save, agreed }));
+    localStorage.setItem(KEY, JSON.stringify({ minutes, record, save, agreed, speech }));
   } catch {
     // Without storage the choice still holds until the app closes.
+  }
+}
+
+export type Speech = { Language: string; Lines: Line[] };
+export const words = (start: number, end: number) =>
+  call<Speech>('live_words', { start, end, model: state.speech });
+/** Write down one moment after the other, the newest first. A stream finds them faster than that
+ * only for a while. */
+let writing = false;
+async function quote() {
+  if (writing || !state.speech) return;
+  writing = true;
+  try {
+    for (;;) {
+      const next = [...state.moments]
+        .reverse()
+        .find((m) => !(m.Time in state.quotes) && m.Start >= (state.recording?.From ?? Infinity));
+      if (!next || !state.speech) return;
+      const text = await words(next.Start, next.End)
+        .then((said) => quoteOf(said.Lines, next.Time))
+        // Without words the card still says what was heard.
+        .catch(() => '');
+      set({ quotes: { ...state.quotes, [next.Time]: text } });
+    }
+  } finally {
+    writing = false;
   }
 }
 
@@ -104,6 +136,7 @@ async function follow() {
       ? await call<Graph>('live_graph', { seconds: SHOWN }).catch(() => state.graph)
       : { From: 0, Levels: [] };
     set({ recording, moments, graph });
+    void quote();
     if (over) return;
     if (state.save && recording)
       for (const m of due(moments, recording.Clips, tried)) {
@@ -121,7 +154,7 @@ export async function start() {
     const recording = await call<Recording>('live_start', { minutes: state.minutes });
     tried = new Set();
     round = 0;
-    set({ recording, moments: [], graph: { From: 0, Levels: [] }, error: '' });
+    set({ recording, moments: [], quotes: {}, graph: { From: 0, Levels: [] }, error: '' });
     clearTimeout(timer);
     timer = setTimeout(follow, 500);
   } catch (e) {

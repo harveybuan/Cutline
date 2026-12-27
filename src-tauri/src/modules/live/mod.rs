@@ -5,6 +5,7 @@ pub mod domain;
 pub mod moments;
 pub mod recording;
 pub mod sound;
+pub mod speech;
 #[cfg(test)]
 mod tests;
 pub mod yamnet;
