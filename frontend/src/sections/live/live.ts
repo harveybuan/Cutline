@@ -1,0 +1,149 @@
+// The live recording as the page knows it. The recording itself runs in the host.
+import type { Saved, Moment, Recording } from './live-moments';
+
+import { useSyncExternalStore } from 'react';
+
+import { due, clipName } from './live-moments';
+import { call, desktop, errorText } from '../studio/studio-api';
+
+export type Site = 'youtube' | 'twitch';
+type Wishes = {
+  /** How many minutes of a stream are kept. */
+  minutes: number;
+  /** Record a stream as soon as it is open. */
+  record: boolean;
+  /** Save strong moments without asking. */
+  save: boolean;
+  /** The user has read what may be recorded. */
+  agreed: boolean;
+};
+type State = Wishes & {
+  site: Site;
+  recording: Recording | null;
+  moments: Moment[];
+  /** Clips being cut at the moment. */
+  saving: number;
+  error: string;
+};
+const KEY = 'cutline.live';
+export const LENGTHS = [30, 120, 480];
+
+/** Anything odd in storage falls back. */
+export function readWishes(raw: string | null): Wishes {
+  let found: Partial<Record<keyof Wishes, unknown>> = {};
+  try {
+    found = JSON.parse(raw ?? '{}') ?? {};
+  } catch {
+    // Damaged storage: start over.
+  }
+  const agreed = found.agreed === true;
+  return {
+    minutes: LENGTHS.find((n) => n === found.minutes) ?? 120,
+    record: agreed && found.record === true,
+    save: found.save === true,
+    agreed,
+  };
+}
+let state: State = {
+  ...readWishes(typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY)),
+  site: 'youtube',
+  recording: null,
+  moments: [],
+  saving: 0,
+  error: '',
+};
+const listeners = new Set<() => void>();
+const set = (change: Partial<State>) => {
+  state = { ...state, ...change };
+  listeners.forEach((fn) => fn());
+};
+export const read = () => state;
+export const useLive = () =>
+  useSyncExternalStore(
+    (fn) => {
+      listeners.add(fn);
+      return () => void listeners.delete(fn);
+    },
+    read,
+    read
+  );
+export const chooseSite = (site: Site) => state.site !== site && set({ site });
+export const dismissError = () => set({ error: '' });
+export function wish(change: Partial<Wishes>) {
+  set(change);
+  const { minutes, record, save, agreed } = state;
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ minutes, record, save, agreed }));
+  } catch {
+    // Without storage the choice still holds until the app closes.
+  }
+}
+
+export const running = (r: Recording | null) => !!r && r.Ended === null;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let round = 0;
+/** Moments the app has tried to save by itself. One that failed is not tried for ever. */
+let tried = new Set<number>();
+async function follow() {
+  timer = undefined;
+  try {
+    const recording = await call<Recording | null>('live_state');
+    const over = !running(recording);
+    // Finding moments reads the whole recording, so that happens less often.
+    round += 1;
+    const moments = over || round % 3 === 1 ? await call<Moment[]>('live_moments') : state.moments;
+    set({ recording, moments });
+    if (over) return;
+    if (state.save && recording)
+      for (const m of due(moments, recording.Clips, tried)) {
+        tried.add(m.Time);
+        await saveClip(m.Start, m.End, clipName(m)).catch(() => {});
+      }
+  } catch {
+    // The next round asks again.
+  }
+  timer ??= setTimeout(follow, 1500);
+}
+export async function start() {
+  if (running(state.recording)) return;
+  try {
+    const recording = await call<Recording>('live_start', { minutes: state.minutes });
+    tried = new Set();
+    round = 0;
+    set({ recording, moments: [], error: '' });
+    clearTimeout(timer);
+    timer = setTimeout(follow, 500);
+  } catch (e) {
+    set({ error: errorText(e) });
+  }
+}
+export const stop = () => call('live_stop').catch(() => {});
+
+export async function saveClip(from: number, to: number, name: string): Promise<Saved> {
+  set({ saving: state.saving + 1 });
+  try {
+    const saved = await call<Saved>('live_clip', { start: from, end: to, name });
+    const { recording } = state;
+    if (recording && !recording.Clips.some((c) => c.Path === saved.Path))
+      set({ recording: { ...recording, Clips: [...recording.Clips, saved] } });
+    return saved;
+  } finally {
+    set({ saving: state.saving - 1 });
+  }
+}
+/** For the user, who sees what went wrong. An agent gets the reason as an answer. */
+export const keepClip = (from: number, to: number, name: string) =>
+  saveClip(from, to, name).catch((e) => set({ error: errorText(e) }));
+export async function saveWhole() {
+  set({ saving: state.saving + 1 });
+  try {
+    await call('live_whole');
+    set({ recording: await call<Recording | null>('live_state') });
+  } catch (e) {
+    set({ error: errorText(e) });
+  } finally {
+    set({ saving: state.saving - 1 });
+  }
+}
+// After the page was loaded again, a recording may still be running.
+if (desktop()) void follow();

@@ -11,6 +11,7 @@ Everything needed to build, test, package and hack on Cutline. For the architect
 | Rust (stable) | Install via [rustup](https://rustup.rs/). Workspace root `Cargo.toml` builds the `cutline` crate in `src-tauri/`. |
 | Node.js 20+ and Corepack | Yarn 1.22.22 is pinned in `frontend/package.json` (`packageManager`). Corepack ships with Node. |
 | FFmpeg + FFprobe | `brew install ffmpeg`. Cutline resolves them beside the executable, then `/opt/homebrew/bin`, `/usr/local/bin`, then `PATH`. |
+| Streamlink (optional) | `brew install streamlink`. Only for recording live streams; found in the same places as FFmpeg. |
 | Optional agents | Claude Code, Codex and/or OpenCode installed and authenticated on your Mac for the Terminal buttons. |
 | Optional Google OAuth client | Only needed to try the implemented-but-unverified publishing flow. Never committed. |
 
@@ -68,14 +69,14 @@ Without the Tauri host, native commands fail and desktop features are unavailabl
 Run from the repository root (after `source scripts/env.sh`):
 
 ```sh
-# Rust (72 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
+# Rust (83 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
 cargo test --workspace
 
 # Rust formatting and lints
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
-# Frontend (234 tests), then types and lint
+# Frontend (242 tests), then types and lint
 (cd frontend && node --test tests/*.test.mjs)
 (cd frontend && corepack yarn typecheck && corepack yarn lint)
 

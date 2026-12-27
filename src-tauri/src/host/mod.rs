@@ -7,6 +7,7 @@ mod floats;
 mod help;
 mod jobs;
 mod library;
+mod live;
 mod menu;
 use crate::{
     modules::projects::infrastructure::Store,
@@ -22,6 +23,7 @@ pub struct Desktop {
     pub jobs: jobs::Jobs,
     pub agents: agent::Agents,
     pub engine: engine::Engine,
+    pub live: live::Live,
 }
 impl Desktop {
     pub fn store(&self) -> Outcome<Store> {
@@ -50,6 +52,7 @@ pub fn run() {
         Box::new(tauri::generate_handler![
             browser::page_top,
             browser::place_browser,
+            browser::browser_site,
             browser::browser_state,
             browser::browser_action,
             browser::browser_open,
@@ -94,6 +97,15 @@ pub fn run() {
             library::pick_media,
             library::find_original,
             library::save_graphic,
+            live::live_start,
+            live::live_stop,
+            live::live_state,
+            live::live_moments,
+            live::live_chat,
+            live::live_look,
+            live::live_clip,
+            live::live_whole,
+            live::live_reveal,
             jobs::cancel,
             jobs::progress,
             jobs::export_media,
@@ -114,6 +126,7 @@ pub fn run() {
                 jobs: jobs::Jobs::default(),
                 agents: agent::Agents::default(),
                 engine: engine::Engine::default(),
+                live: live::Live::default(),
             });
             // The editor works without agents, so a failure here must not stop it.
             if let Err(e) = agent::listen(app.handle()) {
@@ -160,7 +173,10 @@ pub fn run() {
                 event: WindowEvent::Destroyed,
                 ..
             } if label == "workspace" => floats::close_all(app),
-            tauri::RunEvent::Exit => app.state::<Desktop>().engine.stop(),
+            tauri::RunEvent::Exit => {
+                app.state::<Desktop>().live.stop();
+                app.state::<Desktop>().engine.stop()
+            }
             _ => {}
         });
 }

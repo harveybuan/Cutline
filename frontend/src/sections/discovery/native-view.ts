@@ -1,6 +1,8 @@
-// YouTube runs in a separate native view with no access to the project. It is laid over an empty
+// YouTube and Twitch each run in a separate native view with no access to the project. It is laid over an empty
 // box on the stage, so this hook keeps the view and its box in step.
 import type { RefObject } from 'react';
+
+import type { Site } from '../live/live';
 
 import { useEffect } from 'react';
 
@@ -11,11 +13,14 @@ let queue = Promise.resolve();
 
 export function useNativeView(
   box: RefObject<HTMLDivElement | null>,
+  site: Site,
   onError: (message: string) => void
 ) {
   useEffect(() => {
     const el = box.current;
     if (!el) return undefined;
+    // The other site was hidden just before, in the same queue.
+    queue = queue.then(() => call('browser_site', { site })).catch(() => {});
     let shown = false;
     let last = '';
     const where = () => {
@@ -56,5 +61,5 @@ export function useNativeView(
       observer.disconnect();
       place(false);
     };
-  }, [box, onError]);
+  }, [box, site, onError]);
 }

@@ -5,7 +5,7 @@ Thanks for considering a contribution! Cutline is an early public alpha and ther
 ## Ground rules
 
 - **Be kind and constructive.** Read [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
-- **Originals only.** Cutline does not download, extract or stream-rip YouTube media. Pull requests adding YouTube downloading/extraction will not be accepted.
+- **Originals only.** Cutline does not download or extract YouTube videos, Shorts or past broadcasts, nor Twitch VODs and clips. Pull requests adding that will not be accepted. The one exception is a stream that is live while the user watches it: the user, never an agent, can record it after confirming that they may (see [`docs/live-clips.md`](docs/live-clips.md)).
 - **Agents cannot upload.** Do not add MCP tools or agent pathways that publish or upload. Uploading is a deliberate, user-driven action in the UI.
 - **No secrets or personal state.** Never commit credentials, tokens, `.env` files, personal project files, `.claude/`, `.harness-mem/`, `.build/`, build outputs or logs.
 - **Keep it local-first.** Editing, project saving and export should keep working without an account or network.

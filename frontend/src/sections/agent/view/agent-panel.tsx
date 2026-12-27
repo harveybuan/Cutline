@@ -26,12 +26,15 @@ export function AgentPanel({
   open,
   width,
   onWidth,
+  watch,
   close,
 }: {
   open: boolean;
   width: number;
   /** Pixels, or 0 to let the window decide. */
   onWidth: (pixels: number) => void;
+  /** Start this agent with the task of watching the live recording. A new object asks again. */
+  watch?: { agent: string };
   close: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -136,12 +139,12 @@ export function AgentPanel({
     if (session.current === undefined) begin.current();
     else terminal.current?.term.focus();
   }, [open]);
-  const launch = async (agent: string) => {
+  const launch = async (agent: string, live = false) => {
     fail('');
     terminal.current?.term.focus();
     const at = Date.now();
     try {
-      await call('agent_launch', { id: session.current, agent });
+      await call('agent_launch', { id: session.current, agent, live });
     } catch (e) {
       fail(errorText(e));
       return;
@@ -152,6 +155,19 @@ export function AgentPanel({
         fail('Nothing yet. macOS may be asking if Cutline can open files. Look for its window.');
     }, 8000);
   };
+
+  const run = useRef(launch);
+  run.current = launch;
+  const asked = useRef(watch);
+  useEffect(() => {
+    if (!watch || !open || !running || asked.current === watch) return undefined;
+    // A shell that has just opened is still reading the user's setup.
+    const timer = setTimeout(() => {
+      asked.current = watch;
+      void run.current(watch.agent, true);
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [watch, open, running]);
 
   return (
     <Stack

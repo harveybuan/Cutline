@@ -34,6 +34,7 @@ import { withClips } from '../../editor/editor-timeline';
 import { ProEditor } from '../../pro/pro-editor';
 import { filesOver, filesDropped } from '../../pro/pro-files-drop';
 import { ExportPanel } from '../../pro/pro-export';
+import { LiveButton } from '../../live/live-bar';
 import { AgentPanel } from '../../agent/view/agent-panel';
 import { crowded, widthIn, keepWidth, storedWidth } from '../../agent/terminal-width';
 import { Sheet, Action, LinkField } from '../studio-controls';
@@ -95,6 +96,7 @@ export function Studio() {
   const [modal, show] = useState<Modal>('');
   const [clock] = useState(() => new EditorClock());
   const [agentOpen, showAgent] = useState(false);
+  const [watch, askWatch] = useState<{ agent: string }>();
   const [chosenWidth, chooseWidth] = useState(storedWidth);
   const room = useRoom();
   const agentWidth = widthIn(chosenWidth, room);
@@ -428,6 +430,36 @@ export function Studio() {
     ];
     return () => events.forEach((u) => u.then((f) => f()).catch(() => {}));
   }, []);
+  /** Put a clip of a live recording into the edit. The stream stays on the stage. */
+  const takeClip = async (path: string) => {
+    if (isFull.current) {
+      await importIntoFull('file.import', { paths: [path] });
+      return 'Media';
+    }
+    const file = await importFile(undefined, undefined, path);
+    setPaths((old) => ({ ...old, [file.Asset.Id]: file.Path }));
+    edit(appendAsset(latest.current, file.Asset));
+    return file.Asset.Id;
+  };
+  const takeLive = useRef((_: string) => {});
+  takeLive.current = (path) =>
+    void run('Importing', async () => {
+      await takeClip(path);
+      note('Added to the edit');
+    });
+  useEffect(() => {
+    const add = (event: Event) => takeLive.current((event as CustomEvent<string>).detail);
+    const look = (event: Event) => {
+      showAgent(true);
+      askWatch({ agent: (event as CustomEvent<string>).detail });
+    };
+    window.addEventListener('cutline-live-add', add);
+    window.addEventListener('cutline-watch', look);
+    return () => {
+      window.removeEventListener('cutline-live-add', add);
+      window.removeEventListener('cutline-watch', look);
+    };
+  }, []);
   const removeMedia = (id: string) => {
     const kept = p.Clips.filter((c) => c.AssetId !== id);
     edit(withClips({ ...p, Assets: p.Assets.filter((a) => a.Id !== id) }, kept));
@@ -561,6 +593,7 @@ export function Studio() {
     edit,
     restore,
     receive,
+    takeClip,
     reconnect: (file) => setPaths((old) => ({ ...old, [file.Asset.Id]: file.Path })),
     link,
     note,
@@ -750,6 +783,13 @@ export function Studio() {
           </Tooltip>
         </Stack>
         <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="flex-end">
+          <LiveButton
+            onOpen={() =>
+              full
+                ? window.dispatchEvent(new CustomEvent('cutline-panel', { detail: 'youtube' }))
+                : setMode('youtube')
+            }
+          />
           <Button
             color={full ? 'primary' : 'inherit'}
             variant={full ? 'soft' : 'text'}
@@ -842,6 +882,7 @@ export function Studio() {
             chooseWidth(next);
             keepWidth(next);
           }}
+          watch={watch}
           close={() => showAgent(false)}
         />
       </Stack>

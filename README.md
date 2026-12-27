@@ -52,7 +52,7 @@ Cutline brings three jobs into one local Mac app:
 2. **Edit, from quick cut to finished film** — start on a simple multitrack timeline, and open the same edit in the full editor when it needs effects, colour, keyframes, a sound mixer or captions.
 3. **Hand the busywork to an AI agent** — open a real terminal inside the app and let Claude Code, Codex or OpenCode edit the open project through Cutline's own MCP tools, while every change remains visible and undoable by hand.
 
-Cutline is **not a YouTube downloader**. YouTube clips are stored as references (video id + time range). To export, you link the original file you already own; Cutline verifies it, keeps the YouTube reference aligned, and never downloads or extracts media from YouTube. This is a deliberate product and legal choice, not a missing feature.
+Cutline is **not a YouTube downloader**. YouTube clips are stored as references (video id + time range). To export, you link the original file you already own; Cutline verifies it, keeps the YouTube reference aligned, and never downloads or extracts videos from YouTube. This is a deliberate product and legal choice, not a missing feature. The one exception is a stream that is live while you watch it: you can [record it](docs/live-clips.md) after confirming that you may.
 
 The app is local-first: projects live in a local SQLite database and autosave as you work; media stays in place on your disk; `.cutline` project packages carry `project.json` plus a `Media/` folder; and nothing is uploaded unless you explicitly start a YouTube upload yourself.
 
@@ -63,6 +63,13 @@ The app is local-first: projects live in a local SQLite database and autosave as
 - The stage has two modes: **YouTube** and **Your edit**. A real YouTube session runs in an isolated native child webview, with no API key required — search, browse and watch the actual YouTube site.
 - **Start clip / End clip** or **Add whole video** turn the moment you are watching into a clip on the timeline, with no dialog. Touching the timeline, ruler or play switches to the edit view.
 - YouTube clips look and behave like imported media: move, scale, animate, lay titles over them, and hear their sound through the edit. Cuts use two player views so playback can move across clips.
+
+### Live clips from Twitch and YouTube
+
+- Switch the stage to **Twitch**, or open a YouTube live stream, and press **Record**. Clips can be cut while the stream goes on.
+- Cutline marks moments where chat gets busier (Twitch) or the sound louder. Save one with a click, or let strong ones be saved by themselves.
+- **Agent** starts Claude Code, Codex or OpenCode in the terminal with the task of watching the recording and keeping the best moments.
+- Needs [Streamlink](https://streamlink.github.io/): `brew install streamlink`. Details and limits: [`docs/live-clips.md`](docs/live-clips.md).
 
 ### Built-in agent terminal + MCP tools
 
@@ -118,7 +125,7 @@ Everything it does, and what it does not, is in [`docs/full-editor.md`](docs/ful
 - A YouTube clip stays a reference until you link an original file for that source. Exporting requires every YouTube source to be linked.
 - If the original's duration differs from the YouTube reference by more than 1.5 s, Cutline asks for the offset (`Shift`) so the right moment stays aligned. Linking is confirmed, not guessed.
 - Linked originals are checked by SHA-256; a changed or wrong file with the same name is refused. Audio graphs for YouTube clips are built from the linked original, never faked.
-- **No YouTube downloading, extraction or stream ripping.**
+- **No downloading of YouTube videos, past broadcasts or Twitch VODs.** Only a stream that is live while you watch it can be recorded, by you and after you confirm that you may. See [live clips](docs/live-clips.md).
 
 ### Export and review
 
@@ -284,7 +291,7 @@ add a title at 1s, and show me the result without exporting.
 │   │   ├── pro/                    the full editor: panels, timeline, monitors, commands, export
 │   │   ├── agent/                  tool dispatcher (use-agent-tools.ts) and edit rules (agent-edits.ts)
 │   │   └── publishing/             export/review dialog
-│   ├── tests/                      Node test runner suites (234 tests)
+│   ├── tests/                      Node test runner suites (242 tests)
 │   └── scripts/icons.mjs           generates icon bundle before Next build
 ├── engine/                         editing engine of the full editor (`cutline-engine`, own workspace)
 ├── src-tauri/                      Tauri 2 app + Rust workspace member `cutline`
@@ -297,7 +304,7 @@ add a title at 1s, and show me the result without exporting.
 │       ├── export/                 FFmpeg filter graph, AppKit title rasteriser, render/capture
 │       ├── discovery/              YouTube URL/ID handling and browser helpers
 │       ├── publishing/             YouTube OAuth, Keychain vault, resumable upload
-│       └── agents/                 MCP protocol + canonical tools.json (24 tools)
+│       └── agents/                 MCP protocol + canonical tools.json (29 tools)
 ├── docs/                           architecture, full editor, agent tools, demo script, development notes, media
 ├── scripts/                        build environment, engine, licences, versions and macOS packaging
 └── tests/                          shared motion fixtures and shell/CSP guards
@@ -343,7 +350,7 @@ If you find a bug or want to help close one of these gaps, see [Contributing](#c
 
 ## Footage, privacy and safety
 
-- **Originals only.** Cutline does not download, extract, re-encode or stream-rip YouTube media. It stores YouTube references and requires user-owned original files to export YouTube-sourced clips. Use it only with footage you have the rights to use, and respect YouTube's Terms of Service and copyright law.
+- **Originals only.** Cutline does not download, extract or re-encode YouTube videos; the only thing it can record is a stream that is live while you watch it, which the terms of YouTube or Twitch may not allow without permission. For videos it stores YouTube references and requires user-owned original files to export YouTube-sourced clips. Use it only with footage you have the rights to use, and respect YouTube's Terms of Service and copyright law.
 - **Local by default.** Projects, history, media paths and caches stay on your Mac. No telemetry, analytics or Cutline account exists.
 - **Isolated web content.** The YouTube stage runs in a separate incognito child webview restricted to `youtube.com`; desktop commands are only accepted from Cutline's own main webview. The app enforces a strict Content-Security-Policy (subject to the MUI style exception documented in `tests/shell.sh`).
 - **Agents get a narrow Cutline toolset, not an OS sandbox.** Claude Code is started with `--strict-mcp-config` and only `mcp__cutline` pre-approved, so instructions encountered in YouTube pages cannot reach other MCP services connected to Claude. Its built-in tools still follow your own permission mode, and the agent process runs as your macOS user. The helper socket is user-private (`0600`). Agent-authored SVG is rendered as an image without scripts or external loads.

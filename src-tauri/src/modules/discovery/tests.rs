@@ -33,8 +33,23 @@ fn playback_keeps_only_usable_values_from_the_page() {
     let p = read(&long).unwrap();
     assert_eq!(p.title.chars().count(), 200);
     assert_eq!((p.time, p.duration, p.ad), (0., 86400., true));
+    assert!(!p.live && p.site == "youtube");
     assert!(read("null").is_err());
     assert!(read(r#"{"Title":"x"}"#).is_err());
+}
+#[test]
+fn a_past_broadcast_is_never_live_whatever_its_page_says() {
+    use crate::modules::live::domain::page;
+    let reply =
+        r#"{"Title":"Ann - Twitch","Time":1,"Duration":0,"Playing":true,"Ad":false,"Live":true}"#;
+    let read = |url: &str| Playback::twitch(page(url), reply).unwrap();
+    let p = read("https://www.twitch.tv/ann").unwrap();
+    assert_eq!(
+        (p.id.as_str(), p.title.as_str(), p.live),
+        ("ann", "Ann", true)
+    );
+    assert!(!read("https://www.twitch.tv/videos/12345").unwrap().live);
+    assert!(read("https://www.twitch.tv/directory").is_none());
 }
 #[test]
 fn results_must_belong_to_the_search_and_name_real_videos() {

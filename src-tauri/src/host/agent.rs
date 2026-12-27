@@ -283,13 +283,28 @@ pub async fn agent_start(app: AppHandle, cols: u16, rows: u16) -> Outcome<u64> {
     })
     .await
 }
+/// What an agent is started with to watch a live stream. The page can only ask for this text, so
+/// nothing that a stranger wrote can end up in the shell.
+const WATCH: &str = "Clip the live stream that Cutline is recording. Call get_live_stream, then \
+wait_for_live_moments again and again until the recording ends. Judge each moment with \
+look_at_live and read_live_chat, and keep the ones worth sharing with save_live_clip, with a \
+start and an end that tell the whole story and a short name. Skip weak ones. At the end, list \
+the clips you kept and why.";
+fn command(agent: &str, live: bool) -> Outcome<String> {
+    let task = if live { quoted(WATCH) } else { String::new() };
+    let command = match agent {
+        "claude" | "codex" => format!("{agent} {task}"),
+        "opencode" if live => format!("opencode --prompt {task}"),
+        "opencode" => agent.into(),
+        _ => return Err("Unknown agent".into()),
+    };
+    Ok(command.trim_end().into())
+}
 /// Type an agent's name at the prompt. Never into a running program: an open agent
 /// would take the word as a request and spend the user's tokens on it.
 #[tauri::command]
-pub fn agent_launch(app: AppHandle, id: u64, agent: String) -> Outcome<()> {
-    if !["claude", "codex", "opencode"].contains(&agent.as_str()) {
-        return Err("Unknown agent".into());
-    }
+pub fn agent_launch(app: AppHandle, id: u64, agent: String, live: bool) -> Outcome<()> {
+    let command = command(&agent, live)?;
     let state = app.state::<Desktop>();
     let mut slot = state.agents.terminal.lock().map_err(msg)?;
     let t = slot
@@ -301,7 +316,7 @@ pub fn agent_launch(app: AppHandle, id: u64, agent: String) -> Outcome<()> {
         return Err("Something is already running in this terminal. Exit it first.".into());
     }
     // Clear a half-typed line, then run the command.
-    write!(t.input, "\x15{agent}\r").map_err(msg)?;
+    write!(t.input, "\x15{command}\r").map_err(msg)?;
     t.input.flush().map_err(msg)
 }
 fn stop(agents: &Agents) -> Outcome<()> {
@@ -369,6 +384,18 @@ mod tests {
             .output()
             .unwrap();
         String::from_utf8_lossy(&out.stdout).to_string()
+    }
+    #[test]
+    fn an_agent_can_be_started_with_the_live_task_and_nothing_else() {
+        assert_eq!(command("claude", false).unwrap(), "claude");
+        assert_eq!(command("opencode", false).unwrap(), "opencode");
+        assert!(command("opencode", true)
+            .unwrap()
+            .starts_with("opencode --prompt 'Clip"));
+        assert!(command("claude; ls", true).is_err());
+        let home = home("");
+        let out = typed(home.path(), &command("claude", true).unwrap());
+        assert!(out.ends_with(&format!("[{WATCH}]")), "{out}");
     }
     #[test]
     fn agents_typed_in_the_terminal_get_cutlines_tools() {

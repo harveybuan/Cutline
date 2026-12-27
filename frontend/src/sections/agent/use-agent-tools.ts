@@ -9,6 +9,8 @@ import type { Playback } from '../discovery/view/youtube-browser';
 import { useRef, useEffect } from 'react';
 import { listen } from '@tauri-apps/api/event';
 
+import { chooseSite } from '../live/live';
+import { LIVE, performLive } from './agent-live';
 import { projectEnd } from '../editor/editor-timeline';
 import { addVideo } from '../pro/pro-youtube';
 import { performFull } from '../pro/pro-agent';
@@ -28,6 +30,8 @@ type Host = {
   edit: (next: Project) => void;
   restore: (forward: boolean) => boolean;
   receive: (file: Imported) => void;
+  /** Adds a clip of a live recording and leaves the stream on the stage. */
+  takeClip: (path: string) => Promise<string>;
   reconnect: (file: Imported) => void;
   link: (file: Imported, shift: number) => void;
   note: (message: string) => void;
@@ -103,6 +107,7 @@ export async function browse(
   host: Pick<Host, 'setMode'>,
   target: { video?: string; query?: string; time?: number }
 ) {
+  chooseSite('youtube');
   host.setMode('youtube');
   let reason = 'YouTube did not open.';
   const id = await until(12, async () => {
@@ -192,6 +197,11 @@ async function perform(get: () => Host, tool: string, args: Args): Promise<unkno
   const reading = ['get_project', 'get_youtube_state', 'get_full_edit', 'find_commands'].includes(
     tool
   );
+  // Watching a stream goes on while the user has a dialog open, and is the same in both editors.
+  if (LIVE.includes(tool))
+    return performLive(tool, args, (path) =>
+      exclusive(get, 'Importing', () => get().takeClip(path))
+    );
   if (host.waiting && !reading)
     throw Error('The user has a dialog open in Cutline. Ask them to close it, then try again.');
 
