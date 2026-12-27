@@ -179,18 +179,20 @@ export function AgentPanel({
       />
       <PanelBar icon="material-symbols:terminal-rounded" title="Terminal">
         {running ? (
-          AGENTS.map(([agent, name]) => (
-            <Button
-              key={agent}
-              size="small"
-              color="inherit"
-              title={'Runs ' + agent}
-              onClick={() => launch(agent)}
-              sx={{ minWidth: 0, fontSize: 12, color: 'text.secondary' }}
-            >
-              {name}
-            </Button>
-          ))
+          <Stack direction="row" sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+            {AGENTS.map(([agent, name]) => (
+              <Button
+                key={agent}
+                size="small"
+                color="inherit"
+                title={'Runs ' + agent}
+                onClick={() => launch(agent)}
+                sx={{ minWidth: 0, fontSize: 12, color: 'text.secondary' }}
+              >
+                {name}
+              </Button>
+            ))}
+          </Stack>
         ) : (
           <Button size="small" color="primary" onClick={start}>
             New terminal
