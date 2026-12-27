@@ -545,7 +545,11 @@ impl Recording {
             .args(["-af", "aresample=async=1:first_pts=0"])
             .args(trim(first))
             .args(plain_sound());
-        let data = feed(cmd, files).unwrap_or_default();
+        let data = match feed(cmd, files) {
+            // FFmpeg calls it a failure when a stream has no sound track.
+            Err(e) if e.contains("not contain any stream") => vec![],
+            other => other?,
+        };
         if data.len() < sound::RATE {
             return Err("There is no sound there.".into());
         }

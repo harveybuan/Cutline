@@ -238,7 +238,7 @@ See [`agent-tools.md`](agent-tools.md) for the full tool list and security notes
 
 | Suite | Location | What it covers |
 | --- | --- | --- |
-| Rust unit/integration (89 tests) | colocated `#[cfg(test)]` modules in `src-tauri/src/` | Editor validation, media probing/waveforms/fingerprints, project store/package roundtrips and failure modes, export graph/render checks with real FFmpeg + AppKit titles, discovery parsing, publishing OAuth/Google/Keychain/media mocks, MCP protocol and helper config, terminal wrappers. |
+| Rust unit/integration (90 tests) | colocated `#[cfg(test)]` modules in `src-tauri/src/` | Editor validation, media probing/waveforms/fingerprints, project store/package roundtrips and failure modes, export graph/render checks with real FFmpeg + AppKit titles, discovery parsing, publishing OAuth/Google/Keychain/media mocks, MCP protocol and helper config, terminal wrappers. |
 | Frontend Node tests (242 tests) | `frontend/tests/*.test.mjs` | Timeline math, playhead/cues, hole geometry, motion fixtures, studio state/history, agent edit validation and tool dispatcher behavior, and the full editor: commands, panels, timeline, viewer, titles, export, shortcuts, session and languages. |
 | Engine (34 unit tests and three scripts) | `engine/src/`, `engine/tests/` | `check.py`: exports, YouTube rules, crash recovery and packing. `formats.py`: writes and opens every export, interchange and caption format. `coverage.py`: applies and draws all 306 effects and transitions. |
 | Motion fixture | `tests/motion.json` | Shared 40-point Enter/Exit/Drift positions consumed by both frontend and Rust tests. |
