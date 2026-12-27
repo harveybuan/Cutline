@@ -39,7 +39,7 @@ const lengthName = (minutes: number) =>
       ? `Keep the last ${minutes} minutes`
       : `Keep the last ${minutes / 60} hours`;
 
-/** Cards of each kind. A whole day of a stream can have hundreds. */
+/** Cards of each kind at first. A whole day of a stream can have hundreds. */
 const MOST = 60;
 
 export function LiveMark() {
@@ -287,6 +287,7 @@ export function LivePanel() {
   const [agents, setAgents] = useState<HTMLElement>();
   const [more, setMore] = useState<HTMLElement>();
   const others = useRef<HTMLSpanElement>(null);
+  const [shown, show] = useState(MOST);
   if (!r && !error) return null;
   const on = running(r);
   const usable = !!r && r.To > r.From;
@@ -376,7 +377,7 @@ export function LivePanel() {
         <Stack direction="row" spacing={1} sx={{ px: 2, pb: 1, overflowX: 'auto' }}>
           {[...r.Clips]
             .reverse()
-            .slice(0, MOST)
+            .slice(0, shown)
             .map((c) => (
               <Card
                 key={c.Path}
@@ -390,7 +391,7 @@ export function LivePanel() {
             ))}
           {[...open]
             .reverse()
-            .slice(0, MOST)
+            .slice(0, shown)
             .map((m) => (
               <Card
                 key={m.Time}
@@ -402,6 +403,16 @@ export function LivePanel() {
                 onClick={() => void keepClip(m.Start, m.End, clipName(m))}
               />
             ))}
+          {Math.max(open.length, r.Clips.length) > shown && (
+            <Button
+              size="small"
+              color="inherit"
+              sx={{ flexShrink: 0 }}
+              onClick={() => show(shown + MOST)}
+            >
+              Show older
+            </Button>
+          )}
         </Stack>
       )}
       {agents && (
