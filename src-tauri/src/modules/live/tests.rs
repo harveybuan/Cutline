@@ -452,3 +452,16 @@ fn a_stream_that_breaks_off_goes_on_in_the_same_recording() {
     rec.whole("All", &all).unwrap();
     assert!((length(&all) - to).abs() < 0.5, "{} {to}", length(&all));
 }
+
+#[test]
+fn a_stream_without_sound_says_so() {
+    let mut cmd = Command::new(crate::shared::tool("ffmpeg"));
+    cmd.args(["-loglevel", "error", "-nostdin", "-f", "lavfi", "-i"])
+        .args(["testsrc2=s=160x90:r=10:d=12", "-c:v", "libx264"])
+        .args(["-preset", "ultrafast", "-g", "20", "-f", "mpegts", "pipe:1"]);
+    let home = tempfile::tempdir().unwrap();
+    let rec = Recording::start(source(), &home.path().join("b"), 3600., once(cmd)).unwrap();
+    wait("the stream ends", || rec.end().is_some());
+    assert_eq!(rec.listen(1., 9.).unwrap_err(), "There is no sound there.");
+    assert!(rec.moments().is_empty() && rec.look(1., 9., 4).is_ok());
+}
