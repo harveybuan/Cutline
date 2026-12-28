@@ -48,7 +48,7 @@ The model is [YAMNet](https://github.com/tensorflow/models/tree/master/research/
 
 It is off until you turn it on: the arrow beside **Record** → **Know what is said…**. You choose a Whisper model there and download it once (OpenAI's weights, from Hugging Face). It is the same model that the full editor uses for transcripts, so one that is already there is not downloaded again. The sound is written down on your Mac and never leaves it.
 
-The card of a moment then quotes the words nearest to its peak, and agents can use `read_live_speech` to read every sentence of a part with its time. A model can mishear, above all names and speech over music.
+The card of a moment then quotes the words nearest to its peak, and agents can use `read_live_speech` to read every sentence of a part with its time. A model can mishear, above all names and speech over music. On a small cloud machine without a Mac's speed, a minute of dense talk took about 45 seconds with the standard model.
 
 ## How it works
 
@@ -63,7 +63,7 @@ The card of a moment then quotes the words nearest to its peak, and agents can u
 
 ## Known limits
 
-- Twitch was tried on real streams with the page in a headless browser: live, offline and VOD pages were told apart, and 1080p60 clips were recorded and saved. In 25 minutes of one stream five moments were found and one was strong enough to be saved by itself; a calm one of five minutes had none. One stream was followed until its maker ended it. Claude Code watched another with real chat for 12 minutes, kept one of five moments and gave its reasons for the others. Recording from YouTube and the packaged Mac app were not tried yet.
+- Twitch was tried on real streams with the page in a headless browser: live, offline and VOD pages were told apart, and 1080p60 clips were recorded and saved. In 25 minutes of one stream five moments were found and one was strong enough to be saved by itself; a calm one of five minutes had none. One stream was followed until its maker ended it. Claude Code watched another with real chat for 12 minutes, kept one of five moments and gave its reasons for the others. With speech to text on, it found and kept a story that neither sound nor chat had marked. Recording from YouTube and the packaged Mac app were not tried yet.
 - YouTube may ask for proof that you are not a robot, mostly on servers and VPNs. Streamlink cannot record then.
 - A site can change its page or block recording tools. An updated Streamlink usually helps: `brew upgrade streamlink`.
 - Streams only for members or subscribers cannot be recorded, as Cutline never signs in.
