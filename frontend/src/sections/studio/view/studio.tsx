@@ -4,7 +4,7 @@ import type { Asset, Project } from '../types';
 import type { Mode } from '../../editor/editor-preview';
 import type { Playback } from '../../discovery/view/youtube-browser';
 import type { Opened, Status, Publish, Receipt, Summary, Imported, Originals } from '../studio-api';
-import { viewOf } from '../visible';
+import { viewOf, converts } from '../visible';
 import { hideProject, hiddenProjects } from '../hidden-projects';
 import { SHUT, frozen, keeping, unfrozen, unsavedWork } from '../freeze';
 import {
@@ -110,7 +110,7 @@ const useRoom = () =>
   );
 const fresh = (current: Project): History => ({ current, past: [], future: [] });
 /** One way of showing one file. Another file behind the same clip is looked at anew. */
-const viewKey = (asset: Asset, path = '') => [asset.Id, path].join('\n');
+const viewKey = (asset: Asset, path = '') => [asset.Id, path, asset.Profile ?? ''].join('\n');
 
 export function Studio() {
   // Drawn anew when the language or the look changes.
@@ -358,7 +358,7 @@ export function Studio() {
     if (!asset.Width || asset.Still) return;
     setMaking(key);
     try {
-      const view = await viewOf(path, views[key], shows, (again) =>
+      const view = await viewOf(converts(asset) ? undefined : path, views[key], shows, (again) =>
         call<string>('make_preview', { asset, again })
       );
       setViews((old) => ({ ...old, [key]: view }));
@@ -508,8 +508,9 @@ export function Studio() {
     if (!unseen) return;
     const path = paths[unseen.Id];
     showing.current.add(unseenKey);
-    const quick = !unseen.Width || unseen.Still || (await shows(views[unseenKey] ?? path));
-    if (quick) setViews((old) => ({ [unseenKey]: path, ...old }));
+    const known = views[unseenKey] ?? (converts(unseen) ? undefined : path);
+    const quick = !unseen.Width || unseen.Still || (!!known && (await shows(known)));
+    if (quick) setViews((old) => ({ [unseenKey]: known ?? path, ...old }));
     else if (busyNow.current) {
       // Something else began meanwhile. It is looked at again after that.
       showing.current.delete(unseenKey);
@@ -600,6 +601,30 @@ export function Studio() {
       window.removeEventListener('cutline-watch', look);
     };
   }, []);
+  /** Say how a source was recorded. It counts once its converted picture can be seen. */
+  const setProfile = async (id: string, wanted: string) => {
+    const asset = latest.current.Assets.find((a) => a.Id === id);
+    if (!asset || busy || choosing.current) return;
+    let profile: string | null = wanted;
+    if (wanted === 'dlogm') {
+      choosing.current = true;
+      try {
+        profile = await call<string | null>('choose_table');
+      } catch (e) {
+        fail(errorText(e));
+        return;
+      } finally {
+        choosing.current = false;
+      }
+    }
+    if (profile === null || profile === (asset.Profile ?? '')) return;
+    const next = { ...asset, Profile: profile };
+    await run('Making a preview', async () => {
+      if (paths[id]) await prepare(next, paths[id]);
+      const now = latest.current;
+      edit({ ...now, Assets: now.Assets.map((a) => (a.Id === id ? next : a)) });
+    });
+  };
   const removeMedia = (id: string) => {
     const kept = p.Clips.filter((c) => c.AssetId !== id);
     edit(withClips({ ...p, Assets: p.Assets.filter((a) => a.Id !== id) }, kept));
@@ -826,11 +851,12 @@ export function Studio() {
       if (!paths[id]) return checking ? { text: 'Checking the original…' } : undefined;
       const key = viewKey(asset, paths[id]);
       if (making === key) return { text: 'Making a preview…' };
-      if (!problems[key]) return undefined;
+      if (!problems[key])
+        return converts(asset) && !views[key] ? { text: 'Making a preview…' } : undefined;
       const retry = () => void prepareAgain.current(asset, paths[id]);
       return { text: problems[key], retry };
     },
-    [paths, problems, checking, making, p.Assets]
+    [paths, views, problems, checking, making, p.Assets]
   );
   const openExport = () => {
     looked.current.clear();
@@ -1052,6 +1078,7 @@ export function Studio() {
               onChange={edit}
               mediaUrl={getUrl}
               notice={getNotice}
+              onProfile={(id, profile) => void setProfile(id, profile)}
               onRelink={relink}
               onImport={() => void chooseFiles().then(addFiles)}
               onLinkImport={() => show('link')}

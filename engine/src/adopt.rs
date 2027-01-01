@@ -181,7 +181,16 @@ fn dress(
 
 /// `paths` holds the file of each source by its id. Sources without one stay in the project as
 /// offline items, which is how a YouTube video waits for its original.
-pub fn adopt(s: &mut Session, project: &Value, paths: &Value) -> Result<Value, String> {
+///
+/// What a camera recorded in a profile of its own is converted once. D-Log is how its file is read.
+/// For D-Log M the user's table, in the folder `tables`, takes the one place for camera tables that a
+/// clip has, so that choosing another there replaces it. Grades come after both and stay free.
+pub fn adopt(
+    s: &mut Session,
+    project: &Value,
+    paths: &Value,
+    tables: &Value,
+) -> Result<Value, String> {
     let (w, h) = (num(project, "Width"), num(project, "Height"));
     run(
         s,
@@ -224,6 +233,10 @@ pub fn adopt(s: &mut Session, project: &Value, paths: &Value) -> Result<Value, S
             let fields = json!({"YouTube Video": video, "YouTube Shift": num(asset, "Shift").to_string(), "Cutline Source": id});
             run(s, "metadata.set", json!({"item": item, "fields": fields}))?;
         }
+        if text(asset, "Profile") == "dlog" && paths[id].is_string() {
+            let input = json!({"items": [item], "colorSpace": "dlog-dgamut"});
+            run(s, "clip.interpretFootage", input)?;
+        }
         items.insert(id, item);
     }
     let clips = list(project, "Clips");
@@ -245,6 +258,7 @@ pub fn adopt(s: &mut Session, project: &Value, paths: &Value) -> Result<Value, S
     let ((over, video), (under, audio)) = (lanes(&pictures), lanes(&sounds));
     let sequence = json!({"name": text(project, "Name"), "width": w as u32, "height": h as u32, "fps": 30, "video": video.max(3), "audio": audio.max(3)});
     run(s, "file.newSequence", sequence)?;
+    let mut luts: HashMap<&str, Value> = HashMap::new();
     let mut links: HashMap<&str, Vec<u64>> = HashMap::new();
     for (clip, lane) in pictures.iter().zip(&over) {
         let track = format!("V{}", lane + 1);
@@ -294,6 +308,33 @@ pub fn adopt(s: &mut Session, project: &Value, paths: &Value) -> Result<Value, S
             );
         }
         dress(s, id, clip, (w, h), rest)?;
+        let source = text(clip, "AssetId");
+        let digest = assets
+            .get(source)
+            .and_then(|a| text(a, "Profile").strip_prefix("dlogm:"));
+        if let Some(digest) = digest.filter(|_| paths[source].is_string()) {
+            let table = match luts.get(digest) {
+                Some(known) => json!({"clip": id, "lut": known}),
+                None => {
+                    let folder = tables.as_str().unwrap_or_default();
+                    json!({"clip": id, "path": format!("{folder}/{digest}.cube")})
+                }
+            };
+            match run(s, "lumetri.setInputLut", table) {
+                Ok(set) => {
+                    luts.insert(digest, set["lut"].clone());
+                }
+                Err(_) => {
+                    let note = format!(
+                        "{}: its D-Log M conversion table is missing, so it is not converted.",
+                        text(assets[source], "Name")
+                    );
+                    if !notes.contains(&note) {
+                        notes.push(note);
+                    }
+                }
+            }
+        }
         links.entry(bond(clip)).or_default().push(id);
     }
     for (clip, lane) in sounds.iter().zip(&under) {

@@ -14,6 +14,8 @@ export type Asset = {
   Linked?: boolean;
   /** A picture, shown for as long as its clip lasts. */
   Still?: boolean;
+  /** How the camera recorded it, if the user said so: dcinelike, dlog, or dlogm: and a table. */
+  Profile?: string;
 };
 export type Clip = {
   Id: string;

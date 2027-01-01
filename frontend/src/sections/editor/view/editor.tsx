@@ -46,6 +46,7 @@ type Props = {
   mediaUrl: (assetId: string) => string;
   /** Why an original cannot be seen right now. */
   notice?: Notice;
+  onProfile?: (assetId: string, profile: string) => void;
   onRelink?: (assetId: string) => void;
   onImport: () => void;
   onLinkImport: () => void;
@@ -70,6 +71,7 @@ export function Editor({
   onChange,
   mediaUrl,
   notice,
+  onProfile,
   onRelink,
   onImport,
   onLinkImport,
@@ -335,6 +337,7 @@ export function Editor({
           onMute={(clip) => mute([clip], 'clip')}
           mediaUrl={mediaUrl}
           onLink={onRelink}
+          onProfile={onProfile}
           onWatch={onWatch}
           onClear={() => select(undefined)}
         />

@@ -102,6 +102,7 @@ pub fn run() {
             files::opened_file,
             library::projects,
             library::check_originals,
+            library::choose_table,
             library::import_media,
             library::make_preview,
             library::pick_media,

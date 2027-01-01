@@ -1,5 +1,5 @@
 use crate::{
-    modules::discovery::domain::valid_id,
+    modules::{discovery::domain::valid_id, media::profile},
     shared::{Outcome, Project},
 };
 use std::collections::HashSet;
@@ -31,6 +31,7 @@ pub fn validate(p: &Project, render: bool) -> Outcome<()> {
             || asset.duration > 86400.
             || asset.peaks.len() > 50000
             || !asset.shift.is_finite()
+            || !profile::valid(&asset.profile)
             || !(asset.youtube.is_empty() || valid_id(&asset.youtube))
         {
             return Err("Invalid source media.".into());

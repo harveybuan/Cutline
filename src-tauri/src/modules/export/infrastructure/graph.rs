@@ -185,6 +185,7 @@ pub(super) fn compose(
                 picture,
                 sound,
                 still,
+                conversion,
             } => {
                 if *still {
                     let Some(p) = picture else { continue };
@@ -240,9 +241,13 @@ pub(super) fn compose(
                 }
                 let Some(p) = picture else { continue };
                 let trim = (lead * FPS as f64).round() as u64;
+                let convert = match conversion {
+                    Some(c) => format!(",{}", c.filters(tmp, &format!("source-{i}"))?),
+                    None => String::new(),
+                };
                 let filter = format!(
                     "[{i}:V:0]fps=fps={FPS}:round=up,trim=start_pts={trim},setpts=PTS-{trim},\
-                    crop={}:{}:{}:{}:exact=1,scale={}:{}:flags=lanczos,setsar=1",
+                    crop={}:{}:{}:{}:exact=1,scale={}:{}:flags=lanczos,setsar=1{convert}",
                     p.x.crop_size, p.y.crop_size, p.x.crop_at, p.y.crop_at, p.x.size, p.y.size
                 );
                 Drawn {

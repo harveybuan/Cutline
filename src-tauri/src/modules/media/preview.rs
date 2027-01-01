@@ -1,6 +1,9 @@
 //! Copies the page can show, for originals macOS cannot play by itself. They are only looked at:
 //! exports always read the original.
-use super::infrastructure::{check, decode};
+use super::{
+    infrastructure::{check, decode},
+    profile::Conversion,
+};
 use crate::shared::{msg, tool, Outcome};
 use serde_json::Value;
 use std::{
@@ -29,6 +32,14 @@ pub enum Kind {
 
 pub fn folder(root: &Path) -> PathBuf {
     root.join("Previews")
+}
+/// What a copy is of: the original and, when its picture is converted, how.
+pub fn name(digest: &str, profile: &str) -> String {
+    if super::profile::converts(profile) {
+        format!("{digest}-{}", profile.replace(':', "-"))
+    } else {
+        digest.into()
+    }
 }
 fn place(root: &Path, digest: &str, kind: Kind) -> PathBuf {
     let end = match kind {
@@ -157,12 +168,14 @@ pub fn relabels(root: &Path, source: &Path) -> bool {
         && video(source).is_ok_and(|(codec, _)| matches!(codec.as_str(), "hevc" | "h264"))
 }
 
-/// Make a copy of `source`, whose fingerprint is `digest`. It only appears once it is complete.
+/// Make a copy of `source` under its `name`. It only appears once it is complete.
+#[allow(clippy::too_many_arguments)]
 pub fn make(
     root: &Path,
     source: &Path,
-    digest: &str,
+    name: &str,
     kind: Kind,
+    conversion: Option<&Conversion>,
     duration: f64,
     cancel: &AtomicBool,
     progress: &dyn Fn(f64),
@@ -181,6 +194,7 @@ pub fn make(
         .tempfile_in(&dir)
         .map_err(msg)?
         .into_temp_path();
+    let tables = tempfile::tempdir().map_err(msg)?;
     let mut cmd = decode();
     cmd.args(["-y", "-nostats", "-stats_period", "0.2"]);
     if kind == Kind::Encoded {
@@ -196,8 +210,12 @@ pub fn make(
             }
         }
         Kind::Encoded => {
+            let convert = match conversion {
+                Some(c) => format!(",{}", c.filters(tables.path(), "source")?),
+                None => String::new(),
+            };
             let size = format!(
-                "scale=w='min({SIZE},iw)':h='min({SIZE},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p"
+                "scale=w='min({SIZE},iw)':h='min({SIZE},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2{convert},format=yuv420p"
             );
             cmd.args(["-vf", &size, "-c:v", "h264_videotoolbox"]).args([
                 "-allow_sw",
@@ -234,7 +252,7 @@ pub fn make(
         _ => format!("No preview could be made of this file. {e}"),
     })?;
     decodes(&part, cancel)?;
-    let done = place(root, digest, kind);
+    let done = place(root, name, kind);
     part.persist(&done).map_err(msg)?;
     tidy(&dir, &done);
     Ok(done)
