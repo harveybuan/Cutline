@@ -8,8 +8,6 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 - **Updates from inside the app**: Cutline looks for a newer version about once a day and says so. **Update** downloads it, checks its signature, replaces the app and starts it again, and waits while anything could be lost. It can be switched off in Settings. Copies built without the release key only point to Releases.
 - Version tags make a signed draft release on GitHub, and `scripts/version.sh --check` keeps the version numbers in step.
-- **Object mask**: drag a box around an object, or click it, and blur it, pixelate it, cut it out or grade only that, or everything else. More clicks add to it or take away from it. The result is an ordinary mask that can be edited. It runs on your Mac with EdgeTAM, an open model that comes with Cutline.
-- **Agents can mask objects** too, with the new tool `mask_object`.
 - **Object mask**: drag a box around an object, or click it, and blur it, pixelate it, cut it out or grade only that, or everything else. More clicks add to it or take away from it. The result is an ordinary mask that can be edited. It runs on your Mac with EdgeTAM, an open model that comes with Cutline (about 35 MB).
 - **People and things are found by themselves** in the object mask tool: click a name to choose the whole subject, to mask it, follow it or zoom in on it. With YOLOX-tiny, an open model that comes with Cutline (about 10 MB).
 - **Follow an object**: its mask takes its shape in every frame, through turns, partly covered, and after it was hidden. It says from when to when the object was not in the picture, and where another shot begins. Runs in the background, can be stopped, and corrected from any frame.
