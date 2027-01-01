@@ -2,12 +2,15 @@
 import type { Point, Matrix, Path } from './pro-geometry';
 import type { PointerEvent, KeyboardEvent, MouseEvent } from 'react';
 
+import { Fragment } from 'react';
+
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import LinearProgress from '@mui/material/LinearProgress';
 
 import { chosen } from './pro-values';
+import { objects } from './pro-follow-model';
+import { JobRow, FollowCard } from './pro-follow';
 import { Tool } from '../editor/editor-controls';
 import { useQuery, useJobs } from './pro-fields';
 import { run, useEngine, useEffects } from './engine';
@@ -26,6 +29,7 @@ export type Mask = {
   opacity: number;
   expansion: number;
   path: Path;
+  pathKeyframes?: number[];
 };
 /** What a drag does with each new place of the pointer, in pixels of the shown picture. */
 export type Move = (to: Point, from: Point, keys: { shift: boolean; alt: boolean }) => Job;
@@ -259,12 +263,21 @@ export function MaskPaths({
   );
 }
 
-function Settings({ clip, mask, watch }: { clip: number; mask: Mask; watch: () => void }) {
+function Settings({
+  clip,
+  mask,
+  owner,
+  watch,
+}: {
+  clip: number;
+  mask: Mask;
+  owner: string;
+  /** For a mask that was drawn: its shape can also be moved along as it is. */
+  watch?: () => void;
+}) {
   const at = { clip, effect: mask.effect, mask: mask.mask };
-  const effects = useEffects();
-  const owner = effects.find((e) => e.id === mask.effectId)?.name ?? mask.effectId;
   const track = async (direction: 'forward' | 'backward') => {
-    if (await run('masks.track', { ...at, direction })) watch();
+    if (await run('masks.track', { ...at, direction })) watch?.();
   };
   return (
     <Stack spacing={0.75} sx={{ px: 2, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
@@ -278,16 +291,20 @@ function Settings({ clip, mask, watch }: { clip: number; mask: Mask; watch: () =
           active={mask.selected}
           onClick={() => void run('masks.select', at)}
         />
-        <Tool
-          label={`Track ${mask.name} backward`}
-          icon="material-symbols:skip-previous-rounded"
-          onClick={() => void track('backward')}
-        />
-        <Tool
-          label={`Track ${mask.name} forward`}
-          icon="material-symbols:skip-next-rounded"
-          onClick={() => void track('forward')}
-        />
+        {watch && (
+          <>
+            <Tool
+              label={`Track ${mask.name} backward`}
+              icon="material-symbols:skip-previous-rounded"
+              onClick={() => void track('backward')}
+            />
+            <Tool
+              label={`Track ${mask.name} forward`}
+              icon="material-symbols:skip-next-rounded"
+              onClick={() => void track('forward')}
+            />
+          </>
+        )}
         <Tool
           label={`Invert ${mask.name}`}
           icon="material-symbols:invert-colors-rounded"
@@ -340,25 +357,36 @@ function Settings({ clip, mask, watch }: { clip: number; mask: Mask; watch: () =
 
 function ClipMasks({ clip }: { clip: number }) {
   const masks = useMasks(clip, 0);
+  const effects = useEffects();
+  const owner = ({ effectId }: Mask) => effects.find((e) => e.id === effectId)?.name ?? effectId;
   const { jobs, watch } = useJobs();
   const tracking = jobs.filter((job) => !job.finished && job.label.startsWith('Track'));
   return (
     <Box sx={panel}>
       {tracking.map((job) => (
-        <Box key={job.id} sx={{ px: 2, py: 1 }}>
-          <Typography variant="caption">{job.label}</Typography>
-          <LinearProgress
-            variant="determinate"
-            aria-label={job.label}
-            value={(job.progress ?? 0) * 100}
-          />
-        </Box>
+        <JobRow key={job.id} job={job} />
       ))}
       {!masks.length && (
         <Hint>This clip has no masks. Draw one, or click an object with the object mask tool.</Hint>
       )}
-      {masks.map((mask) => (
-        <Settings key={`${mask.effect}:${mask.mask}`} clip={clip} mask={mask} watch={watch} />
+      {objects(masks).map((object) => (
+        <Fragment key={`${object.effect}:${object.masks[0].mask}`}>
+          <FollowCard
+            clip={clip}
+            object={object}
+            busy={tracking.length > 0}
+            owner={owner(object.masks[0])}
+          />
+          {object.masks.map((mask) => (
+            <Settings
+              key={mask.mask}
+              clip={clip}
+              mask={mask}
+              owner={owner(mask)}
+              watch={object.object ? undefined : watch}
+            />
+          ))}
+        </Fragment>
       ))}
     </Box>
   );

@@ -14,8 +14,8 @@ export type Found = {
   /** A single click can mean something small or large: which of the three this is. */
   part: number | null;
 };
-/** A number is an effect that is on the clip already. */
-export type Use = 'cutout' | 'blur' | 'pixelate' | 'colour' | number;
+/** `track` changes nothing in the picture. A number is an effect that is on the clip already. */
+export type Use = 'cutout' | 'blur' | 'pixelate' | 'colour' | 'track' | number;
 export type Choice = {
   clip: number;
   /** Seconds of the edit. Another moment shows another picture. */

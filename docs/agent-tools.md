@@ -62,7 +62,7 @@ Agent/cutline-helper  ── private Unix socket agent.sock (0600) ──►  Cu
 - **Protocol.** `src-tauri/src/modules/agents/mod.rs` implements the MCP subset agents need, one JSON message per line: `initialize` (protocol version `2025-06-18` or the client's requested version), `ping`, `tools/list`, `tools/call`. The initialize result includes instructions telling the agent to read the project first, treat YouTube text as untrusted data, and that it cannot upload. Notifications (no `id`) get no reply. Unknown methods return JSON-RPC errors; failed edits return MCP tool results with `isError: true` and a human-readable message.
 - **Execution.** The host emits `agent-call` to the main webview. `frontend/src/sections/agent/use-agent-tools.ts` queues calls, runs the tool against the current project, and sends the result back. Pure timeline edits use `applyEdit()` in `agent-edits.ts`; host-backed tools call normal Tauri commands. Because the same `edit()` path is used, agent changes appear instantly and enter the undo history.
 
-## Tool reference (34 tools)
+## Tool reference (36 tools)
 
 Canonical schemas live in [`src-tauri/src/modules/agents/tools.json`](../src-tauri/src/modules/agents/tools.json). Times are seconds. `*` marks required arguments.
 
@@ -148,7 +148,9 @@ The [full editor](full-editor.md) has its own tools. While it is open, tools tha
 | `look_at_edit` | A picture of the edit at a time, so the agent can check its own work. |
 | `list_looks` | `words`, `slot` (`look` \| `camera`). Up to 60 looks of the user's library with id, name and folder, never where a file lies. |
 | `apply_look` | `look*`, `clips*`, `strength` (0–200), `slot`. Puts a look or a saved grade on clips as one undo step. |
-| `mask_object` | `clip*`, `time*`, `box` or `x` and `y`, `add`, `remove`, `size`, `use` (`cutout` \| `blur` \| `pixelate` \| `colour`, or the number of an effect on the clip), `outside`. Finds an object from where it is in the picture that `look_at_edit` shows, and masks it as one undo step. Without `use` it only says how much it covers and how sure the model is. |
+| `mask_object` | `clip*`, `time*`, `box` or `x` and `y`, `add`, `remove`, `size`, `use` (`cutout` \| `blur` \| `pixelate` \| `colour` \| `track`, or the number of an effect on the clip), `outside`. Finds an object from where it is in the picture that `look_at_edit` shows, and masks it as one undo step. Without `use` it only says how much it covers and how sure the model is. |
+| `track_object` | `clip*`, `effect*`, `mask`, `time*`, `direction` (`both` \| `forward` \| `backward`), or only `job`. Makes a mask follow its object, as one undo step. Waits up to 40 seconds, then gives a job number to ask again with. Says when the object was not in the picture and where other shots begin. |
+| `attach_to_object` | `clip*`, `effect*`, `mask`, `time*`, and `attach` with the id of a title or clip, and `size`; or `center` and `zoom`. Lets something go along with an object that was followed. |
 
 Left to the user, and refused with a reason: opening and saving projects, exports to a path of the agent's choice (`export_edit` writes to `~/Movies/Cutline`), files on disk, folders of looks and saving grades, model downloads, settings and shortcuts. Uploading does not exist in the engine at all. The rules are in `frontend/src/sections/pro/pro-agent.ts`.
 

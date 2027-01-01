@@ -567,3 +567,18 @@ export const pickSave = async (name: string, extensions: string[]) => {
   if (path) agreed.set(path, await ask<string | null>('mark', { path }).catch(() => null));
   return path;
 };
+
+let begun = 0;
+const onBegun = new Set<() => void>();
+/** Tells everybody who shows jobs that there is a new one. */
+export function jobBegan() {
+  begun += 1;
+  onBegun.forEach((fn) => fn());
+}
+const subscribeBegun = (fn: () => void) => {
+  onBegun.add(fn);
+  return () => void onBegun.delete(fn);
+};
+const readBegun = () => begun;
+/** Changes with every new job. */
+export const useJobsBegun = () => useSyncExternalStore(subscribeBegun, readBegun, readBegun);

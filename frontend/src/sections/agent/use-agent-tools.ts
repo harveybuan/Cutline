@@ -160,6 +160,8 @@ const FULL = [
   'list_looks',
   'apply_look',
   'mask_object',
+  'track_object',
+  'attach_to_object',
 ];
 /** Tools that do not touch the simple edit, so they work the same in both editors. */
 const SHARED = ['search_youtube', 'open_youtube', 'get_youtube_state', 'new_project'];

@@ -197,16 +197,17 @@ fn main() {
     std::thread::spawn(move || {
         for (method, id, params) in chosen {
             let work = || {
-                // Playback comes first. An agent may ask while the user is watching.
+                // Playback comes first. An agent may ask while the user is watching. Following is a
+                // job that waits by itself.
                 let begun = std::time::Instant::now();
-                while rolling.load(Ordering::Acquire) > 0 {
+                while method != "object.follow" && rolling.load(Ordering::Acquire) > 0 {
                     if begun.elapsed() > Duration::from_secs(20) {
                         return Err("The edit is playing. Pause it first.".into());
                     }
                     std::thread::sleep(Duration::from_millis(50));
                 }
-                let result = object::ask(&method, &shared, &params)?;
-                if method != "object.mask" {
+                let result = object::ask(&method, &shared, &rolling, &params)?;
+                if !object::changes(&method) {
                     return Ok(result);
                 }
                 let mut s = hold(&shared);

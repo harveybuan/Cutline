@@ -10,7 +10,7 @@ This document explains how the pieces fit together, where the trust boundaries a
 2. **Originals only.** Cutline never downloads or extracts YouTube videos. YouTube clips are references; exporting a YouTube-sourced clip requires the user to link an original file they own. A stream that is live while the user watches it can be recorded, by the user only (`modules::live`, [`live-clips.md`](live-clips.md)).
 3. **One project, one source of truth.** The open project lives in the frontend. Manual edits and agent edits apply the same edit functions to the same project and undo history.
 4. **Preview and export agree.** Layer ordering, fades, crops, titles and motion are implemented in the TypeScript preview and in the Rust/FFmpeg export graph, and are held together by shared fixtures (`tests/motion.json`) and tests that compare real exported frames.
-5. **Agents are powerful but bounded.** Agents operate the editor through 34 explicit MCP tools. They cannot upload or start a recording, cannot reach other services through Cutline's Claude Code config, and every edit is undoable. The agent process itself is not sandboxed by Cutline — it runs as the user's normal macOS user.
+5. **Agents are powerful but bounded.** Agents operate the editor through 36 explicit MCP tools. They cannot upload or start a recording, cannot reach other services through Cutline's Claude Code config, and every edit is undoable. The agent process itself is not sandboxed by Cutline — it runs as the user's normal macOS user.
 
 ## System overview
 

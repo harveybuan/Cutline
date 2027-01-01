@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import './extensionless.mjs';
-const { search, refusal, clicksOf } = await import('../src/sections/pro/pro-agent.ts');
+const { search, refusal, clicksOf, followed } = await import('../src/sections/pro/pro-agent.ts');
 const commands = JSON.parse(readFileSync('tests/fixtures/commands.json', 'utf8'));
 
 test('agents get editing commands and never files, downloads, settings or uploads', () => {
@@ -105,4 +105,32 @@ test('an agent points at an object in parts of the picture', () => {
   const tools = JSON.parse(readFileSync('../src-tauri/src/modules/agents/tools.json', 'utf8'));
   const { inputSchema } = tools.find((tool) => tool.name === 'mask_object');
   assert.deepEqual(inputSchema.required, ['clip', 'time']);
+});
+
+test('an agent waits for an object that is followed, but not forever', async () => {
+  const job = { id: 7, done: 3, total: 90, status: 'Frame 3 of 90', finished: false };
+  const waits = async (jobs) => {
+    let asked = 0;
+    const read = async () => [jobs[Math.min(asked++, jobs.length - 1)]];
+    return [await followed(7, read, async () => {}), asked];
+  };
+  const over = { ...job, done: 90, status: 'Followed the object.', finished: true, result: {} };
+  const [done, asked] = await waits([job, job, over]);
+  assert.deepEqual(done, { finished: true, frames: 90, says: 'Followed the object.' });
+  assert.equal(asked, 3);
+  const [later, often] = await waits([{ ...job, etaSeconds: 12.4 }]);
+  assert.equal(often, 81);
+  assert.deepEqual([later.finished, later.job, later.of, later.seconds_left], [false, 7, 90, 12]);
+  await assert.rejects(
+    waits([{ ...over, result: { error: 'The mask is gone.' } }]),
+    /mask is gone/
+  );
+  await assert.rejects(
+    followed(8, async () => [job]),
+    /no such job/
+  );
+  const tools = JSON.parse(readFileSync('../src-tauri/src/modules/agents/tools.json', 'utf8'));
+  const named = (name) => tools.find((tool) => tool.name === name).inputSchema;
+  assert.deepEqual(named('attach_to_object').required, ['clip', 'effect', 'time']);
+  assert.ok(named('track_object').properties.job);
 });

@@ -4,6 +4,7 @@
 //!
 //! Each message is a line of JSON, followed by as many raw bytes as its `bytes` says.
 use serde_json::{Value, json};
+use std::collections::VecDeque;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::AsRawFd;
@@ -19,12 +20,20 @@ pub const SIDE: usize = 1024;
 /// Its answers are grids of this many numbers each way: above zero belongs to the object.
 pub const GRID: usize = 256;
 const CELLS: usize = GRID * GRID;
+/// Numbers in the memory of a frame and in a pointer to the object, and how many of them are looked
+/// at: those of the frame it began with, and the last ones.
+const MEMORY: usize = 512 * 64;
+const POINTER: usize = 256;
+const FRAMES: usize = 7;
+const POINTERS: usize = 16;
+/// What the model says where there is no object.
+const NOTHING: f32 = -1024.;
 /// Milliseconds without work after which the program ends and gives its memory back.
 const REST: i32 = 90_000;
 /// Longer than the first start takes, which prepares the model for this Mac.
 const PATIENCE: Duration = Duration::from_secs(60);
 
-/// Both parts of the model, as scripts/edgetam.py writes them.
+/// The parts of the model, as scripts/edgetam.py writes them.
 macro_rules! part {
     ($name:literal) => {
         [
@@ -55,7 +64,12 @@ macro_rules! part {
         ]
     };
 }
-const PARTS: [(&str, [(&str, &[u8]); 3]); 2] = [("see", part!("see")), ("mark", part!("mark"))];
+const PARTS: [(&str, [(&str, &[u8]); 3]); 4] = [
+    ("see", part!("see")),
+    ("mark", part!("mark")),
+    ("remember", part!("remember")),
+    ("recall", part!("recall")),
+];
 
 unsafe extern "C" {
     fn cutline_object_compile(
@@ -70,6 +84,29 @@ unsafe extern "C" {
         why: *mut c_char,
         room: usize,
     ) -> *mut c_void;
+    fn cutline_object_open_memory(
+        model: *mut c_void,
+        remember: *const c_char,
+        recall: *const c_char,
+        why: *mut c_char,
+        room: usize,
+    ) -> c_int;
+    fn cutline_object_remember(
+        model: *mut c_void,
+        mask: *const f32,
+        memory: *mut f32,
+        why: *mut c_char,
+        room: usize,
+    ) -> c_int;
+    fn cutline_object_recall(
+        model: *mut c_void,
+        memories: *const f32,
+        pointers: *const f32,
+        has: *const f32,
+        has_pointer: *const f32,
+        why: *mut c_char,
+        room: usize,
+    ) -> c_int;
     fn cutline_object_see(
         model: *mut c_void,
         rgba: *const u8,
@@ -83,8 +120,12 @@ unsafe extern "C" {
         labels: *const f32,
         count: c_int,
         earlier: *const f32,
+        plain: c_int,
+        recalled: c_int,
         grids: *mut f32,
         good: *mut f32,
+        there: *mut f32,
+        pointers: *mut f32,
         why: *mut c_char,
         room: usize,
     ) -> c_int;
@@ -114,28 +155,71 @@ pub struct Marked {
     pub good: Vec<f32>,
 }
 
+/// Where the object is in a frame after the one it is followed from.
+pub struct Step {
+    pub grid: Vec<f32>,
+    /// It is in the picture at all.
+    pub there: bool,
+}
+/// How a picture is looked at.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    /// By itself.
+    Click,
+    /// As the frame an object is followed from.
+    Begin,
+    /// With the frames before in mind.
+    Recall,
+}
+struct Answer {
+    marked: Marked,
+    there: f32,
+    pointers: Vec<f32>,
+}
+struct Memory {
+    first: (Vec<f32>, Vec<f32>),
+    /// The newest last.
+    frames: VecDeque<Vec<f32>>,
+    pointers: VecDeque<Vec<f32>>,
+}
+
 /// The model itself, in this program.
-struct Open(*mut c_void);
+struct Open {
+    model: *mut c_void,
+    folder: PathBuf,
+    can_remember: bool,
+    memory: Option<Memory>,
+}
 impl Open {
-    fn at(folder: &Path) -> Result<Self, String> {
+    /// Where these parts are, prepared for this Mac.
+    fn ready(folder: &Path, parts: [&str; 2]) -> Result<[CString; 2], String> {
         let bytes = PARTS.iter().flat_map(|(_, files)| files);
         let all = bytes.flat_map(|(_, b)| b.iter());
         let mark = all.fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
             (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
         });
         let name = format!("object-{mark:016x}");
-        let home = folder.join(&name);
-        let compiled = |part: &str| home.join(format!("{part}.mlmodelc"));
-        if PARTS.iter().any(|(part, _)| !compiled(part).is_dir()) {
-            prepare(folder, &name)?;
+        let compiled = |part: &str| folder.join(&name).join(format!("{part}.mlmodelc"));
+        let missing = |part: &&str| !compiled(part).is_dir();
+        let missing: Vec<&str> = parts.into_iter().filter(missing).collect();
+        if !missing.is_empty() {
+            prepare(folder, &name, &missing)?;
         }
-        let (see, mark) = (c_path(&compiled("see"))?, c_path(&compiled("mark"))?);
+        Ok([c_path(&compiled(parts[0]))?, c_path(&compiled(parts[1]))?])
+    }
+    fn at(folder: &Path) -> Result<Self, String> {
+        let [see, mark] = Self::ready(folder, ["see", "mark"])?;
         // SAFETY: both are paths that end in zero and live through the call.
         let model = told(|why, room| unsafe {
             let model = cutline_object_open(see.as_ptr(), mark.as_ptr(), why, room);
             (!model.is_null()).then_some(model)
         })?;
-        Ok(Self(model))
+        Ok(Self {
+            model,
+            folder: folder.into(),
+            can_remember: false,
+            memory: None,
+        })
     }
     fn see(&mut self, rgba: &[u8]) -> Result<(), String> {
         if rgba.len() != SIDE * SIDE * 4 {
@@ -143,10 +227,18 @@ impl Open {
         }
         // SAFETY: the model is open, and the picture has the size that was just checked.
         told(|why, room| unsafe {
-            (cutline_object_see(self.0, rgba.as_ptr(), why, room) != 0).then_some(())
+            (cutline_object_see(self.model, rgba.as_ptr(), why, room) != 0).then_some(())
         })
     }
     fn mark(&mut self, clicks: &[Click], earlier: Option<&[f32]>) -> Result<Marked, String> {
+        Ok(self.answer(clicks, earlier, Look::Click)?.marked)
+    }
+    fn answer(
+        &mut self,
+        clicks: &[Click],
+        earlier: Option<&[f32]>,
+        look: Look,
+    ) -> Result<Answer, String> {
         if clicks.is_empty() || clicks.len() > 16 || earlier.is_some_and(|e| e.len() != CELLS) {
             return Err("Between 1 and 16 clicks are possible.".into());
         }
@@ -160,36 +252,133 @@ impl Open {
         let earlier: Option<Vec<f32>> =
             earlier.map(|e| e.iter().map(|v| v.clamp(-32., 32.)).collect());
         let (mut grids, mut good) = (vec![0f32; 4 * CELLS], vec![0f32; 4]);
+        let (mut there, mut pointers) = (0f32, vec![0f32; 4 * POINTER]);
         // SAFETY: every length is the one the other side reads or writes.
         told(|why, room| unsafe {
             let done = cutline_object_mark(
-                self.0,
+                self.model,
                 points.as_ptr(),
                 labels.as_ptr(),
                 clicks.len() as c_int,
                 earlier.as_ref().map_or(std::ptr::null(), |e| e.as_ptr()),
+                c_int::from(look == Look::Begin),
+                c_int::from(look == Look::Recall),
                 grids.as_mut_ptr(),
                 good.as_mut_ptr(),
+                &raw mut there,
+                pointers.as_mut_ptr(),
                 why,
                 room,
             );
             (done != 0).then_some(())
         })?;
-        if grids.iter().chain(&good).any(|v| !v.is_finite()) {
+        let all = grids.iter().chain(&good).chain(&pointers);
+        if !there.is_finite() || all.into_iter().any(|v| !v.is_finite()) {
             return Err("The model gave no answer.".into());
         }
         let grids = grids.chunks_exact(CELLS).map(<[f32]>::to_vec).collect();
-        Ok(Marked { grids, good })
+        Ok(Answer {
+            marked: Marked { grids, good },
+            there,
+            pointers,
+        })
+    }
+    /// The memory of the last picture, with this mask in it.
+    fn remember(&mut self, grid: &[f32]) -> Result<Vec<f32>, String> {
+        let mut memory = vec![0f32; MEMORY];
+        // SAFETY: both have the length the other side reads or writes.
+        told(|why, room| unsafe {
+            let (from, to) = (grid.as_ptr(), memory.as_mut_ptr());
+            (cutline_object_remember(self.model, from, to, why, room) != 0).then_some(())
+        })?;
+        Ok(memory)
+    }
+    /// Begins to follow what the mask covers in the last picture, 0 to 1 for every cell.
+    fn start(&mut self, mask: &[f32]) -> Result<(), String> {
+        if mask.len() != CELLS {
+            return Err("The mask has another size.".into());
+        }
+        if !self.can_remember {
+            let [remember, recall] = Self::ready(&self.folder, ["remember", "recall"])?;
+            // SAFETY: both are paths that end in zero and live through the call.
+            told(|why, room| unsafe {
+                let (a, b) = (remember.as_ptr(), recall.as_ptr());
+                (cutline_object_open_memory(self.model, a, b, why, room) != 0).then_some(())
+            })?;
+            self.can_remember = true;
+        }
+        self.memory = None;
+        // The model makes its own numbers from a mask: these are what it gives inside and outside.
+        let own: Vec<f32> = mask.iter().map(|v| v * 5.515 - 2.603).collect();
+        let nowhere = [[0., 0., -1.]];
+        let answer = self.answer(&nowhere, Some(&own), Look::Begin)?;
+        let sure: Vec<f32> = mask.iter().map(|v| v * 20. - 10.).collect();
+        let memory = self.remember(&sure)?;
+        self.memory = Some(Memory {
+            first: (memory, answer.pointers[..POINTER].to_vec()),
+            frames: VecDeque::new(),
+            pointers: VecDeque::new(),
+        });
+        Ok(())
+    }
+    /// Finds it in the last picture.
+    fn next(&mut self) -> Result<Step, String> {
+        let memory = self.memory.as_ref().ok_or("Nothing is followed yet.")?;
+        let mut memories = memory.first.0.clone();
+        // The one just before this frame has the last place, so places stay empty after the first.
+        memories.resize((FRAMES - memory.frames.len()) * MEMORY, 0.);
+        memories.extend(memory.frames.iter().flatten());
+        let empty = FRAMES - memory.frames.len();
+        let has: Vec<f32> = (0..FRAMES)
+            .map(|i| f32::from(u8::from(i == 0 || i >= empty)))
+            .collect();
+        let mut pointers = memory.first.1.clone();
+        pointers.extend(memory.pointers.iter().flatten());
+        let known = pointers.len() / POINTER;
+        pointers.resize(POINTERS * POINTER, 0.);
+        let has_pointer: Vec<f32> = (0..POINTERS)
+            .map(|i| f32::from(u8::from(i < known)))
+            .collect();
+        // SAFETY: every length is the one the other side reads.
+        told(|why, room| unsafe {
+            let (a, b) = (memories.as_ptr(), pointers.as_ptr());
+            let (c, d) = (has.as_ptr(), has_pointer.as_ptr());
+            (cutline_object_recall(self.model, a, b, c, d, why, room) != 0).then_some(())
+        })?;
+        let answer = self.answer(&[[0., 0., -1.]], None, Look::Recall)?;
+        let good = &answer.marked.good;
+        let best = (1..4).max_by(|a, b| good[*a].total_cmp(&good[*b]));
+        let best = best.unwrap_or(1);
+        let there = answer.there > 0.;
+        let grid = if there {
+            answer.marked.grids[best].clone()
+        } else {
+            vec![NOTHING; CELLS]
+        };
+        let pointer = answer.pointers[best * POINTER..][..POINTER].to_vec();
+        let kept = self.remember(&grid)?;
+        if let Some(memory) = &mut self.memory {
+            memory.frames.push_back(kept);
+            memory.pointers.push_back(pointer);
+            if memory.frames.len() >= FRAMES {
+                memory.frames.pop_front();
+            }
+            if memory.pointers.len() >= POINTERS {
+                memory.pointers.pop_front();
+            }
+        }
+        Ok(Step { grid, there })
     }
 }
-/// Writes the model out and lets Core ML prepare it for this Mac. Done once for each version.
-fn prepare(folder: &Path, name: &str) -> Result<(), String> {
+/// Writes parts of the model out and lets Core ML prepare them for this Mac. Done once for each version.
+fn prepare(folder: &Path, name: &str, parts: &[&str]) -> Result<(), String> {
     let text = |e: std::io::Error| e.to_string();
     let home = folder.join(name);
     let work = folder.join(format!("{name}.{}", std::process::id()));
     std::fs::create_dir_all(&work).map_err(text)?;
     std::fs::create_dir_all(&home).map_err(text)?;
-    let done = PARTS.iter().try_for_each(|(part, files)| {
+    let wanted = PARTS.iter().filter(|(part, _)| parts.contains(part));
+    let done = wanted.into_iter().try_for_each(|(part, files)| {
         for (place, bytes) in files {
             let file = work.join(place);
             std::fs::create_dir_all(file.parent().unwrap_or(&work)).map_err(text)?;
@@ -274,7 +463,15 @@ fn to_numbers(bytes: &[u8]) -> Vec<f32> {
 pub fn serve(folder: &Path) {
     let (mut from, mut to) = (BufReader::new(std::io::stdin()), std::io::stdout());
     let mut model = None;
-    while !from.buffer().is_empty() || comes(from.get_ref(), REST) {
+    // While something is followed the other program may pause for long, and the memories are only
+    // here. It closes the pipe when it is done.
+    let rest = |model: &Option<Open>| match model {
+        Some(Open {
+            memory: Some(_), ..
+        }) => -1,
+        _ => REST,
+    };
+    while !from.buffer().is_empty() || comes(from.get_ref(), rest(&model)) {
         let Some((head, bytes)) = receive(&mut from) else {
             return;
         };
@@ -286,6 +483,14 @@ pub fn serve(folder: &Path) {
             if head["do"] == "see" {
                 model.see(&bytes)?;
                 return Ok((json!({}), Vec::new()));
+            }
+            if head["do"] == "start" {
+                model.start(&to_numbers(&bytes))?;
+                return Ok((json!({}), Vec::new()));
+            }
+            if head["do"] == "next" {
+                let step = model.next()?;
+                return Ok((json!({"there": step.there}), to_bytes(&step.grid)));
             }
             let clicks: Vec<Click> =
                 serde_json::from_value(head["clicks"].clone()).map_err(|e| e.to_string())?;
@@ -386,7 +591,23 @@ impl Running {
         let grids = numbers.chunks_exact(CELLS).map(<[f32]>::to_vec).collect();
         Ok(Marked { grids, good })
     }
+    fn start_from(&mut self, picture: &[u8], mask: &[f32]) -> Result<(), Failed> {
+        self.seen = None;
+        self.ask(json!({"do": "see"}), picture)?;
+        self.ask(json!({"do": "start"}), &to_bytes(mask))?;
+        Ok(())
+    }
+    fn next(&mut self, picture: &[u8]) -> Result<Step, Failed> {
+        self.ask(json!({"do": "see"}), picture)?;
+        let (head, bytes) = self.ask(json!({"do": "next"}), &[])?;
+        let grid = to_numbers(&bytes);
+        match head["there"].as_bool() {
+            Some(there) if grid.len() == CELLS => Ok(Step { grid, there }),
+            _ => Err(Failed::Gone),
+        }
+    }
 }
+const STOPPED: &str = "The object model stopped. Try again.";
 /// The engine's side: starts the other program when it is needed.
 pub struct Model {
     folder: PathBuf,
@@ -415,17 +636,38 @@ impl Model {
         earlier: Option<&[f32]>,
     ) -> Result<Marked, String> {
         // It may have gone to rest, or worse, so it gets a second start.
+        self.twice(|running| running.answer(key, picture, clicks, earlier))
+    }
+    fn twice<T>(
+        &mut self,
+        mut ask: impl FnMut(&mut Running) -> Result<T, Failed>,
+    ) -> Result<T, String> {
         for _ in 0..2 {
             let running = match &mut self.running {
                 Some(running) => running,
                 none => none.insert(Running::start(&self.folder)?),
             };
-            match running.answer(key, picture, clicks, earlier) {
-                Ok(marked) => return Ok(marked),
+            match ask(running) {
+                Ok(answer) => return Ok(answer),
                 Err(Failed::Told(why)) => return Err(why),
                 Err(Failed::Gone) => self.running = None,
             }
         }
-        Err("The object model stopped. Try again.".into())
+        Err(STOPPED.into())
+    }
+    /// Begins to follow what the mask covers in this picture, 0 to 1 for each cell of the grid.
+    pub fn start(&mut self, picture: &[u8], mask: &[f32]) -> Result<(), String> {
+        self.twice(|running| running.start_from(picture, mask))
+    }
+    /// Finds it in the next picture. What it remembers ends with the helper, so there is no second try.
+    pub fn next(&mut self, picture: &[u8]) -> Result<Step, String> {
+        let running = self.running.as_mut().ok_or(STOPPED)?;
+        running.next(picture).map_err(|failed| {
+            if let Failed::Told(why) = failed {
+                return why;
+            }
+            self.running = None;
+            STOPPED.into()
+        })
     }
 }

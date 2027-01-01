@@ -1,14 +1,21 @@
-// The two parts of EdgeTAM through Core ML. Only the helper program calls these, from one thread.
+// The four parts of EdgeTAM through Core ML. Only the helper program calls these, from one thread.
 #import <CoreML/CoreML.h>
 #import <CoreVideo/CoreVideo.h>
 
 enum { SIDE = 1024, GRID = 256 };
+/// A memory of a frame, a pointer to the object, and how many of both are looked at.
+enum { MEMORY = 512 * 64, POINTER = 256, FRAMES = 7, POINTERS = 16 };
 
 @interface CutlineObject : NSObject
 @property(strong) MLModel *see;
 @property(strong) MLModel *mark;
 /// What was seen in the last picture.
 @property(strong) id<MLFeatureProvider> seen;
+/// These two are only there while an object is followed.
+@property(strong) MLModel *remember;
+@property(strong) MLModel *recall;
+/// What was seen in the last picture with the earlier ones in mind.
+@property(strong) MLFeatureValue *recalled;
 @end
 @implementation CutlineObject
 @end
@@ -47,11 +54,30 @@ void *cutline_object_open(const char *see, const char *mark, char *why, size_t r
     }
 }
 
+int cutline_object_open_memory(void *handle, const char *remember, const char *recall, char *why, size_t room) {
+    @autoreleasepool {
+        CutlineObject *model = (__bridge CutlineObject *)handle;
+        NSError *error = nil;
+        MLModelConfiguration *how = [MLModelConfiguration new];
+        how.computeUnits = MLComputeUnitsAll;
+        MLModel *first = [MLModel modelWithContentsOfURL:[NSURL fileURLWithPath:@(remember)] configuration:how error:&error];
+        MLModel *second = first ? [MLModel modelWithContentsOfURL:[NSURL fileURLWithPath:@(recall)] configuration:how error:&error] : nil;
+        if (second) {
+            model.remember = first;
+            model.recall = second;
+            return 1;
+        }
+        say(error, @"The model could not be opened.", why, room);
+        return 0;
+    }
+}
+
 /// A picture of SIDE by SIDE pixels, red first, four bytes each.
 int cutline_object_see(void *handle, const uint8_t *rgba, char *why, size_t room) {
     @autoreleasepool {
         CutlineObject *model = (__bridge CutlineObject *)handle;
         model.seen = nil;
+        model.recalled = nil;
         NSError *error = nil;
         CVPixelBufferRef picture = NULL;
         NSDictionary *how = @{(id)kCVPixelBufferIOSurfacePropertiesKey: @{}};
@@ -113,27 +139,76 @@ static BOOL numbers(MLMultiArray *from, float *to, NSInteger count) {
 }
 
 /// `points` are x and y from 0 to SIDE. `earlier` is a grid of an answer before, or nothing.
-/// Gives four grids and how good each is.
+/// `plain` is for the frame an object is followed from, `recalled` for those after it.
+/// Gives four grids, how good each is, its pointer, and whether the object is there: above zero.
 int cutline_object_mark(void *handle, const float *points, const float *labels, int count,
-                        const float *earlier, float *grids, float *good, char *why, size_t room) {
+                        const float *earlier, int plain, int recalled, float *grids, float *good,
+                        float *there, float *pointers, char *why, size_t room) {
     @autoreleasepool {
         CutlineObject *model = (__bridge CutlineObject *)handle;
         if (!model.seen) { say(nil, @"No picture was read yet.", why, room); return 0; }
         NSError *error = nil;
-        float has = earlier ? 1 : 0;
+        float has = earlier ? 1 : 0, is_plain = plain ? 1 : 0;
         NSMutableDictionary *all = [NSMutableDictionary new];
         for (NSString *name in @[@"seen", @"fine", @"finer"]) all[name] = [model.seen featureValueForName:name];
+        if (recalled) {
+            if (!model.recalled) { say(nil, @"Nothing is followed yet.", why, room); return 0; }
+            all[@"seen"] = model.recalled;
+        }
         NSDictionary<NSString *, MLMultiArray *> *given = @{
             @"points": floats(@[@1, @(count), @2], points, &error) ?: (id)NSNull.null,
             @"labels": floats(@[@1, @(count)], labels, &error) ?: (id)NSNull.null,
             @"earlier": floats(@[@1, @1, @(GRID), @(GRID)], earlier, &error) ?: (id)NSNull.null,
             @"has_earlier": floats(@[@1], &has, &error) ?: (id)NSNull.null,
+            @"plain": floats(@[@1], &is_plain, &error) ?: (id)NSNull.null,
         };
         for (NSString *name in given) if ((id)given[name] != NSNull.null) all[name] = [MLFeatureValue featureValueWithMultiArray:given[name]];
         MLDictionaryFeatureProvider *in = [[MLDictionaryFeatureProvider alloc] initWithDictionary:all error:&error];
         id<MLFeatureProvider> out = in ? [model.mark predictionFromFeatures:in error:&error] : nil;
         if (out && numbers([out featureValueForName:@"masks"].multiArrayValue, grids, 4 * GRID * GRID)
-                && numbers([out featureValueForName:@"good"].multiArrayValue, good, 4)) return 1;
+                && numbers([out featureValueForName:@"good"].multiArrayValue, good, 4)
+                && numbers([out featureValueForName:@"there"].multiArrayValue, there, 1)
+                && numbers([out featureValueForName:@"pointers"].multiArrayValue, pointers, 4 * POINTER)) return 1;
+        say(error, @"The model gave no answer.", why, room);
+        return 0;
+    }
+}
+
+/// Runs a part on the last picture and some numbers.
+static id<MLFeatureProvider> run(MLModel *part, CutlineObject *model, NSDictionary<NSString *, MLMultiArray *> *given, NSError **error) {
+    NSMutableDictionary *all = [NSMutableDictionary new];
+    all[@"seen"] = [model.seen featureValueForName:@"seen"];
+    for (NSString *name in given) if ((id)given[name] != NSNull.null) all[name] = [MLFeatureValue featureValueWithMultiArray:given[name]];
+    MLDictionaryFeatureProvider *in = [[MLDictionaryFeatureProvider alloc] initWithDictionary:all error:error];
+    return in ? [part predictionFromFeatures:in error:error] : nil;
+}
+/// The last picture and the mask in it, above zero on the object, as a memory.
+int cutline_object_remember(void *handle, const float *mask, float *memory, char *why, size_t room) {
+    @autoreleasepool {
+        CutlineObject *model = (__bridge CutlineObject *)handle;
+        NSError *error = nil;
+        id<MLFeatureProvider> out = model.seen && model.remember ? run(model.remember, model, @{
+            @"mask": floats(@[@1, @1, @(GRID), @(GRID)], mask, &error) ?: (id)NSNull.null,
+        }, &error) : nil;
+        if (out && numbers([out featureValueForName:@"memory"].multiArrayValue, memory, MEMORY)) return 1;
+        say(error, @"The model gave no answer.", why, room);
+        return 0;
+    }
+}
+/// Looks at the last picture with memories in mind. `has` and `has_pointer` are 1 for each that is there.
+int cutline_object_recall(void *handle, const float *memories, const float *pointers, const float *has,
+                          const float *has_pointer, char *why, size_t room) {
+    @autoreleasepool {
+        CutlineObject *model = (__bridge CutlineObject *)handle;
+        NSError *error = nil;
+        id<MLFeatureProvider> out = model.seen && model.recall ? run(model.recall, model, @{
+            @"memories": floats(@[@(FRAMES), @512, @64], memories, &error) ?: (id)NSNull.null,
+            @"pointers": floats(@[@(POINTERS), @(POINTER)], pointers, &error) ?: (id)NSNull.null,
+            @"has": floats(@[@(FRAMES)], has, &error) ?: (id)NSNull.null,
+            @"has_pointer": floats(@[@(POINTERS)], has_pointer, &error) ?: (id)NSNull.null,
+        }, &error) : nil;
+        model.recalled = [out featureValueForName:@"recalled"];
+        if (model.recalled) return 1;
         say(error, @"The model gave no answer.", why, room);
         return 0;
     }

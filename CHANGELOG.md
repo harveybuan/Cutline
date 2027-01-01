@@ -10,6 +10,10 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 - Version tags make a signed draft release on GitHub, and `scripts/version.sh --check` keeps the version numbers in step.
 - **Object mask**: drag a box around an object, or click it, and blur it, pixelate it, cut it out or grade only that, or everything else. More clicks add to it or take away from it. The result is an ordinary mask that can be edited. It runs on your Mac with EdgeTAM, an open model that comes with Cutline.
 - **Agents can mask objects** too, with the new tool `mask_object`.
+- **Object mask**: drag a box around an object, or click it, and blur it, pixelate it, cut it out or grade only that, or everything else. More clicks add to it or take away from it. The result is an ordinary mask that can be edited. It runs on your Mac with EdgeTAM, an open model that comes with Cutline (about 35 MB).
+- **Follow an object**: its mask takes its shape in every frame, through turns, partly covered, and after it was hidden. It says from when to when the object was not in the picture, and where another shot begins. Runs in the background, can be stopped, and corrected from any frame.
+- **Attach a title** to an object that is followed, or keep the object in the middle of the picture.
+- **Agents can mask and follow objects** too, with the new tools `mask_object`, `track_object` and `attach_to_object`.
 - **Look library** in the Colour panel: LUTs from Premiere Pro, Final Cut Pro, DaVinci Resolve and your own folders, twelve looks of Cutline's own, camera conversions and grades you saved, each shown on the picture under the playhead. One click puts a look on every chosen clip. Reads `.cube`, `.3dl`, Adobe's `.look`, and CDL files.
 - **Before and after the grade**: a line across the monitor that you can drag, also while playing.
 - **Saved grades** go with you to every project, LUTs included.

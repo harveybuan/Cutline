@@ -10,6 +10,12 @@ pub struct Outline {
     pub path: MaskPath,
     pub hole: bool,
 }
+/// The same as points close together, in the pixels of the clip.
+#[derive(Clone, Debug)]
+pub struct Shape {
+    pub line: Vec<Vec2>,
+    pub hole: bool,
+}
 const PIECES: usize = 6;
 const HOLES: usize = 6;
 const MOST_POINTS: usize = 90;
@@ -21,7 +27,7 @@ const PINHOLE: f32 = 0.004;
 const PAST: usize = 3;
 const WIDE: usize = GRID + 2 * PAST;
 /// Turns sharper than this stay corners: 50 degrees.
-const CORNER: f64 = 0.873;
+pub const CORNER: f64 = 0.873;
 
 /// A little blur: the model's answers can look like a weave where it was not sure.
 fn soften(grid: &[f32]) -> Vec<f32> {
@@ -191,16 +197,17 @@ fn lines(grid: &[f32]) -> Vec<Vec<Vec2>> {
     }
     all
 }
-fn area(line: &[Vec2]) -> f64 {
+/// Its sign says which way round the line goes.
+pub fn area(line: &[Vec2]) -> f64 {
     let pairs = line.iter().zip(line.iter().cycle().skip(1));
     pairs.map(|(a, b)| a.x * b.y - b.x * a.y).sum::<f64>() / 2.
 }
 
-fn unit(v: Vec2) -> Vec2 {
+pub fn unit(v: Vec2) -> Vec2 {
     let long = v.length();
     if long < 1e-9 { v } else { v * (1. / long) }
 }
-fn dot(a: Vec2, b: Vec2) -> f64 {
+pub fn dot(a: Vec2, b: Vec2) -> f64 {
     a.x * b.x + a.y * b.y
 }
 /// How far the line turns at a point, seen from `arm` points before and after it.
@@ -213,7 +220,7 @@ fn turn(line: &[Vec2], i: usize, arm: usize) -> f64 {
         .abs()
 }
 /// Where the line has a corner: it turns much, and does most of it close by.
-fn corners(line: &[Vec2], least: f64) -> Vec<usize> {
+pub fn corners(line: &[Vec2], least: f64) -> Vec<usize> {
     let n = line.len();
     let arm = (n / 8).min(7);
     if arm < 2 {
@@ -226,7 +233,7 @@ fn corners(line: &[Vec2], least: f64) -> Vec<usize> {
     };
     (0..n).filter(|i| sharp(*i) && top(*i)).collect()
 }
-type Curve = [Vec2; 4];
+pub type Curve = [Vec2; 4];
 fn on(c: &Curve, t: f64) -> Vec2 {
     let u = 1. - t;
     c[0] * (u * u * u) + c[1] * (3. * u * u * t) + c[2] * (3. * u * t * t) + c[3] * (t * t * t)
@@ -261,8 +268,8 @@ fn through(points: &[Vec2], at: &[f64], out: Vec2, back: Vec2) -> Curve {
     };
     [a, a + out * p, d + back * q, d]
 }
-/// Curves along the points from the first to the last, none of them further off than `most`.
-fn fit(points: &[Vec2], out: Vec2, back: Vec2, most: f64, all: &mut Vec<Curve>) {
+/// One curve along the points, how far off it is at most, and where.
+pub fn nearest(points: &[Vec2], out: Vec2, back: Vec2, most: f64) -> (Curve, f64, usize) {
     let n = points.len();
     let mut at = vec![0.];
     for pair in points.windows(2) {
@@ -300,18 +307,24 @@ fn fit(points: &[Vec2], out: Vec2, back: Vec2, most: f64, all: &mut Vec<Curve>) 
         }
         curve = through(points, &at, out, back);
     }
-    if worst.0 <= most || n < 5 {
+    (curve, worst.0, worst.1)
+}
+/// Curves along the points from the first to the last, none of them further off than `most`.
+fn fit(points: &[Vec2], out: Vec2, back: Vec2, most: f64, all: &mut Vec<Curve>) {
+    let n = points.len();
+    let (curve, off, worst) = nearest(points, out, back, most);
+    if off <= most || n < 5 {
         all.push(curve);
         return;
     }
-    let middle = worst.1.clamp(2, n - 3);
+    let middle = worst.clamp(2, n - 3);
     let arm = middle.min(n - 1 - middle).min(4);
     let way = unit(points[middle + arm] - points[middle - arm]);
     fit(&points[..=middle], out, way * -1., most, all);
     fit(&points[middle..], way, back, most, all);
 }
 /// Where the two sides of a corner would meet. The grid rounds it off, and so does the blur.
-fn tip(line: &[Vec2], i: usize, arm: usize) -> Vec2 {
+pub fn tip(line: &[Vec2], i: usize, arm: usize) -> Vec2 {
     let n = line.len();
     let near = (arm / 2).max(1);
     let (a, b) = (line[(i + n - arm) % n], line[(i + n - near) % n]);
@@ -333,7 +346,7 @@ fn tip(line: &[Vec2], i: usize, arm: usize) -> Vec2 {
 }
 /// A closed line as few curves. Real corners stay corners, unless there are so many that the line
 /// has more points than anybody could edit.
-fn smooth(line: &[Vec2], most: f64) -> MaskPath {
+pub fn smooth(line: &[Vec2], most: f64) -> MaskPath {
     for round in 0..24 {
         let easier = 1.25f64.powi(round);
         let path = fitted(line, most * easier, CORNER * easier);
@@ -430,24 +443,38 @@ fn fitted(line: &[Vec2], most: f64, corner: f64) -> MaskPath {
     }
 }
 
-/// The outlines of what was chosen, each after the one it lies in. `size` is that of the clip's picture.
-pub fn outlines(grid: &[f32], clicks: &[Click], size: (f64, f64)) -> Vec<Outline> {
+/// How wide a cell of the grid is in the clip's picture.
+pub fn cell_size(size: (f64, f64)) -> f64 {
+    (size.0 * size.1).sqrt() / GRID as f64
+}
+/// How far a curve may be off. Measured on real objects: 99 % of the same area, with a third fewer
+/// points than at half of it.
+pub fn tolerance(size: (f64, f64)) -> f64 {
+    cell_size(size) * 0.85
+}
+/// The lines round what was found. `size` is that of the clip's picture.
+pub fn shapes(grid: &[f32], clicks: &[Click], size: (f64, f64)) -> Vec<Shape> {
     let mut grid = soften(grid);
     tidy(&mut grid, clicks);
     let scale = Vec2::new(size.0 / GRID as f64, size.1 / GRID as f64);
-    // Measured on real objects: 99 % of the same area, with a third fewer points than at half of it.
-    let most = (scale.x * scale.y).sqrt() * 0.85;
-    let mut all: Vec<Outline> = lines(&grid)
+    let whole = |p: &Vec2| Vec2::new(p.x * scale.x, p.y * scale.y);
+    let large = lines(&grid)
         .into_iter()
-        .filter(|line| area(line).abs() >= 3.)
-        .map(|line| {
-            let hole = area(&line) > 0.;
-            let line: Vec<Vec2> = line
-                .iter()
-                .map(|p| Vec2::new(p.x * scale.x, p.y * scale.y))
-                .collect();
-            let path = smooth(&line, most);
-            Outline { path, hole }
+        .filter(|line| area(line).abs() >= 3.);
+    let shape = |line: Vec<Vec2>| Shape {
+        hole: area(&line) > 0.,
+        line: line.iter().map(whole).collect(),
+    };
+    large.map(shape).collect()
+}
+/// The outlines of what was chosen, each after the one it lies in.
+pub fn outlines(grid: &[f32], clicks: &[Click], size: (f64, f64)) -> Vec<Outline> {
+    let most = tolerance(size);
+    let mut all: Vec<Outline> = shapes(grid, clicks, size)
+        .into_iter()
+        .map(|shape| Outline {
+            path: smooth(&shape.line, most),
+            hole: shape.hole,
         })
         .filter(|o| o.path.vertices.len() >= 3)
         .collect();

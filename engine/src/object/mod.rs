@@ -1,4 +1,7 @@
 //! Choosing an object in a clip's picture with clicks or a box, and making an ordinary mask of it.
+mod attach;
+mod follow;
+mod keys;
 pub mod model;
 mod outline;
 
@@ -13,9 +16,21 @@ use model::{AWAY, BELONGS, CORNERS, Click, Marked, Model, SIDE};
 use outline::{Outline, outlines, share};
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-pub const REQUESTS: [&str; 2] = ["object.find", "object.mask"];
+pub const REQUESTS: [&str; 5] = [
+    "object.find",
+    "object.mask",
+    "object.follow",
+    "object.attach",
+    "object.center",
+];
+/// Whether a request has changed the edit when it answers.
+pub fn changes(method: &str) -> bool {
+    !matches!(method, "object.find" | "object.follow")
+}
+const PICTURE: &str = "This clip has no picture.";
 /// As many as the model takes, with room for the two corners of a box.
 const MOST_CLICKS: usize = 16;
 /// Answers that are remembered, so a click that is taken back shows the one before at once.
@@ -48,11 +63,15 @@ struct State {
     picture: Option<Picture>,
     steps: Vec<Step>,
 }
-static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
+/// Where the prepared model is.
+fn folder() -> PathBuf {
     let data = filmcraft_engine::autosave::data_dir_override();
-    let folder = data.map_or_else(std::env::temp_dir, PathBuf::from);
+    let data = data.map_or_else(std::env::temp_dir, PathBuf::from);
+    data.join("Models")
+}
+static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
     Mutex::new(State {
-        model: Model::new(folder.join("Models")),
+        model: Model::new(folder()),
         picture: None,
         steps: Vec::new(),
     })
@@ -295,6 +314,8 @@ enum Use {
     Blur,
     Pixelate,
     Colour,
+    /// Nothing in the picture. It is there to be followed.
+    Track,
     Effect(usize),
 }
 impl Use {
@@ -304,11 +325,10 @@ impl Use {
             Some("blur") => Self::Blur,
             Some("pixelate") => Self::Pixelate,
             Some("colour" | "color") => Self::Colour,
-            _ => {
-                Self::Effect(value.as_u64().ok_or(
-                    "use must be cutout, blur, pixelate, colour or the number of an effect.",
-                )? as usize)
-            }
+            Some("track") => Self::Track,
+            _ => Self::Effect(value.as_u64().ok_or(
+                "use must be cutout, blur, pixelate, colour, track or the number of an effect.",
+            )? as usize),
         })
     }
     /// The effect that gets the mask, put on the clip when it has to be.
@@ -335,7 +355,7 @@ impl Use {
         // As strong on a small picture as on a large one.
         let across = (size.0 / size.1 * 32.).round().max(4.);
         match self {
-            Self::Cutout => place(s, "opacity").ok_or_else(gone),
+            Self::Cutout | Self::Track => place(s, "opacity").ok_or_else(gone),
             Self::Blur => {
                 let strong = (size.1 / 30.).round().max(4.);
                 let values = [("blurriness", json!(strong)), ("repeat_edge", json!(true))];
@@ -357,6 +377,7 @@ impl Use {
     fn soft(&self) -> f64 {
         match self {
             Self::Cutout => 2.,
+            Self::Track => 0.,
             Self::Colour => 8.,
             _ => 12.,
         }
@@ -406,24 +427,34 @@ fn mask(
     if track.locked {
         return Err(format!("{} is locked.", track.name));
     }
-    let effect = s
+    let (effect, first) = s
         .edit_group("Mask object", |s| {
             let effect = what.effect(s, clip, size)?;
+            let on = s.active_sequence().and_then(|q| q.find_item(clip));
+            let on = on.and_then(|(_, item)| item.effects.get(effect));
+            let whole = follow::free_name(on.map_or(&[], |e| &e.masks));
+            let mut first = None;
             for (i, one) in found.outlines.iter().enumerate() {
                 let path = path_to_json(&one.path);
                 let made = json!({"clip": clip.0, "effect": effect, "shape": "bezier", "path": path});
                 let made = s.execute("masks.add", made)?;
+                first = first.or_else(|| made["mask"].as_u64());
                 let (mode, inverted) = joined(one.hole, i == 0, outside);
-                let name = if one.hole { "Object, hole" } else { "Object" };
+                let mode = match what {
+                    Use::Track => "none",
+                    _ => mode,
+                };
+                let end = if one.hole { follow::HOLE } else { "" };
+                let name = format!("{whole}{end}");
                 let set = json!({"clip": clip.0, "effect": effect, "mask": made["mask"], "mode": mode, "name": name,
                     "inverted": inverted, "feather": what.soft() * size.1 / 1080.});
                 s.execute("masks.set", set)?;
             }
-            Ok(effect)
+            Ok((effect, first))
         })
         .map_err(|e| e.to_string())?;
     Ok(
-        json!({"clip": clip.0, "effect": effect, "masks": found.outlines.len(),
+        json!({"clip": clip.0, "effect": effect, "mask": first, "masks": found.outlines.len(),
         "share": share(&found.outlines, size)}),
     )
 }
@@ -434,9 +465,20 @@ pub fn tidy() {
         state.model.tidy();
     }
 }
-/// Both requests. The model can take a second, so this runs on a thread of its own, and holds the
+/// All requests. The model can take a second, so this runs on a thread of its own, and holds the
 /// edit only to change it.
-pub fn ask(method: &str, session: &Mutex<Session>, params: &Value) -> Result<Value, String> {
+pub fn ask(
+    method: &str,
+    session: &Arc<Mutex<Session>>,
+    rolling: &Arc<AtomicUsize>,
+    params: &Value,
+) -> Result<Value, String> {
+    match method {
+        "object.follow" => return follow::start(session, rolling, folder(), params),
+        "object.attach" => return attach::attach(session, params),
+        "object.center" => return attach::center(session, params),
+        _ => {}
+    }
     let hold = || session.lock().unwrap_or_else(PoisonError::into_inner);
     let view = View::of(&hold()).ok_or("There is no sequence yet.")?;
     let (wish, found) = {

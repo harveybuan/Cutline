@@ -17,6 +17,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 
 import { Icon } from 'src/ui/icon';
 
+import { follow } from './pro-follow';
 import { setTool } from './pro-graphics-tool';
 import { chosen } from './pro-values';
 import { ticks } from './engine-types';
@@ -36,6 +37,8 @@ type Held = {
   busy: boolean;
 };
 const NONE: Held = { outside: false, busy: false };
+/** Whether a new mask is followed at once. Stays as it was left until Cutline is closed. */
+let following = false;
 let held = NONE;
 const listeners = new Set<() => void>();
 const put = (next: Held) => {
@@ -82,7 +85,13 @@ async function use(what: Use) {
   turn += 1;
   const mine = turn;
   put({ ...held, busy: true });
-  const done = await change('object.mask', { ...request(choice), use: what, outside });
+  const done = await change<{ effect: number; mask: number }>('object.mask', {
+    ...request(choice),
+    use: what,
+    outside,
+  });
+  if (done && (following || what === 'track'))
+    void follow({ clip: choice.clip, ...done }, choice.time, 'both');
   // Somebody went on to something else before it was done.
   if (mine !== turn) return;
   if (!done) put({ ...held, busy: false });
@@ -99,6 +108,7 @@ const USES: [Exclude<Use, number>, string, IconName][] = [
   ['blur', 'Blur', 'material-symbols:blur-on-rounded'],
   ['pixelate', 'Pixelate', 'material-symbols:grid-on-outline-rounded'],
   ['colour', 'Colour', 'material-symbols:palette-outline'],
+  ['track', 'Only track', 'material-symbols:center-focus-strong-outline-rounded'],
 ];
 
 /** Takes the clicks and shows the object. Lies on the picture, in page pixels. */
@@ -286,6 +296,7 @@ function OnEffect({ clip, disabled }: { clip: number; disabled: boolean }) {
 /** What can be done with the object, in a row above the picture, which must stay free. */
 export function ObjectBar() {
   const { choice, found, outside, busy } = useHeld();
+  const [along, setAlong] = useState(following);
   const { sequence } = useEngine();
   const time = usePlayhead();
   const now = ticks(time);
@@ -350,6 +361,18 @@ export function ObjectBar() {
             sx={{ py: 0.25, px: 1, fontSize: 11.5 }}
           >
             Everything else
+          </ToggleButton>
+          <ToggleButton
+            size="small"
+            value="follow"
+            selected={along}
+            onChange={() => {
+              following = !along;
+              setAlong(following);
+            }}
+            sx={{ py: 0.25, px: 1, fontSize: 11.5 }}
+          >
+            Follow it
           </ToggleButton>
           {USES.map(([id, label, icon]) => (
             <Button

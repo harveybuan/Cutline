@@ -1023,7 +1023,7 @@
   },
   {
     "name": "mask_object",
-    "description": "Find an object in a clip's picture and, with use, make a mask of it in the full editor, as one undo step. Look at the picture with look_at_edit at the same time first and say where the object is in parts of it: 0, 0 is the top left and 1, 1 the bottom right. A box around the whole object works best; a single point often finds only a part, such as a face. Without use nothing is changed and you learn how much it covers and how sure the model is; below 0.8, try a closer box, or add and remove points. Afterwards check it with look_at_edit. The mask stays where it is while the clip plays; masks.track in run_commands makes it follow.",
+    "description": "Find an object in a clip's picture and, with use, make a mask of it in the full editor, as one undo step. Look at the picture with look_at_edit at the same time first and say where the object is in parts of it: 0, 0 is the top left and 1, 1 the bottom right. A box around the whole object works best; a single point often finds only a part, such as a face. Without use nothing is changed and you learn how much it covers and how sure the model is; below 0.8, try a closer box, or add and remove points. Afterwards check it with look_at_edit. The mask stays where it is while the clip plays, until track_object makes it follow.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1106,7 +1106,8 @@
                 "cutout",
                 "blur",
                 "pixelate",
-                "colour"
+                "colour",
+                "track"
               ]
             },
             {
@@ -1114,7 +1115,7 @@
               "minimum": 0
             }
           ],
-          "description": "cutout keeps only the object, blur and pixelate hide it, colour limits the clip's colour work to it. A number puts the mask on that effect of the clip, counted from 0 as in get_full_edit with the clip."
+          "description": "cutout keeps only the object, blur and pixelate hide it, colour limits the clip's colour work to it, and track changes nothing in the picture but can be followed, for titles that go along. A number puts the mask on that effect of the clip, counted from 0 as in get_full_edit with the clip."
         },
         "outside": {
           "type": "boolean",
@@ -1123,6 +1124,98 @@
       },
       "required": [
         "clip",
+        "time"
+      ]
+    }
+  },
+  {
+    "name": "track_object",
+    "description": "Make a mask follow its object through the clip, whatever shape the object takes, as one undo step. First make the mask with mask_object, at a moment where the object is seen well, and pass the same time here. Takes about a fifth of a second for every frame; after 40 seconds you get a job number, and call again with only that job to go on waiting. When it is finished, says tells you what happened and from when to when the object was not in the picture: there is no mask then. Check a few moments with look_at_edit. Where the mask is wrong, correct it there with masks commands and follow again from that time in one direction; the other side stays as it is.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of the clip with the object"
+        },
+        "effect": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The effect the mask is on, as mask_object gave it"
+        },
+        "mask": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The mask, as mask_object gave it. The first one when left out"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of the edit to start from, where the mask lies rightly on the object"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "both",
+            "forward",
+            "backward"
+          ],
+          "description": "both when left out"
+        },
+        "job": {
+          "type": "integer",
+          "description": "Only to go on waiting for a job from before"
+        }
+      }
+    }
+  },
+  {
+    "name": "attach_to_object",
+    "description": "Let something go along with an object that track_object has followed, as one undo step. With attach, a title or another clip keeps the place beside the object that it has at this time, so put it there first and check it with look_at_edit. With center, the clip itself moves and zooms so that the object stays in the middle, without showing an edge.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of the clip with the object"
+        },
+        "effect": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The effect the mask is on, as mask_object gave it"
+        },
+        "mask": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The mask, as mask_object gave it. The first one when left out"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of the edit, where both the object and what goes along are in the picture"
+        },
+        "attach": {
+          "type": "integer",
+          "description": "Id of the title or clip that goes along"
+        },
+        "size": {
+          "type": "boolean",
+          "description": "With attach: it grows and shrinks with the object too"
+        },
+        "center": {
+          "type": "boolean",
+          "description": "Keep the object in the middle instead"
+        },
+        "zoom": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "With center: how far to go in, 1 just fills the picture. 1.4 when left out"
+        }
+      },
+      "required": [
+        "clip",
+        "effect",
         "time"
       ]
     }

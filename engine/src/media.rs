@@ -159,7 +159,18 @@ pub fn moment_of(view: &View, clip: ClipId, at: Tick) -> Result<(ItemId, Tick), 
     if at < item.start || at >= item.end() {
         return Err("The clip is not at this moment. Move the playhead onto it.".into());
     }
-    Ok((item.item, item.source_time_at(at)))
+    Ok((item.item, shown_at(view, item, at)))
+}
+/// The moment of the file a clip shows, as the renderer asks for it. A reversed clip's own time is
+/// just before its frame ends, and some readers would take the next frame for it.
+pub fn shown_at(view: &View, item: &filmcraft_project::TrackItem, at: Tick) -> Tick {
+    let time = item.source_time_at(at);
+    let rate = view.project.item_rate(item.item);
+    if !item.reverse || item.frame_hold.is_some() || rate.frame_duration().0 <= 0 {
+        return time;
+    }
+    let start = rate.tick_of(rate.frame_at(time));
+    start.clamp(item.source_in.min(time), time)
 }
 /// A frame of a file as it is, without any effect.
 pub fn frame_of(view: &View, item: ItemId, time: Tick) -> Result<Arc<VideoFrame>, String> {

@@ -6,7 +6,7 @@ import type { Found } from './pro-object-model';
 import type { Slot, LookLibrary } from './pro-looks-model';
 
 import { findLooks } from './pro-looks-model';
-import { ask, query, refresh } from './engine';
+import { ask, query, refresh, jobBegan } from './engine';
 import { OWN, HIDDEN_FIELDS } from './pro-commands';
 
 type Args = Record<string, unknown>;
@@ -122,6 +122,50 @@ export function clicksOf({ x, y, box, add, remove }: Args) {
   return [[x, y, 1], ...more];
 }
 
+type Job = {
+  id: number;
+  done: number;
+  total: number;
+  status: string;
+  finished: boolean;
+  etaSeconds: number | null;
+  result: { error?: string } | null;
+};
+/** Seconds an agent is kept waiting before it is told to ask again. */
+const PATIENCE = 40;
+/** Waits for a job that follows an object, but not forever: agents give up on tools that are silent. */
+export async function followed(
+  job: number,
+  read: () => Promise<Job[]> = () => query<Job[]>('jobs.list'),
+  pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
+) {
+  for (let waited = 0; ; waited += 0.5) {
+    const now = (await read()).find((j) => j.id === job);
+    if (!now) throw Error('There is no such job.');
+    if (now.finished) {
+      if (now.result?.error) throw Error(now.result.error);
+      return { finished: true, frames: now.done, says: now.status };
+    }
+    if (waited >= PATIENCE) {
+      const left = now.etaSeconds === null ? {} : { seconds_left: Math.round(now.etaSeconds) };
+      const next = 'Call track_object again with only this job. The user can go on editing.';
+      return { finished: false, job, frames: now.done, of: now.total, ...left, next };
+    }
+    await pause(500);
+  }
+}
+/** The mask a tool is about, as mask_object gave it. */
+function maskOf({ clip, effect, mask }: Args) {
+  if (!Number.isInteger(clip)) throw Error('clip is required.');
+  if (!Number.isInteger(effect)) throw Error('effect is required. mask_object gives it.');
+  if (mask !== undefined && !Number.isInteger(mask)) throw Error('mask must be a number.');
+  return { clip, effect, mask: mask ?? 0 };
+}
+const timeOf = ({ time }: Args) => {
+  if (typeof time !== 'number' || !(time >= 0)) throw Error('time is required.');
+  return time;
+};
+
 /** Undefined when the tool is not one of the full editor's. */
 export async function performFull(tool: string, args: Args): Promise<unknown> {
   switch (tool) {
@@ -208,13 +252,39 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
         pieces: found.outlines.filter((o) => !o.hole).length,
       };
       if (use === undefined) return { ...seen, changed: false };
-      const { result } = await ask<{ result: { effect: number; masks: number } }>('object.mask', {
-        ...asked,
-        use,
-        outside: outside === true,
-      });
+      const { result } = await ask<{ result: { effect: number; mask: number; masks: number } }>(
+        'object.mask',
+        { ...asked, use, outside: outside === true }
+      );
       await refresh();
-      return { ...seen, changed: true, effect: result.effect, masks: result.masks };
+      const { effect, mask, masks } = result;
+      return { ...seen, changed: true, effect, mask, masks };
+    }
+    case 'track_object': {
+      if (args.job !== undefined) {
+        if (!Number.isInteger(args.job)) throw Error('job must be a number.');
+        return followed(args.job as number);
+      }
+      const at = { ...maskOf(args), seconds: timeOf(args) };
+      const direction = args.direction ?? 'both';
+      const { job } = await ask<{ job: number }>('object.follow', { ...at, direction });
+      jobBegan();
+      const done = await followed(job);
+      await refresh();
+      return done;
+    }
+    case 'attach_to_object': {
+      const at = { ...maskOf(args), seconds: timeOf(args) };
+      const { attach, center, zoom, size } = args;
+      if ((attach === undefined) === (center !== true))
+        throw Error('Give attach, the id of a clip that goes along, or center: true.');
+      if (attach !== undefined && !Number.isInteger(attach))
+        throw Error('attach must be the id of a clip.');
+      const { result } = center
+        ? await ask<{ result: unknown }>('object.center', { ...at, zoom })
+        : await ask<{ result: unknown }>('object.attach', { ...at, to: attach, size: !!size });
+      await refresh();
+      return result;
     }
     case 'look_at_edit': {
       if (typeof args.time !== 'number' || !(args.time >= 0)) throw Error('time is required.');

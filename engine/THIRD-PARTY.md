@@ -5,7 +5,7 @@ FilmCraft contributors, used under the MIT licence in `LICENSE-FILMCRAFT`, with 
 [`patches`](patches/README.md). FilmCraft's name and logos are not part of
 Cutline. The fonts built into it (Inter, Noto Serif, JetBrains Mono) are under the SIL Open Font License 1.1.
 
-Object masks are found by [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta Platforms, Inc., converted to
+Object masks are found and followed by [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta Platforms, Inc., converted to
 Core ML by `scripts/edgetam.py` and otherwise unchanged, under the Apache License 2.0 in `models/edgetam/LICENSE`.
 
 This list is made by `scripts/licenses.py` from the engine's lock file. 526 packages.
