@@ -8,6 +8,7 @@ import { useSyncExternalStore } from 'react';
 import { senseOf, joined, spokenMoments } from './live-sense';
 import { due, peakOf, covered, quoteOf, remember, clipName } from './live-moments';
 import { call, desktop, errorText } from '../studio/studio-api';
+import { SHUT, frozen, unfrozen } from '../studio/freeze';
 
 export type Site = 'youtube' | 'twitch';
 type Wishes = {
@@ -114,6 +115,8 @@ export const generation = () => recordings;
 let detected: Moment[] = [];
 let heard: Line[] = [];
 let minute = 0;
+/** How often the minute in turn could not be written down. */
+let missed = 0;
 /** Writing down falls behind a stream at some point. Then older minutes are left out. */
 const BACKLOG = 600;
 /** The detected moments, and those that only the words give away, in the order they happened. */
@@ -169,8 +172,15 @@ async function writeMinute(of: number) {
   // A few seconds more keep the words at the edge whole.
   const from = Math.max(r.From, next * 60 - 3);
   const to = Math.min(r.To, (next + 1) * 60);
-  const said = to - from < 1 ? null : await words(from, to).catch(() => null);
+  const said = to - from < 1 ? null : await words(from, to).catch(() => undefined);
   if (of !== recordings) return false;
+  // Two more tries, each in a later round, then go on without it.
+  if (said === undefined && (missed += 1) < 3) {
+    // An ended recording has no more rounds of its own, so one is made.
+    if (state.recording?.Ended !== null) setTimeout(() => void study(), 1500);
+    return false;
+  }
+  missed = 0;
   minute = next + 1;
   if (said) {
     const kept = heard.filter((l) => l.End > (state.recording?.From ?? 0));
@@ -245,6 +255,7 @@ async function follow() {
 }
 export async function start() {
   if (running(state.recording)) return;
+  if (frozen()) return set({ error: SHUT });
   try {
     const recording = await call<Recording>('live_start', { minutes: state.minutes });
     tried = new Set();
@@ -254,6 +265,7 @@ export async function start() {
     detected = [];
     heard = [];
     minute = 0;
+    missed = 0;
     set({
       recording,
       moments: [],
@@ -297,6 +309,7 @@ export async function saveClip(
   of = state.recording?.Run
 ): Promise<Saved> {
   if (of === undefined) throw Error('Nothing was recorded yet.');
+  unfrozen();
   set({ saving: state.saving + 1 });
   try {
     const saved = await call<Saved>('live_clip', {
@@ -328,6 +341,7 @@ export async function saveAll() {
   }
 }
 export async function saveWhole() {
+  if (frozen()) return set({ error: SHUT });
   set({ saving: state.saving + 1 });
   try {
     await call('live_whole');

@@ -1,4 +1,5 @@
-// Language, shades and size of the whole app. The same fields in both settings windows.
+// Language, shades and size of the whole app, and whether it looks for newer versions. The same
+// fields in both settings windows.
 import type { Start, Accent, LookName } from './appearance';
 import type { Language } from './languages';
 
@@ -11,6 +12,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import { UpdateFields } from '../sections/studio/update-fields';
 import { LANGUAGES } from './languages';
 import {
   LOOKS,
@@ -121,6 +123,7 @@ export function AppearanceFields() {
           </MenuItem>
         ))}
       </TextField>
+      <UpdateFields />
       {failed && (
         <Typography role="alert" variant="body2" color="error">
           That could not be changed.

@@ -30,6 +30,10 @@ jobs:
             ~/.cargo/git
             target
           key: mac-${{ hashFiles('Cargo.lock') }}
+      - name: Version
+        run: |
+          bash scripts/version.sh --check
+          bash tests/version.sh
       - name: Page
         working-directory: frontend
         run: |
@@ -42,6 +46,8 @@ jobs:
         run: bash tests/shell.sh
       - name: Rust tests
         run: cargo test --workspace
+      - name: Update from end to end
+        run: bash tests/update.sh
       - name: App
         run: frontend/node_modules/.bin/tauri build --debug --bundles app --config '{"build":{"beforeBuildCommand":""}}'
       - name: Start the app

@@ -25,7 +25,15 @@ base64 = "0.22"
 tempfile = "3"
 rfd = "0.15"
 portable-pty = "0.9"
+# Only macOS archives are installed, so no zip.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
+semver = "1"
+tokio = { version = "1", default-features = false, features = ["rt", "sync"] }
 libc = "0.2"
+
+[dev-dependencies]
+# A pretend app for the update test.
+tauri = { version = "2", features = ["test"] }
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

@@ -71,19 +71,23 @@ Run from the repository root (after `source scripts/env.sh`):
 ```sh
 # The same on a real Mac, for every pull request: .github/workflows/mac.yml
 
-# Rust (90 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
+# Rust (121 tests): modules + MCP + terminal wrappers + real FFmpeg/AppKit export tests
 cargo test --workspace
 
 # Rust formatting and lints
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
-# Frontend (242 tests), then types and lint
+# Frontend (268 tests), then types and lint
 (cd frontend && node --test tests/*.test.mjs)
 (cd frontend && corepack yarn typecheck && corepack yarn lint)
 
 # Shell/CSP guard (expects frontend/out from a build and icon files present)
 bash tests/shell.sh
+
+# Version numbers, and an update from end to end with a throwaway key
+bash tests/version.sh
+bash tests/update.sh
 
 # Editing engine: builds it, then runs its own checks (see full-editor.md)
 engine="$(bash scripts/engine.sh)"
@@ -202,6 +206,7 @@ When launching the app for manual tests from a terminal that belongs to another 
 | Tests fail with "Restored session: …" before expected output | You are running a zsh-spawning test from Terminal.app with session variables; the current test helper removes them — apply the same to any new test. |
 | Claude Code inside Cutline hangs without printing | Make sure the workspace it starts in is accessible (external-drive access prompt answered), and start from the Claude Code shortcut so the generated `--mcp-config` is used. |
 | Export fails with missing original | Link/reconnect every YouTube-sourced asset needed for the range; linked files must exist at the recorded path (or be re-linked). |
+| `can't find crate` with "mis-aligned LINKEDIT string pool", seen on an external drive | The macOS linker damaged a build helper. Build with `CARGO_PROFILE_DEV_BUILD_OVERRIDE_STRIP=none` (and `CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP=none` for release builds). |
 | macOS Gatekeeper blocks `dist/Cutline.app` | The build is ad-hoc signed; allow it in System Settings → Privacy & Security or right-click → Open. |
 
 ## Demo video
@@ -211,5 +216,66 @@ The demo video and its production details live in [`demo-script.md`](demo-script
 ## Versions and releases
 
 - One change per commit, named by what it does (`feat:`, `fix:`, `docs:`), with a line under "Unreleased" in `CHANGELOG.md`.
-- `scripts/version.sh 0.2.0` sets the number everywhere, moves the changelog lines under it, commits and adds the tag `v0.2.0`. It does not push.
-- Package with `scripts/package-macos.sh` after that, so the app carries the new number.
+- `src-tauri/Cargo.toml` holds the version. `package.json`, `tauri.conf.json` and `Cargo.lock` repeat it, and `scripts/version.sh --check [tag]` fails when they differ. The editing engine has a version of its own.
+
+A release goes like this:
+
+1. Work on a branch and merge it into `main` by pull request.
+2. On a branch from the up-to-date `main`, run `scripts/version.sh 0.4.0`. It takes only a newer number, sets it everywhere, moves the changelog lines under it, commits and tags here. Nothing is sent anywhere. Merge that commit by pull request, and move the tag to the merged commit: `git tag -f -a v0.4.0 -m "Cutline 0.4.0" origin/main`.
+3. Send the tag `v0.4.0` to GitHub.
+4. `.github/workflows/release.yml` checks the version, that the tag is on `main`, and the tests. Then it waits for your approval of the `release` environment, packages, signs and makes a **draft** release with `Cutline_0.4.0_aarch64.app.tar.gz`, its `.sig` and `latest.json`.
+5. Look at the draft, try the app, and publish it as the latest release, not as a pre-release. Installed copies find it from then on. A release without `latest.json` is invisible to the app.
+
+### Updates: how they are trusted
+
+The app fetches `https://github.com/harveybuan/Cutline/releases/latest/download/latest.json`. The address and the public key are under `plugins.updater` in `src-tauri/tauri.conf.json` and are fixed when the app is built. An update is installed only if its signature fits that key and was made for the version announced. While `pubkey` is empty, or in a debug build, or under another identifier, the app only says that a newer version exists.
+
+`scripts/update-archive.sh` packs the finished `dist/Cutline.app`; Tauri's own archive would lack the engine and licences. It then checks the signature against `pubkey` (`scripts/verify-update.mjs`) and makes nothing when the private key does not belong to it.
+
+Installing goes in this order: the page starts nothing new and writes down what it has; the host waits a few seconds for short requests to end, shuts one gate that every engine request, project write and agent call passes, and looks again whether anything could be lost; then the app is replaced while it still runs, and only after that the engine and the agent socket are stopped and it starts again. A replacement that fails changes nothing. A restart that fails leaves Cutline closed, but updated and saved. `bash tests/update.sh` runs an update from end to end with a throwaway key and a server on your Mac.
+
+To try the real window and the restart, build an older and a newer app that cannot touch your data. Set `CUTLINE_UPDATE_ID=studio.cutline.updatetest`, and give `tauri build` a `--config` file with that `identifier`, each `version`, a throwaway public key, `"endpoints": ["http://127.0.0.1:8099/latest.json"]` and `"dangerousInsecureTransportProtocol": true` under `plugins.updater`. Pack the newer one with `scripts/update-archive.sh`, change the address in its `latest.json` to the local one, serve that folder on 127.0.0.1:8099, and open the older app. Never give such a build to anyone.
+
+### Once, by the owner
+
+1. Make the key pair on your own Mac, outside the repository, with a password:
+
+   ```sh
+   frontend/node_modules/.bin/tauri signer generate -w ~/cutline-update.key
+   ```
+
+2. Back up `~/cutline-update.key` and its password in two places that are not this Mac. **Without them, installed copies can never be updated again.** Anyone who has both can make an update that your users install.
+3. Put the contents of `~/cutline-update.key.pub` into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`, and merge that before the first release tag.
+4. Create the environment `release`, with yourself as required reviewer and open only to tags `v*`, and give it the key:
+
+   ```sh
+   me=$(gh api user --jq .id)
+   gh api -X PUT repos/harveybuan/Cutline/environments/release --input - <<JSON
+   {"reviewers":[{"type":"User","id":$me}],
+    "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+   JSON
+   gh api -X POST repos/harveybuan/Cutline/environments/release/deployment-branch-policies -f name='v*' -f type=tag
+   gh secret set TAURI_SIGNING_PRIVATE_KEY --env release < ~/cutline-update.key
+   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env release
+   ```
+
+5. Protect `main`, and let only administrators make, move or delete a tag `v*`:
+
+   ```sh
+   gh api -X POST repos/harveybuan/Cutline/rulesets --input - <<'JSON'
+   {"name":"main","target":"branch","enforcement":"active",
+    "conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},
+    "rules":[{"type":"deletion"},{"type":"non_fast_forward"},
+      {"type":"pull_request","parameters":{"required_approving_review_count":0,
+        "dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,
+        "require_last_push_approval":false,"required_review_thread_resolution":false}}]}
+   JSON
+   gh api -X POST repos/harveybuan/Cutline/rulesets --input - <<'JSON'
+   {"name":"release tags","target":"tag","enforcement":"active",
+    "conditions":{"ref_name":{"include":["refs/tags/v*"],"exclude":[]}},
+    "bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}],
+    "rules":[{"type":"creation"},{"type":"update"},{"type":"deletion"}]}
+   JSON
+   ```
+
+Whoever can change `release.yml` and have the change run under a `v*` tag can reach the key, which is why the tag rule and the approval matter: read what the tag contains before you approve. Signing by hand on your own Mac (`scripts/update-archive.sh` with `TAURI_SIGNING_PRIVATE_KEY_PATH`) keeps the key away from GitHub altogether.

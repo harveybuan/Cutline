@@ -9,6 +9,7 @@ mod jobs;
 mod library;
 mod live;
 mod menu;
+mod update;
 use crate::{
     modules::projects::infrastructure::Store,
     shared::{msg, Outcome},
@@ -24,6 +25,8 @@ pub struct Desktop {
     pub agents: agent::Agents,
     pub engine: engine::Engine,
     pub live: live::Live,
+    pub updates: update::Updates,
+    pub gate: std::sync::Arc<update::Gate>,
 }
 impl Desktop {
     pub fn store(&self) -> Outcome<Store> {
@@ -87,7 +90,10 @@ pub fn run() {
             help::show_edit,
             help::show_log,
             help::system_info,
-            help::check_update,
+            update::update_check,
+            update::update_download,
+            update::update_cancel,
+            update::update_install,
             floats::close_float,
             floats::floats,
             zoom,
@@ -121,17 +127,22 @@ pub fn run() {
     tauri::Builder::default()
         // Before anything else, because a file that starts the app arrives before setup.
         .manage(files::Opened::default())
+        // Used from Rust only: the page has no permission for any of its commands.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .menu(menu::build)
         .on_menu_event(menu::dispatch)
         .setup(|app| {
             let root = app.path().app_data_dir()?;
             std::fs::create_dir_all(&root)?;
+            let gate = std::sync::Arc::new(update::Gate::default());
             app.manage(Desktop {
                 root,
-                jobs: jobs::Jobs::default(),
+                jobs: jobs::Jobs::new(gate.clone()),
                 agents: agent::Agents::default(),
                 engine: engine::Engine::default(),
                 live: live::Live::default(),
+                updates: update::Updates::default(),
+                gate,
             });
             // The editor works without agents, so a failure here must not stop it.
             if let Err(e) = agent::listen(app.handle()) {
@@ -180,7 +191,7 @@ pub fn run() {
             } if label == "workspace" => floats::close_all(app),
             tauri::RunEvent::Exit => {
                 app.state::<Desktop>().live.stop();
-                app.state::<Desktop>().engine.stop()
+                app.state::<Desktop>().engine.stop();
             }
             _ => {}
         });

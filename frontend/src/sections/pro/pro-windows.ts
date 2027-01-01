@@ -17,8 +17,7 @@ export type WindowName =
   | 'help'
   | 'about'
   | 'system'
-  | 'report'
-  | 'update';
+  | 'report';
 export type Opened = { name: WindowName; items?: number[]; section?: string };
 
 let opened: Opened | undefined;
@@ -68,7 +67,8 @@ defineActions([
     id: 'app.help.update',
     label: 'Look for a newer version…',
     menu: ['Help'],
-    run: () => openWindow('update'),
+    // The window belongs to the app, which the simple editor reaches too.
+    run: () => void window.dispatchEvent(new CustomEvent('cutline-update')),
   },
   { id: 'app.help.about', label: 'About Cutline', menu: ['Help'], run: () => openWindow('about') },
 ]);

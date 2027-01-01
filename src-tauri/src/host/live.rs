@@ -42,6 +42,11 @@ impl Live {
         }
         Ok(rec)
     }
+    /// A stream is being recorded. Not knowing counts as yes.
+    pub fn recording(&self) -> bool {
+        self.now()
+            .map_or(true, |r| r.is_some_and(|r| r.end().is_none()))
+    }
     pub fn stop(&self) {
         if let Ok(Some(rec)) = self.now() {
             rec.stop();
@@ -77,6 +82,7 @@ pub async fn live_start(app: AppHandle, minutes: f64) -> Outcome<Value> {
     }
     blocking(move || {
         let state = app.state::<Desktop>();
+        let _pass = state.gate.enter("Starting a recording")?;
         let mut slot = state.live.0.lock().map_err(msg)?;
         if slot.as_ref().is_some_and(|r| r.end().is_none()) {
             return Err("Stop the other recording first.".into());
@@ -204,7 +210,9 @@ pub async fn live_clip(
     lively: Option<Lively>,
 ) -> Outcome<Value> {
     blocking(move || {
-        let rec = app.state::<Desktop>().live.of(recording)?;
+        let state = app.state::<Desktop>();
+        let _pass = state.gate.enter("Saving a clip")?;
+        let rec = state.live.of(recording)?;
         let name = file_name(&name, "Clip");
         let path = unused(&folder(&app, &rec)?, &name)?;
         let saved = match lively {
@@ -220,7 +228,9 @@ pub async fn live_clip(
 #[tauri::command]
 pub async fn live_whole(app: AppHandle) -> Outcome<Value> {
     blocking(move || {
-        let rec = app.state::<Desktop>().live.get()?;
+        let state = app.state::<Desktop>();
+        let _pass = state.gate.enter("Saving the recording")?;
+        let rec = state.live.get()?;
         let name = file_name(&rec.source.title, "Recording");
         let path = unused(&folder(&app, &rec)?, &name)?;
         let saved = rec.whole(&name, &path)?;

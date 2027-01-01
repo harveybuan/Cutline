@@ -8,6 +8,7 @@ import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
+import LinearProgress from '@mui/material/LinearProgress';
 
 import { Icon } from 'src/ui/icon';
 
@@ -17,6 +18,7 @@ import { ask, notify } from './engine';
 import { clean } from './pro-commands';
 import { Sheet } from '../studio/studio-controls';
 import { call, errorText } from '../studio/studio-api';
+import { cancel, install, useUpdate, type Facts } from '../studio/update';
 
 const Out = ({ to, children }: { to: Link; children: ReactNode }) => (
   <Button
@@ -80,9 +82,7 @@ export function AboutWindow({ close }: { close: () => void }) {
           </Typography>
         </Box>
       </Stack>
-      <Typography variant="body2">
-        Free software under the MIT licence.
-      </Typography>
+      <Typography variant="body2">Free software under the MIT licence.</Typography>
       <Stack direction="row" flexWrap="wrap" gap={1}>
         <Out to="code">Cutline on GitHub</Out>
         <Out to="licences">Open source licences</Out>
@@ -171,22 +171,69 @@ export function ReportWindow({ close }: { close: () => void }) {
   );
 }
 
-export function UpdateWindow({ close }: { close: () => void }) {
-  const { answer, failed } = useAsked(() =>
-    call<{ Version: string; Newer: string | null }>('check_update')
-  );
+export function UpdateWindow({ close, facts }: { close: () => void; facts: () => Promise<Facts> }) {
+  const { answer, asking, failed, stage, percent } = useUpdate();
+  const newer = answer?.Newer;
   return (
-    <Sheet title="Newer versions" close={close}>
+    // While it downloads or installs the window stays, so nothing is edited meanwhile.
+    <Sheet title="Newer versions" close={() => stage === 'idle' && close()}>
       <Typography variant="body2" role="status">
-        {failed ||
-          (!answer
+        {stage === 'installing'
+          ? 'Installing. Cutline starts again by itself.'
+          : asking
             ? 'Asking GitHub…'
-            : answer.Newer
-              ? `Cutline ${answer.Newer} is out. You have ${answer.Version}.`
-              : `You have the newest version, ${answer.Version}.`)}
+            : newer
+              ? `Cutline ${newer} is out. You have ${answer.Version}.`
+              : failed || !answer
+                ? ''
+                : `You have the newest version, ${answer.Version}.`}
       </Typography>
-      <Stack direction="row">
-        <Out to="releases">All versions</Out>
+      {failed && (
+        <Typography variant="body2" color="error" role="alert">
+          {failed}
+        </Typography>
+      )}
+      {newer && answer.Notes && (
+        <Box
+          component="pre"
+          translate="no"
+          sx={{
+            m: 0,
+            fontFamily: 'inherit',
+            fontSize: 13,
+            maxHeight: '35vh',
+            overflow: 'auto',
+            userSelect: 'text',
+            whiteSpace: 'pre-wrap',
+          }}
+        >
+          {answer.Notes}
+        </Box>
+      )}
+      {newer && (
+        <Typography variant="body2" color="text.secondary">
+          {answer.Off ??
+            'Cutline starts again afterwards, which closes the terminal and any agent in it. It is not signed by Apple, so macOS may ask again for folders and the microphone.'}
+        </Typography>
+      )}
+      {stage !== 'idle' && (
+        <LinearProgress
+          variant={stage === 'downloading' && percent ? 'determinate' : 'indeterminate'}
+          value={percent}
+        />
+      )}
+      <Stack direction="row" flexWrap="wrap" gap={1}>
+        {newer && !answer.Off && stage === 'idle' && (
+          <Button variant="contained" color="primary" onClick={() => void install(facts)}>
+            Update
+          </Button>
+        )}
+        {stage === 'downloading' && (
+          <Button color="inherit" onClick={() => void cancel()}>
+            Cancel
+          </Button>
+        )}
+        {stage === 'idle' && <Out to="releases">All versions</Out>}
       </Stack>
     </Sheet>
   );

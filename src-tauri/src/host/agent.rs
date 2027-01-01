@@ -44,6 +44,13 @@ struct Terminal {
     killer: Box<dyn ChildKiller + Send + Sync>,
 }
 
+/// End the terminal and take the socket away, before the app is started again.
+pub fn close(app: &AppHandle) {
+    let state = app.state::<Desktop>();
+    let _ = stop(&state.agents);
+    let _ = std::fs::remove_file(socket(&state.root));
+}
+
 /// The helper half. It holds no permissions and makes no decisions.
 pub fn relay(socket: &Path) -> std::io::Result<()> {
     let stream = UnixStream::connect(socket).inspect_err(|_| {
@@ -94,6 +101,8 @@ fn serve(app: &AppHandle, stream: UnixStream) {
 /// The page owns the timeline, so it does the work and sends the result back.
 fn perform(app: &AppHandle, tool: &str, args: Value) -> Reply {
     let state = app.state::<Desktop>();
+    // Held until the answer is in, so no update starts in the middle of an agent's work.
+    let _pass = state.gate.enter("An agent is working")?;
     let id = state.agents.next.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::channel();
     state.agents.waiting.lock().map_err(msg)?.insert(id, tx);

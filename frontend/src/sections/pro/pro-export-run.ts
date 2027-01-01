@@ -9,6 +9,7 @@ import { useSyncExternalStore } from 'react';
 import { params } from './pro-export-settings';
 import { errorText } from '../studio/studio-api';
 import * as Q from './pro-export-queue';
+import { SHUT, frozen, counted, unfrozen } from '../studio/freeze';
 import {
   ask,
   run,
@@ -50,7 +51,12 @@ const after = new Map<number, (file: string) => void>();
 /** The export window says it is open, so the queue need not report by itself. */
 export const watching = { window: false };
 
+/** An export waits or runs, which starting the app again would lose. */
+export const unfinished = () =>
+  busy || snapshot.jobs.some((j) => j.status === 'waiting' || j.status === 'running');
+
 export function add(list: Wanted[], done?: (file: string) => void) {
+  unfrozen();
   const project = read().state?.path ?? '';
   const jobs = list.map(
     (wanted): Job => ({
@@ -67,11 +73,13 @@ export function add(list: Wanted[], done?: (file: string) => void) {
   return jobs.map((job) => job.key);
 }
 export function start() {
+  if (frozen()) return notify(SHUT, true);
   put({ on: true });
   void pump();
 }
 /** Run these now, whether or not the rest of the queue is running. */
 export function startOnly(list: number[]) {
+  if (frozen()) return notify(SHUT, true);
   list.forEach((key) => solo.add(key));
   void pump();
 }
@@ -88,6 +96,7 @@ export function cancel(key: number) {
 export const remove = (key: number) => put({ jobs: Q.remove(snapshot.jobs, key) });
 export const move = (key: number, by: -1 | 1) => put({ jobs: Q.move(snapshot.jobs, key, by) });
 export function retry(key: number) {
+  if (frozen()) return notify(SHUT, true);
   put({ jobs: Q.retry(snapshot.jobs, key) });
   startOnly([key]);
 }
@@ -190,7 +199,8 @@ export async function namesIn(folder: string) {
 }
 
 /** A path for one more export: the chosen one, unless the queue is already going to write it. */
-export async function unclaimed(path: string, extension: string) {
+export const unclaimed = (path: string, extension: string) => counted(() => free(path, extension));
+async function free(path: string, extension: string) {
   if (!Q.waitsFor(snapshot.jobs, path)) return path;
   const folder = Q.folderOf(path);
   const waiting = snapshot.jobs
@@ -249,7 +259,9 @@ async function lastPreset() {
  * Ask for one folder, queue an export of each into it replacing nothing, and run the queue. False
  * when no folder was chosen.
  */
-export async function addToFolder(list: Omit<Wanted, 'path'>[], extension: string) {
+export const addToFolder = (list: Omit<Wanted, 'path'>[], extension: string) =>
+  counted(() => intoFolder(list, extension));
+async function intoFolder(list: Omit<Wanted, 'path'>[], extension: string) {
   const folder = await pickFolder();
   if (!folder) return false;
   add(Q.inFolder(folder, list, extension, await namesIn(folder), snapshot.jobs));
@@ -257,8 +269,16 @@ export async function addToFolder(list: Omit<Wanted, 'path'>[], extension: strin
   return true;
 }
 
+/** Preparing an export takes a few questions, and an update waits for the answers. */
+const preparing = (work: () => Promise<unknown>) =>
+  counted(work).then(
+    () => undefined,
+    (e) => notify(plain(errorText(e)), true)
+  );
+
 /** Every sequence of a bin, with the settings used last. */
-export async function exportBin(sequences: BinItem[]) {
+export const exportBin = (sequences: BinItem[]) => preparing(() => ofBin(sequences));
+async function ofBin(sequences: BinItem[]) {
   if (!sequences.length) return notify('This bin has no sequences to export', true);
   try {
     const { preset, edits, mode } = await lastPreset();
@@ -279,7 +299,8 @@ export async function exportBin(sequences: BinItem[]) {
 }
 
 /** The settings used last, and only the place is asked for. */
-export async function quickExport(done?: (file: string) => void) {
+export const quickExport = (done?: (file: string) => void) => preparing(() => quickly(done));
+async function quickly(done?: (file: string) => void) {
   const { sequence } = read();
   if (!sequence) return notify('Open a sequence first.', true);
   try {

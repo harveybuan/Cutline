@@ -6,6 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import { useRef, useState, useEffect, useSyncExternalStore } from 'react';
 
 import { pref } from './pro-prefs';
+import { SHUT, frozen } from '../studio/freeze';
 import { TICKS } from './engine-types';
 import { call, desktop, errorText } from '../studio/studio-api';
 
@@ -47,7 +48,20 @@ export const notify = (message: string, error = false) =>
   put({ notice: { message, error, at: Date.now() } });
 export const dismiss = () => put({ notice: undefined });
 
+/** Requests that change the edit, export or record. Saving what there is goes another way. */
+const NEW = [
+  'group',
+  'adopt',
+  'restore',
+  'recover',
+  'unpack',
+  'youtube.add',
+  'youtube.original',
+  'export',
+  'record',
+];
 export const ask = <T>(method: string, params: Input = {}) => {
+  if (frozen() && NEW.includes(method)) return Promise.reject<T>(Error(SHUT));
   followEngine();
   return call<T>('engine', { method, params });
 };
@@ -121,6 +135,10 @@ async function playRendered(id?: number) {
 
 /** Run a command. A refusal is shown to the user and comes back as undefined. */
 export async function run<T = Input>(command: string, input: Input = {}): Promise<T | undefined> {
+  if (frozen()) {
+    notify(SHUT, true);
+    return undefined;
+  }
   try {
     if (PLACES.includes(command) && input.matchSequence === undefined && askMatch) {
       const [item] = (input.items as number[] | undefined) ?? [input.item];

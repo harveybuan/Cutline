@@ -2,8 +2,9 @@
 // for what is filled in. `node scripts/words.mjs` prints what a language still lacks.
 import ts from 'typescript';
 import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('../src/', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../src/', import.meta.url));
 const SHOWN = new Set(
   'label title placeholder aria-label alt help helperText name message text note primary secondary empty hint'.split(
     ' '
