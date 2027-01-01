@@ -28,13 +28,6 @@ test('a matrix is undone by its inverse and joined in order', () => {
   near(G.apply(G.join(G.scaling(0.5), m), [20, 30]), [250, 200]);
 });
 
-test('the natural size is read from what the engine reports about a file', () => {
-  assert.deepEqual(G.sizeOf('1920 x 1080 (1.0000)'), { width: 1920, height: 1080, par: 1 });
-  assert.deepEqual(G.sizeOf('1440 x 1080 (1.3333)'), { width: 1440, height: 1080, par: 1.3333 });
-  assert.deepEqual(G.sizeOf('640 x 360'), { width: 640, height: 360, par: 1 });
-  assert.equal(G.sizeOf('none'), undefined);
-});
-
 test('a corner drag scales evenly, or each side by itself', () => {
   const start = t({ scale: 100, scaleWidth: 100, position: [0, 0] });
   assert.deepEqual(G.scaled(start, [100, 100], [200, 200], true), { scale: 200, scaleWidth: 200 });

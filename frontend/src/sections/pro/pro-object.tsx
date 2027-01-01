@@ -18,6 +18,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import { Icon } from 'src/ui/icon';
 
 import { follow } from './pro-follow';
+import { Subjects, useSubjects } from './pro-subjects';
 import { setTool } from './pro-graphics-tool';
 import { chosen } from './pro-values';
 import { ticks } from './engine-types';
@@ -25,7 +26,15 @@ import { ask, plain, change, notify, useClip, useEngine, useEffects, usePlayhead
 import { Tool } from '../editor/editor-controls';
 import { errorText } from '../studio/studio-api';
 import { apply, invert, pathData } from './pro-geometry';
-import { fits, STILL, withBox, otherPart, withClick, withoutLast } from './pro-object-model';
+import {
+  fits,
+  STILL,
+  withBox,
+  cornersOf,
+  otherPart,
+  withClick,
+  withoutLast,
+} from './pro-object-model';
 
 type Held = {
   choice?: Choice;
@@ -132,7 +141,11 @@ export function ObjectArea({
 }) {
   const { choice, found, outside } = useHeld();
   const [drag, setDrag] = useState<{ from: Point; to: Point }>();
-  const area = useCallback((el: SVGRectElement | null) => el?.focus({ preventScroll: true }), []);
+  const surface = useRef<SVGRectElement | null>(null);
+  const area = useCallback((el: SVGRectElement | null) => {
+    surface.current = el;
+    el?.focus({ preventScroll: true });
+  }, []);
   const id = useRef('object-' + Math.random().toString(36).slice(2)).current;
   const here = fits(choice, clip, time);
   // The picture under the clicks is another one now.
@@ -142,6 +155,7 @@ export function ObjectArea({
   useEffect(() => leaveObject, []);
 
   const now: Choice = here ? choice! : { clip, time, clicks: [] };
+  const subjects = useSubjects(clip, time, !now.clicks.length);
   const back = invert(matrix);
   const file = (page: Point) => apply(back, page);
   const moved = drag && Math.hypot(drag.to[0] - drag.from[0], drag.to[1] - drag.from[1]) >= STILL;
@@ -221,6 +235,19 @@ export function ObjectArea({
         onPointerUp={release}
         onPointerCancel={() => setDrag(undefined)}
       />
+      {!now.clicks.length && !drag && (
+        <Subjects
+          all={subjects}
+          matrix={matrix}
+          width={width}
+          height={height}
+          choose={(subject) => {
+            // The name goes away. Without this Backspace would reach the timeline.
+            surface.current?.focus({ preventScroll: true });
+            void look(withBox(now, cornersOf(subject)));
+          }}
+        />
+      )}
       <g pointerEvents="none">
         {here &&
           now.clicks.map((click, i) => {
@@ -335,7 +362,7 @@ export function ObjectBar() {
             ? 'Looking for the object…'
             : clip === undefined
               ? 'Select a video clip first.'
-              : 'Click an object, or drag a box around it.'}
+              : 'Click a name or an object, or drag a box around it.'}
         </Typography>
       ) : (
         <>

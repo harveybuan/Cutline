@@ -43,6 +43,7 @@ Mark a moment on the **YouTube** tab and it goes to the end of the timeline, as 
 
 Choose the object mask tool above the monitor, or search for it with `⇧⌘P`, while a video clip is selected.
 
+- **Click a name.** People, animals, vehicles and other everyday things are found by themselves, each with its name, as soon as the playhead rests. A click on one chooses all of it. Names can be wrong, above all in drawn or dark pictures, and not everything is found.
 - **Drag a box** around an object. That works best, and it need not be tight.
 - **Click** an object. One click can mean a part or the whole, so **Smaller** and **Larger** offer the other answers.
 - **Correct it** with more clicks: a click adds, `⌥`-click takes away, `⌫` takes the last one back.
@@ -64,7 +65,7 @@ Turn on **Follow it** beside the uses, and the new mask follows its object throu
 
 Everything is written as ordinary keyframes, and each of these is one undo step. A mask you drew yourself can follow its object too, and takes its shape then. The arrows beside its name are the older tracker, which moves your own shape along instead. A clip of more than 20 minutes has to be cut into parts first.
 
-The model is [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta, under the Apache License 2.0. It is part of Cutline (about 35 MB), runs on your Mac and sends nothing anywhere. It works in a program of its own that starts with the first click and ends after 90 seconds without one, and following uses another that ends with it; the very first click takes a second or two, while macOS prepares it. Three of its four parts run on the Neural Engine and one on the graphics chip, which is where each is fast and right. Hair, glass and smoke get a soft edge, not single strands. `scripts/edgetam.py` shows how it was converted.
+The model is [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta, and names come from [YOLOX-tiny](https://github.com/Megvii-BaseDetection/YOLOX) by Megvii, which knows 80 kinds of things. Both are under the Apache License 2.0, part of Cutline (about 45 MB together), run on your Mac and send nothing anywhere. They work in a program of their own that starts with the tool and ends after 90 seconds without work, and following uses another that ends with it; the very first click takes a second or two, while macOS prepares it. Three of its four parts run on the Neural Engine and one on the graphics chip, which is where each is fast and right. Hair, glass and smoke get a soft edge, not single strands. `scripts/edgetam.py` and `scripts/yolox.py` show how they were converted.
 
 ## Shapes and films
 

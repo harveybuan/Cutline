@@ -260,7 +260,7 @@ A clip can show only the picture (`Part: "video"`) or play only the sound (`Part
 
 ## Full editor and editing engine
 
-The full editor is a second interface over a second model, described in [`full-editor.md`](full-editor.md). A private helper program, `cutline-engine` (`engine/`), holds one edit in memory and does all editing, drawing, mixing and encoding with the open-source Rust crates pinned in `engine/Cargo.toml`. It has its own Cargo workspace and lock file, so its dependencies never touch the app's. For object masks it starts itself a second time (`engine/src/object/model.rs`): that copy holds the model, answers over a private pipe and ends when it is not used, so the edit is never in the same program as the model. `engine/craft-trace` is the source of craft-trace without its readers for picture files.
+The full editor is a second interface over a second model, described in [`full-editor.md`](full-editor.md). A private helper program, `cutline-engine` (`engine/`), holds one edit in memory and does all editing, drawing, mixing and encoding with the open-source Rust crates pinned in `engine/Cargo.toml`. It has its own Cargo workspace and lock file, so its dependencies never touch the app's. For object masks it starts itself a second time (`engine/src/object/model.rs`): that copy holds the models, answers over a private pipe and ends when it is not used, so the edit is never in the same program as the model. `engine/craft-trace` is the source of craft-trace without its readers for picture files.
 
 ```text
 page (sections/pro) ── invoke engine / engine_frame ──► host/engine.rs ── stdin: JSON lines ──► cutline-engine

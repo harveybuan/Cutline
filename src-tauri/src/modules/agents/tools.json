@@ -1022,6 +1022,28 @@
     }
   },
   {
+    "name": "find_subjects",
+    "description": "Find the people, animals, vehicles and other everyday things in a clip's picture at one moment, without changing anything. Each comes with a number to give to mask_object as subject, its kind, how sure that is, and the box it has in the picture. It knows 80 kinds of things and can be wrong about the name, above all in drawn or dark pictures, so check with look_at_edit. What it does not know you can still mask with a box of your own.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of a clip with a picture, from get_full_edit"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of the edit, while the clip is there"
+        }
+      },
+      "required": [
+        "clip",
+        "time"
+      ]
+    }
+  },
+  {
     "name": "mask_object",
     "description": "Find an object in a clip's picture and, with use, make a mask of it in the full editor, as one undo step. Look at the picture with look_at_edit at the same time first and say where the object is in parts of it: 0, 0 is the top left and 1, 1 the bottom right. A box around the whole object works best; a single point often finds only a part, such as a face. Without use nothing is changed and you learn how much it covers and how sure the model is; below 0.8, try a closer box, or add and remove points. Afterwards check it with look_at_edit. The mask stays where it is while the clip plays, until track_object makes it follow.",
     "inputSchema": {
@@ -1035,6 +1057,11 @@
           "type": "number",
           "minimum": 0,
           "description": "Seconds of the edit, while the clip is there"
+        },
+        "subject": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The number find_subjects gave something at this same time, instead of a box or a point"
         },
         "box": {
           "type": "array",

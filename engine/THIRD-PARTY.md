@@ -8,6 +8,9 @@ Cutline. The fonts built into it (Inter, Noto Serif, JetBrains Mono) are under t
 Object masks are found and followed by [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta Platforms, Inc., converted to
 Core ML by `scripts/edgetam.py` and otherwise unchanged, under the Apache License 2.0 in `models/edgetam/LICENSE`.
 
+People and things are found by [YOLOX-tiny](https://github.com/Megvii-BaseDetection/YOLOX) by Megvii, Inc., converted to Core ML by
+`scripts/yolox.py` and otherwise unchanged, under the Apache License 2.0 in `models/yolox/LICENSE`.
+
 Shapes are made by [craft-trace](https://github.com/storytold/craft-libs), under the MIT licence or the Apache License 2.0. Its
 source is in `craft-trace`, unchanged and without its tests.
 

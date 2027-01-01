@@ -151,6 +151,30 @@ e.run('masks.add', clip=clip, effect='gaussian_blur', shape='ellipse'); simple =
 e.ask('object.mask', clip=clip, seconds=1, clicks=box(.6, .25, .99, 1.), use='blur'); detailed = speed()
 ok(f'a picture with the mask takes {detailed:.0f} ms, with a plain ellipse {simple:.0f} ms', detailed < max(simple * 2, 33))
 pid = helpers()[0]
+
+# People and things that are found without a click.
+def inside(a, b): w = max(0, min(a[2], b[2]) - max(a[0], b[0])); h = max(0, min(a[3], b[3]) - max(a[1], b[1])); size = lambda c: (c[2] - c[0]) * (c[3] - c[1]); return w * h / (size(a) + size(b) - w * h)
+clip, sound = sequence(girl); before = e.ask('state')['undo']
+refused('the sound of the same film has no people to be seen', lambda: e.ask('object.subjects', clip=sound, seconds=1), 'no picture')
+start = time.time(); all_ = e.ask('object.subjects', clip=clip, seconds=1)['subjects']; first = time.time() - start
+girl_box = [.34 * W, .12 * H, .79 * W, 1. * H]; person = all_[0]
+ok(f"the girl is found as a {person['kind']}, {person['sure']:.0%} sure ({first:.1f} s with opening the model)", person['kind'] == 'person' and person['sure'] > .8 and inside(person['box'], girl_box) > .75, all_)
+x0, y0, x1, y1 = person['box']; taken = e.ask('object.find', clip=clip, seconds=1, clicks=[[x0, y0, 2], [x1, y1, 3]])
+ok('and its box is enough to choose the girl', abs(taken['share'] - found['share']) < .02, (taken['share'], found['share']))
+start = time.time(); e.ask('object.subjects', clip=clip, seconds=1.5); next_ = time.time() - start
+ok(f'another picture takes {next_ * 1000:.0f} ms, and nothing is changed', next_ < .5 and e.ask('state')['undo'] == before)
+e.run('effects.setParam', clip=clip, effect='motion', param='scale', value=50); e.run('effects.setParam', clip=clip, effect='motion', param='position', value=[W * .25, H * .25])
+part = e.ask('object.subjects', clip=clip, seconds=1, frame=True)['subjects'][0]['box']
+ok('in the picture of the edit it is where the clip was moved to', inside([v * s for v, s in zip(part, (W, H, W, H))], [v / 2 for v in person['box']]) > .97, (part, person['box']))
+e.run('effects.setParam', clip=clip, effect='motion', param='position', value=[W * 3, H * 3]); ok('what is not seen in the edit is not told', e.ask('object.subjects', clip=clip, seconds=1)['subjects'] == [])
+clip = sequence(girl)[0]; item = e.ask('clip', clip=clip)['clip']['item']; e.run('effects.setParam', clip=clip, effect='motion', param='rotation', value=45)
+x0, y0, x1, y1 = e.ask('object.subjects', clip=clip, seconds=1)['subjects'][0]['box']; leaning = e.ask('object.find', clip=clip, seconds=1, clicks=[[x0, y0, 2], [x1, y1, 3]])
+ok('on a clip that leans the same person is chosen', abs(leaning['share'] - found['share']) < .02, leaning['share'])
+e.run('clip.interpretFootage', items=[item], pixelAspect=[4, 3]); wide = e.ask('clip', clip=clip)['size']
+ok('and the page hears how wide its pixels are', abs(wide['par'] - 4 / 3) < 1e-6, wide)
+clip = sequence(turned, w=H, h=W)[0]; tall = [s for s in e.ask('object.subjects', clip=clip, seconds=1)['subjects'] if s['kind'] == 'person']
+ok('a video from a phone, turned the right way, has the girl too', tall and all(0 <= v <= 1280 for v in tall[0]['box']), tall)
+size = e.ask('clip', clip=clip)['size']; ok('the page is told how large a clip is', size == {'width': W, 'height': H, 'par': 1.0}, size)
 e.close(); time.sleep(.5)
 ok('the helper ends with the engine', subprocess.run(['ps', '-p', str(pid)], capture_output=True).returncode != 0)
 shutil.rmtree(root)

@@ -4,6 +4,7 @@ mod follow;
 mod keys;
 pub mod model;
 mod outline;
+mod subjects;
 
 use crate::screen::View;
 use filmcraft_engine::masks::path_to_json;
@@ -18,8 +19,10 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use subjects::Subject;
 
-pub const REQUESTS: [&str; 5] = [
+pub const REQUESTS: [&str; 6] = [
+    "object.subjects",
     "object.find",
     "object.mask",
     "object.follow",
@@ -28,7 +31,7 @@ pub const REQUESTS: [&str; 5] = [
 ];
 /// Whether a request has changed the edit when it answers.
 pub fn changes(method: &str) -> bool {
-    !matches!(method, "object.find" | "object.follow")
+    !matches!(method, "object.find" | "object.follow" | "object.subjects")
 }
 const PICTURE: &str = "This clip has no picture.";
 /// As many as the model takes, with room for the two corners of a box.
@@ -62,6 +65,8 @@ struct State {
     model: Model,
     picture: Option<Picture>,
     steps: Vec<Step>,
+    /// What was found last, and in which picture.
+    subjects: Option<((u64, u64, i64), Vec<Subject>)>,
 }
 /// Where the prepared model is.
 fn folder() -> PathBuf {
@@ -74,6 +79,7 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
         model: Model::new(folder()),
         picture: None,
         steps: Vec::new(),
+        subjects: None,
     })
 });
 
@@ -116,6 +122,70 @@ fn read_picture(state: &mut State, view: &View, clip: ClipId, at: Tick) -> Resul
     };
     state.picture = Some(picture.clone());
     Ok(picture)
+}
+/// The sound of a film is a clip of the same file, but shows nothing.
+fn has_picture(view: &View, clip: ClipId) -> Result<(), String> {
+    let q = view.project.sequence(view.sequence);
+    let track = q.and_then(|q| q.track(q.find_item(clip)?.0));
+    match track.ok_or("That clip is gone.")?.kind {
+        TrackKind::Video => Ok(()),
+        TrackKind::Audio => Err(PICTURE.into()),
+    }
+}
+/// The people and things in the clip's picture: in its own pixels, or with `frame` in parts of the
+/// edit's picture, as far as they are seen there.
+fn subjects(state: &mut State, view: &View, params: &Value) -> Result<Value, String> {
+    let clip = ClipId(params["clip"].as_u64().ok_or("clip is required.")?);
+    let at = params["seconds"].as_f64().filter(|n| n.is_finite());
+    let at = Tick::from_seconds_f64(at.ok_or("seconds is required.")?);
+    has_picture(view, clip)?;
+    let (item, time) = crate::media::moment_of(view, clip, at)?;
+    let from = (view.revision, item.0, time.0);
+    let known = state.subjects.as_ref().filter(|(of, _)| *of == from);
+    let found = match known {
+        Some((_, found)) => found.clone(),
+        None => {
+            let frame = crate::media::frame_of(view, item, time)?;
+            let (w, h) = (frame.width, frame.height);
+            let whole = image::RgbaImage::from_raw(w, h, frame.to_rgba8().to_vec());
+            let whole = whole.ok_or("The picture is incomplete.")?;
+            let side = subjects::SIDE as u32;
+            let scale = f64::from(side) / f64::from(w.max(h));
+            let fit = |v: u32| ((f64::from(v) * scale).round() as u32).clamp(1, side);
+            let small = resize(&whole, fit(w), fit(h), FilterType::Triangle);
+            // The rest is grey, as the model was trained.
+            let mut square =
+                image::RgbaImage::from_pixel(side, side, image::Rgba([114, 114, 114, 255]));
+            image::imageops::replace(&mut square, &small, 0, 0);
+            let part = [fit(w), fit(h)].map(|v| v as f32 / side as f32);
+            let found = state.model.subjects(square.as_raw(), part)?;
+            state.subjects = Some((from, found.clone()));
+            found
+        }
+    };
+    let size = view.project.source_size(item).ok_or(PICTURE)?;
+    let own = (f64::from(size.0), f64::from(size.1));
+    let q = view.project.sequence(view.sequence);
+    let q = q.ok_or("There is no sequence yet.")?;
+    let in_edit = params["frame"].as_bool().unwrap_or(false);
+    let (_, placed) = q.find_item(clip).ok_or("That clip is gone.")?;
+    let par = view.project.source_par(item);
+    let inner = placed.effect_time_at(at);
+    let m = filmcraft_render::layer_matrix(&view.project, q, placed, size, par, inner);
+    let whole = (f64::from(q.settings.width), f64::from(q.settings.height));
+    let all = found.iter().enumerate().filter_map(|(number, s)| {
+        let [x0, y0, x1, y1] = s.area.map(f64::from);
+        let area = [x0 * own.0, y0 * own.1, x1 * own.0, y1 * own.1];
+        let corners = [(0, 1), (2, 1), (2, 3), (0, 3)];
+        let corners = corners.map(|(x, y)| m.apply(Vec2::new(area[x], area[y])));
+        let seen = subjects::seen(&corners, whole)?;
+        let sure = (f64::from(s.sure) * 100.).round() / 100.;
+        // The number stays the same for this picture, whatever is seen of it.
+        Some(
+            json!({"number": number, "kind": s.kind, "sure": sure, "box": if in_edit { seen } else { area }}),
+        )
+    });
+    Ok(json!({"subjects": all.collect::<Vec<_>>()}))
 }
 /// The clicks of a request in parts of the clip's picture, a box first.
 fn read_clicks(
@@ -481,6 +551,10 @@ pub fn ask(
     }
     let hold = || session.lock().unwrap_or_else(PoisonError::into_inner);
     let view = View::of(&hold()).ok_or("There is no sequence yet.")?;
+    if method == "object.subjects" {
+        let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+        return subjects(&mut state, &view, params);
+    }
     let (wish, found) = {
         let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
         let wish = wish(&mut state, &view, params)?;

@@ -3,7 +3,7 @@
 import type { Traced } from './pro-shapes-model';
 import type { Command, EffectInfo } from './engine-types';
 
-import type { Found } from './pro-object-model';
+import type { Found, Subject } from './pro-object-model';
 import type { Slot, LookLibrary } from './pro-looks-model';
 
 import { findLooks } from './pro-looks-model';
@@ -121,6 +121,22 @@ export function clicksOf({ x, y, box, add, remove }: Args) {
   }
   if (!inside(x) || !inside(y)) throw Error('Give a box, or x and y, each from 0 to 1.');
   return [[x, y, 1], ...more];
+}
+
+/** What find_subjects found, chosen by its number: exact also on a clip that is turned. */
+async function clicksOn(args: Args) {
+  const request = { clip: args.clip, seconds: args.time };
+  const { subjects } = await ask<{ subjects: Subject[] }>('object.subjects', request);
+  const found = subjects.find((s) => s.number === args.subject);
+  if (!found) throw Error('There is no such subject at this time. Call find_subjects again.');
+  const [x0, y0, x1, y1] = found.box;
+  const none = { box: [0, 0, 1, 1], add: args.add, remove: args.remove };
+  if (clicksOf(none).length > 2)
+    throw Error('add and remove go with a box or a point, not with subject.');
+  return [
+    [x0, y0, 2],
+    [x1, y1, 3],
+  ];
 }
 
 type Job = {
@@ -246,11 +262,26 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
       await refresh();
       return result;
     }
+    case 'find_subjects': {
+      const request = { clip: clipOf(args), seconds: timeOf(args), frame: true };
+      const { subjects } = await ask<{ subjects: Subject[] }>('object.subjects', request);
+      return {
+        subjects: subjects.map(({ number, kind, sure, box }) => ({
+          subject: number,
+          kind,
+          sure,
+          box,
+        })),
+      };
+    }
     case 'mask_object': {
       const { clip, time, use, outside } = args;
       if (!Number.isInteger(clip)) throw Error('clip is required.');
       if (typeof time !== 'number' || !(time >= 0)) throw Error('time is required.');
-      const request = { clip, seconds: time, frame: true, clicks: clicksOf(args) };
+      const request =
+        args.subject === undefined
+          ? { clip, seconds: time, frame: true, clicks: clicksOf(args) }
+          : { clip, seconds: time, clicks: await clicksOn(args) };
       const part = ['small', 'medium', 'large'].indexOf(String(args.size));
       const asked = { ...request, ...(part >= 0 && { part }) };
       const found = await ask<Found>('object.find', asked);

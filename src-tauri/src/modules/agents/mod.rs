@@ -10,7 +10,7 @@ For a new edit, start with new_project. For a designed edit, draw artwork with c
 layer it on tracks and animate each part. \
 For effects, colour, keyframes, captions, sound mixing, multicam and precise trims use the full \
 editor: open_full_editor, get_full_edit, find_commands, run_commands, look_at_edit. \
-For the look of the picture start with list_looks and apply_look there, and use mask_object to \
+For the look of the picture start with list_looks and apply_look there, and use find_subjects and mask_object to \
 blur, cut out or grade one object, track_object to make that follow it, and attach_to_object for \
 titles that go along. vectorize turns a logo or picture into shapes that stay sharp at any size, \
 rasterize makes one film of a heavy clip, and restore_editable brings the clip back. \

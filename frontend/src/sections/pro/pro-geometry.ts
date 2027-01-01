@@ -54,13 +54,6 @@ export function matrixOf(t: Transform): Matrix {
   return [a, b, c, d, t.position[0] - a * x - c * y, t.position[1] - b * x - d * y];
 }
 
-/** "1440 x 1080 (1.3333)", as the engine describes a file. */
-export function sizeOf(info: string) {
-  const found = /(\d+) x (\d+)(?: \(([\d.]+)\))?/.exec(info);
-  if (!found) return undefined;
-  return { width: Number(found[1]), height: Number(found[2]), par: Number(found[3] ?? 1) || 1 };
-}
-
 const tidy = (n: number) => Math.round(n * 100) / 100;
 /** The scale that puts `corner` of the picture under the pointer, given in the parent's space. */
 export function scaled(t: Transform, corner: Point, pointer: Point, locked: boolean) {

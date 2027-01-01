@@ -5,6 +5,8 @@
 /// There is always room for CLICKS, as Core ML runs a model whose input varies on the processor only.
 enum { SIDE = 1024, GRID = 256, CLICKS = 16 };
 /// A memory of a frame, a pointer to the object, and how many of both are looked at.
+/// The detector's picture, and the places it looks at.
+enum { FINDER = 640, PLACES = 8400 };
 enum { MEMORY = 512 * 64, POINTER = 256, FRAMES = 7, POINTERS = 16 };
 
 @interface CutlineObject : NSObject
@@ -76,6 +78,28 @@ int cutline_object_open_memory(void *handle, const char *remember, const char *r
     }
 }
 
+/// A square picture as Core ML takes it, from red first and four bytes each. Nothing when there is no memory.
+static CVPixelBufferRef pixels(const uint8_t *rgba, size_t side) {
+    CVPixelBufferRef picture = NULL;
+    NSDictionary *how = @{(id)kCVPixelBufferIOSurfacePropertiesKey: @{}};
+    if (CVPixelBufferCreate(NULL, side, side, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)how, &picture)) return NULL;
+    BOOL held = CVPixelBufferLockBaseAddress(picture, 0) == kCVReturnSuccess;
+    uint8_t *to = held ? CVPixelBufferGetBaseAddress(picture) : NULL;
+    if (!to) {
+        if (held) CVPixelBufferUnlockBaseAddress(picture, 0);
+        CVPixelBufferRelease(picture);
+        return NULL;
+    }
+    size_t row = CVPixelBufferGetBytesPerRow(picture);
+    for (size_t y = 0; y < side; y++) for (size_t x = 0; x < side; x++) {
+        const uint8_t *p = rgba + (y * side + x) * 4;
+        uint8_t *q = to + y * row + x * 4;
+        q[0] = p[2]; q[1] = p[1]; q[2] = p[0]; q[3] = 255;
+    }
+    CVPixelBufferUnlockBaseAddress(picture, 0);
+    return picture;
+}
+
 /// A picture of SIDE by SIDE pixels, red first, four bytes each.
 int cutline_object_see(void *handle, const uint8_t *rgba, char *why, size_t room) {
     @autoreleasepool {
@@ -83,27 +107,11 @@ int cutline_object_see(void *handle, const uint8_t *rgba, char *why, size_t room
         model.seen = nil;
         model.recalled = nil;
         NSError *error = nil;
-        CVPixelBufferRef picture = NULL;
-        NSDictionary *how = @{(id)kCVPixelBufferIOSurfacePropertiesKey: @{}};
-        if (CVPixelBufferCreate(NULL, SIDE, SIDE, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)how, &picture)) {
+        CVPixelBufferRef picture = pixels(rgba, SIDE);
+        if (!picture) {
             say(nil, @"There is no memory for the picture.", why, room);
             return 0;
         }
-        BOOL held = CVPixelBufferLockBaseAddress(picture, 0) == kCVReturnSuccess;
-        uint8_t *to = held ? CVPixelBufferGetBaseAddress(picture) : NULL;
-        if (!to) {
-            if (held) CVPixelBufferUnlockBaseAddress(picture, 0);
-            CVPixelBufferRelease(picture);
-            say(nil, @"There is no memory for the picture.", why, room);
-            return 0;
-        }
-        size_t row = CVPixelBufferGetBytesPerRow(picture);
-        for (size_t y = 0; y < SIDE; y++) for (size_t x = 0; x < SIDE; x++) {
-            const uint8_t *p = rgba + (y * SIDE + x) * 4;
-            uint8_t *q = to + y * row + x * 4;
-            q[0] = p[2]; q[1] = p[1]; q[2] = p[0]; q[3] = 255;
-        }
-        CVPixelBufferUnlockBaseAddress(picture, 0);
         MLDictionaryFeatureProvider *in = [[MLDictionaryFeatureProvider alloc]
             initWithDictionary:@{@"picture": [MLFeatureValue featureValueWithPixelBuffer:picture]} error:&error];
         if (in) model.seen = [model.see predictionFromFeatures:in error:&error];
@@ -224,6 +232,39 @@ int cutline_object_recall(void *handle, const float *memories, const float *poin
         }, &error) : nil;
         model.recalled = [out featureValueForName:@"recalled"];
         if (model.recalled) return 1;
+        say(error, @"The model gave no answer.", why, room);
+        return 0;
+    }
+}
+
+/// The detector of people and things. It is exact on the graphics chip, and a little off on the Neural Engine.
+void *cutline_subjects_open(const char *path, char *why, size_t room) {
+    @autoreleasepool {
+        NSError *error = nil;
+        MLModelConfiguration *how = [MLModelConfiguration new];
+        how.computeUnits = MLComputeUnitsCPUAndGPU;
+        MLModel *model = [MLModel modelWithContentsOfURL:[NSURL fileURLWithPath:@(path)] configuration:how error:&error];
+        if (model) return (void *)CFBridgingRetain(model);
+        say(error, @"The model could not be opened.", why, room);
+        return NULL;
+    }
+}
+/// `boxes` gets a middle and a size for each place, `sure` a number for each kind of thing there.
+int cutline_subjects_find(void *handle, const uint8_t *rgba, float *boxes, float *sure, char *why, size_t room) {
+    @autoreleasepool {
+        MLModel *model = (__bridge MLModel *)handle;
+        NSError *error = nil;
+        CVPixelBufferRef picture = pixels(rgba, FINDER);
+        if (!picture) {
+            say(nil, @"There is no memory for the picture.", why, room);
+            return 0;
+        }
+        MLDictionaryFeatureProvider *in = [[MLDictionaryFeatureProvider alloc]
+            initWithDictionary:@{@"picture": [MLFeatureValue featureValueWithPixelBuffer:picture]} error:&error];
+        id<MLFeatureProvider> out = in ? [model predictionFromFeatures:in error:&error] : nil;
+        CVPixelBufferRelease(picture);
+        if (out && numbers([out featureValueForName:@"boxes"].multiArrayValue, boxes, PLACES * 4)
+                && numbers([out featureValueForName:@"sure"].multiArrayValue, sure, PLACES * 80)) return 1;
         say(error, @"The model gave no answer.", why, room);
         return 0;
     }

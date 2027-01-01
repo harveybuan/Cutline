@@ -67,3 +67,54 @@ test('a choice is only for its clip and moment', () => {
   assert.ok(!M.fits(empty, 3, 2));
   assert.ok(!M.fits(undefined, 1, 2));
 });
+
+test('names of what was found stay in the picture and do not hide each other', () => {
+  const all = M.namePlaces(
+    [
+      [10, -20],
+      [12, -18],
+      [900, 50],
+      [20, 2000],
+    ],
+    640,
+    360
+  );
+  for (const [x, y] of all)
+    assert.ok(x >= 0 && y >= 0 && x + M.NAME[0] <= 640 && y + M.NAME[1] <= 360, `${x} ${y}`);
+  const apart = ([a, b], [c, d]) => Math.abs(a - c) >= M.NAME[0] || Math.abs(b - d) >= M.NAME[1];
+  all.forEach((a, i) => all.slice(i + 1).forEach((b) => assert.ok(apart(a, b))));
+  for (const tops of [
+    [
+      [10, 330],
+      [10, 330],
+      [10, 330],
+    ],
+    [
+      [600, 358],
+      [600, 358],
+    ],
+  ]) {
+    const near = M.namePlaces(tops, 640, 360);
+    near.forEach((a, i) => near.slice(i + 1).forEach((b) => assert.ok(apart(a, b), `${a} ${b}`)));
+    for (const [x, y] of near) assert.ok(y >= 0 && y + M.NAME[1] <= 360 && x + M.NAME[0] <= 640);
+  }
+  // A picture too small for names must not hang the page.
+  assert.equal(
+    M.namePlaces(
+      [
+        [0, 0],
+        [0, 0],
+        [0, 0],
+      ],
+      40,
+      10
+    ).length,
+    3
+  );
+  assert.deepEqual(M.cornersOf({ kind: 'dog', sure: 1, box: [1, 2, 3, 4] }), [
+    [1, 2],
+    [3, 2],
+    [3, 4],
+    [1, 4],
+  ]);
+});

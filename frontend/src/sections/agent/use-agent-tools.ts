@@ -159,6 +159,7 @@ const FULL = [
   'look_at_edit',
   'list_looks',
   'apply_look',
+  'find_subjects',
   'mask_object',
   'track_object',
   'attach_to_object',

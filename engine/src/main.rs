@@ -526,10 +526,19 @@ impl Engine {
                             .into()
                     })
                     .collect();
+                // As large as the renderer takes it, and how wide its pixels are beside the edit's.
+                let wide = s.active_sequence().and_then(|q| {
+                    let ratio = filmcraft_project::par_ratio;
+                    let own = ratio(s.project.source_par(item.item)?);
+                    Some(own / ratio(filmcraft_project::sane_par(q.settings.par)))
+                });
+                let size = s.project.source_size(item.item);
+                let size =
+                    size.map(|(w, h)| json!({"width": w, "height": h, "par": wide.unwrap_or(1.)}));
                 let kept = s.project.item(item.item);
                 let kept = kept.is_some_and(|i| i.metadata.contains_key(kept_clip::ORIGINAL));
                 Ok(
-                    json!({"track": track.0, "clip": item, "now": now, "mediaTime": time.0, "kept": kept}),
+                    json!({"track": track.0, "clip": item, "now": now, "mediaTime": time.0, "kept": kept, "size": size}),
                 )
             }
             // Rebuild an edit of the simple editor as a full project.

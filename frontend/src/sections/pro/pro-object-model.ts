@@ -24,6 +24,44 @@ export type Choice = {
   part?: number;
 };
 
+/** Something the detector knows, in the clip's own pixels: left, top, right and bottom. */
+export type Subject = {
+  /** The same for this picture, however often it is asked. */
+  number: number;
+  kind: string;
+  sure: number;
+  box: [number, number, number, number];
+};
+export const cornersOf = ({ box: [x0, y0, x1, y1] }: Subject): Point[] => [
+  [x0, y0],
+  [x1, y0],
+  [x1, y1],
+  [x0, y1],
+];
+/** Where the names stand on the page: each above its box, or at the nearest place that is free. */
+export function namePlaces(tops: Point[], width: number, height: number): Point[] {
+  const [wide, high] = [NAME[0] + 2, NAME[1] + 2];
+  const [right, bottom] = [Math.max(width - NAME[0], 0), Math.max(height - NAME[1], 0)];
+  const all: Point[] = [];
+  for (const [x, y] of tops) {
+    const first: Point = [Math.min(Math.max(x, 0), right), Math.min(Math.max(y, 0), bottom)];
+    const free = ([a, b]: Point) =>
+      all.every(([c, d]) => Math.abs(a - c) >= wide || Math.abs(b - d) >= high);
+    const places: Point[] = [first];
+    for (let across = -all.length; across <= all.length; across++)
+      for (let down = -all.length; down <= all.length; down++)
+        places.push([first[0] + across * wide, first[1] + down * high]);
+    const far = ([a, b]: Point) => Math.hypot(a - first[0], b - first[1]);
+    const fitting = places.filter(
+      (at) => at[0] >= 0 && at[1] >= 0 && at[0] <= right && at[1] <= bottom && free(at)
+    );
+    all.push(fitting.sort((a, b) => far(a) - far(b))[0] ?? first);
+  }
+  return all;
+}
+/** Page pixels of a name. */
+export const NAME: Point = [92, 20];
+
 /** As many as the model takes. */
 export const MOST = 16;
 /** Page pixels a press may move and still be a click. */

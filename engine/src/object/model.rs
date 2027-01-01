@@ -3,6 +3,7 @@
 //! happens to it, the edit is in the other one.
 //!
 //! Each message is a line of JSON, followed by as many raw bytes as its `bytes` says.
+use super::subjects::{self, Subject};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -35,12 +36,14 @@ const PATIENCE: Duration = Duration::from_secs(60);
 
 /// The parts of the model, as scripts/edgetam.py writes them.
 macro_rules! part {
-    ($name:literal) => {
+    ($folder:literal, $name:literal) => {
         [
             (
                 concat!($name, ".mlpackage/Manifest.json"),
                 include_bytes!(concat!(
-                    "../../models/edgetam/",
+                    "../../models/",
+                    $folder,
+                    "/",
                     $name,
                     ".mlpackage/Manifest.json"
                 )) as &[u8],
@@ -48,7 +51,9 @@ macro_rules! part {
             (
                 concat!($name, ".mlpackage/Data/com.apple.CoreML/model.mlmodel"),
                 include_bytes!(concat!(
-                    "../../models/edgetam/",
+                    "../../models/",
+                    $folder,
+                    "/",
                     $name,
                     ".mlpackage/Data/com.apple.CoreML/model.mlmodel"
                 )),
@@ -56,7 +61,9 @@ macro_rules! part {
             (
                 concat!($name, ".mlpackage/Data/com.apple.CoreML/weights/weight.bin"),
                 include_bytes!(concat!(
-                    "../../models/edgetam/",
+                    "../../models/",
+                    $folder,
+                    "/",
                     $name,
                     ".mlpackage/Data/com.apple.CoreML/weights/weight.bin"
                 )),
@@ -64,14 +71,24 @@ macro_rules! part {
         ]
     };
 }
-const PARTS: [(&str, [(&str, &[u8]); 3]); 4] = [
-    ("see", part!("see")),
-    ("mark", part!("mark")),
-    ("remember", part!("remember")),
-    ("recall", part!("recall")),
+const PARTS: [(&str, [(&str, &[u8]); 3]); 5] = [
+    ("see", part!("edgetam", "see")),
+    ("mark", part!("edgetam", "mark")),
+    ("remember", part!("edgetam", "remember")),
+    ("recall", part!("edgetam", "recall")),
+    ("subjects", part!("yolox", "subjects")),
 ];
 
 unsafe extern "C" {
+    fn cutline_subjects_open(path: *const c_char, why: *mut c_char, room: usize) -> *mut c_void;
+    fn cutline_subjects_find(
+        model: *mut c_void,
+        rgba: *const u8,
+        boxes: *mut f32,
+        sure: *mut f32,
+        why: *mut c_char,
+        room: usize,
+    ) -> c_int;
     fn cutline_object_compile(
         package: *const c_char,
         to: *const c_char,
@@ -192,7 +209,7 @@ struct Open {
 }
 impl Open {
     /// Where these parts are, prepared for this Mac.
-    fn ready(folder: &Path, parts: [&str; 2]) -> Result<[CString; 2], String> {
+    fn ready<const N: usize>(folder: &Path, parts: [&str; N]) -> Result<[CString; N], String> {
         let bytes = PARTS.iter().flat_map(|(_, files)| files);
         let all = bytes.flat_map(|(_, b)| b.iter());
         let mark = all.fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
@@ -205,7 +222,13 @@ impl Open {
         if !missing.is_empty() {
             prepare(folder, &name, &missing)?;
         }
-        Ok([c_path(&compiled(parts[0]))?, c_path(&compiled(parts[1]))?])
+        let paths: Vec<CString> = parts
+            .iter()
+            .map(|part| c_path(&compiled(part)))
+            .collect::<Result<_, _>>()?;
+        paths
+            .try_into()
+            .map_err(|_| "The model is incomplete.".into())
     }
     fn at(folder: &Path) -> Result<Self, String> {
         let [see, mark] = Self::ready(folder, ["see", "mark"])?;
@@ -370,6 +393,32 @@ impl Open {
         Ok(Step { grid, there })
     }
 }
+/// The detector, which is opened by itself: it is there before anything was clicked.
+struct Finder(*mut c_void);
+impl Finder {
+    fn at(folder: &Path) -> Result<Self, String> {
+        let [path] = Open::ready(folder, ["subjects"])?;
+        // SAFETY: a path that ends in zero and lives through the call.
+        let model = told(|why, room| unsafe {
+            let model = cutline_subjects_open(path.as_ptr(), why, room);
+            (!model.is_null()).then_some(model)
+        })?;
+        Ok(Self(model))
+    }
+    fn find(&mut self, rgba: &[u8], part: [f32; 2]) -> Result<Vec<Subject>, String> {
+        if rgba.len() != subjects::SIDE * subjects::SIDE * 4 {
+            return Err("The picture has another size.".into());
+        }
+        let mut boxes = vec![0f32; subjects::PLACES * 4];
+        let mut sure = vec![0f32; subjects::PLACES * 80];
+        // SAFETY: the model is open, and every length is the one the other side reads or writes.
+        told(|why, room| unsafe {
+            let (b, s) = (boxes.as_mut_ptr(), sure.as_mut_ptr());
+            (cutline_subjects_find(self.0, rgba.as_ptr(), b, s, why, room) != 0).then_some(())
+        })?;
+        Ok(subjects::chosen(&boxes, &sure, part))
+    }
+}
 /// Writes parts of the model out and lets Core ML prepare them for this Mac. Done once for each version.
 fn prepare(folder: &Path, name: &str, parts: &[&str]) -> Result<(), String> {
     let text = |e: std::io::Error| e.to_string();
@@ -462,7 +511,7 @@ fn to_numbers(bytes: &[u8]) -> Vec<f32> {
 /// The whole life of the second program.
 pub fn serve(folder: &Path) {
     let (mut from, mut to) = (BufReader::new(std::io::stdin()), std::io::stdout());
-    let mut model = None;
+    let (mut model, mut finder) = (None, None);
     // While something is followed the other program may pause for long, and the memories are only
     // here. It closes the pipe when it is done.
     let rest = |model: &Option<Open>| match model {
@@ -476,6 +525,17 @@ pub fn serve(folder: &Path) {
             return;
         };
         let mut answer = || -> Result<(Value, Vec<u8>), String> {
+            if head["do"] == "subjects" {
+                let finder = match &mut finder {
+                    Some(finder) => finder,
+                    none => none.insert(Finder::at(folder)?),
+                };
+                let part: [f32; 2] =
+                    serde_json::from_value(head["part"].clone()).map_err(|e| e.to_string())?;
+                let found = finder.find(&bytes, part)?;
+                let found: Vec<Value> = found.iter().map(Subject::json).collect();
+                return Ok((json!({"subjects": found}), Vec::new()));
+            }
             let model = match &mut model {
                 Some(model) => model,
                 none => none.insert(Open::at(folder)?),
@@ -591,6 +651,13 @@ impl Running {
         let grids = numbers.chunks_exact(CELLS).map(<[f32]>::to_vec).collect();
         Ok(Marked { grids, good })
     }
+    fn subjects(&mut self, picture: &[u8], part: [f32; 2]) -> Result<Vec<Subject>, Failed> {
+        let (head, _) = self.ask(json!({"do": "subjects", "part": part}), picture)?;
+        let all = head["subjects"].as_array().ok_or(Failed::Gone)?;
+        all.iter()
+            .map(|s| Subject::read(s).ok_or(Failed::Gone))
+            .collect()
+    }
     fn start_from(&mut self, picture: &[u8], mask: &[f32]) -> Result<(), Failed> {
         self.seen = None;
         self.ask(json!({"do": "see"}), picture)?;
@@ -654,6 +721,10 @@ impl Model {
             }
         }
         Err(STOPPED.into())
+    }
+    /// The people and things in a picture that fills these parts of a square of `subjects::SIDE`.
+    pub fn subjects(&mut self, picture: &[u8], part: [f32; 2]) -> Result<Vec<Subject>, String> {
+        self.twice(|running| running.subjects(picture, part))
     }
     /// Begins to follow what the mask covers in this picture, 0 to 1 for each cell of the grid.
     pub fn start(&mut self, picture: &[u8], mask: &[f32]) -> Result<(), String> {

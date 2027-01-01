@@ -18,7 +18,7 @@ import { useViewer, setViewer } from './pro-viewer';
 import { Tool } from '../editor/editor-controls';
 import { setTool, useOverlay } from './pro-graphics-tool';
 import { chosen, point, number } from './pro-values';
-import { box, join, apply, minus, sizeOf, invert, scaling, matrixOf } from './pro-geometry';
+import { box, join, apply, minus, invert, scaling, matrixOf } from './pro-geometry';
 
 const TOOLS: [ToolId, string, IconName][] = [
   ['select', 'Select', 'material-symbols:arrow-selector-tool-rounded'],
@@ -81,19 +81,10 @@ export type Editing = {
   /** How wide a text box is on the shown picture. */
   width?: number;
 };
-type Size = { width: number; height: number; par: number };
-/** The pixels of a clip's own picture. Titles and anything unknown are as large as the frame. */
-function useSize(detail: ClipDetail, graphic: boolean): Size | undefined {
+/** The pixels of a clip's own picture. Anything unknown is as large as the frame. */
+function useSize(detail: ClipDetail) {
   const { sequence } = useEngine();
-  const { item } = detail.clip;
-  const found = useQuery<{ fields: { id: string; value: string }[] }>(
-    'metadata.get',
-    graphic ? {} : { item }
-  );
-  const frame = sequence && { ...sequence.settings, par: 1 };
-  if (graphic) return frame;
-  if (!found) return undefined;
-  return sizeOf(found.fields.find((f) => f.id === 'Video Info')?.value ?? '') ?? frame;
+  return detail.size ?? (sequence && { ...sequence.settings, par: 1 });
 }
 
 /** An effect's settings at the playhead as a transform. */
@@ -123,7 +114,7 @@ const isGraphic = (detail: ClipDetail) =>
 export function usePlace(detail: ClipDetail) {
   const { sequence } = useEngine();
   const graphic = isGraphic(detail);
-  const size = useSize(detail, graphic);
+  const size = useSize(detail);
   if (!size || !sequence) return undefined;
   const { width, height } = sequence.settings;
   const index = detail.clip.effects.findIndex((e) => e.effect === 'motion');
