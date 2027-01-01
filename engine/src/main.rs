@@ -4,13 +4,18 @@
 mod adopt;
 mod exports;
 mod kept;
+mod kept_clip;
 mod lanes;
+mod looks;
 mod media;
 mod microphone;
+mod object;
 mod pack;
 mod play_ahead;
 mod player;
+mod rasterize;
 mod screen;
+mod shapes;
 mod shuttle;
 mod speech;
 mod versions;
@@ -142,6 +147,14 @@ fn hold(session: &Mutex<Session>) -> MutexGuard<'_, Session> {
 }
 
 fn main() {
+    // The second program, which only holds the object model. See object/model.rs.
+    let mut given = std::env::args_os().skip(1);
+    if given.next().is_some_and(|a| a == object::model::ARGUMENT) {
+        if let Some(folder) = given.next() {
+            object::model::serve(std::path::Path::new(&folder));
+        }
+        return;
+    }
     filmcraft_platform::register();
     filmcraft_export::register_frame_renderer(|| {
         Some(Box::new(Gpu(filmcraft_gpu::ExportRenderer::new()?)))
@@ -182,6 +195,55 @@ fn main() {
             );
         }
     });
+    let (object, chosen) = std::sync::mpsc::channel::<(String, Value, Value)>();
+    let (shared, rolling) = (engine.session.clone(), engine.player.rolling.clone());
+    std::thread::spawn(move || {
+        for (method, id, params) in chosen {
+            let work = || {
+                // Playback comes first. An agent may ask while the user is watching. Following is a
+                // job that waits by itself.
+                let begun = std::time::Instant::now();
+                while method != "object.follow" && rolling.load(Ordering::Acquire) > 0 {
+                    if begun.elapsed() > Duration::from_secs(20) {
+                        return Err("The edit is playing. Pause it first.".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                let result = object::ask(&method, &shared, &rolling, &params)?;
+                if !object::changes(&method) {
+                    return Ok(result);
+                }
+                let mut s = hold(&shared);
+                tell(&mut s);
+                Ok(json!({"result": result, "state": summary(&s)}))
+            };
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+            reply(
+                &id,
+                done.unwrap_or_else(|_| Err("This picture could not be read.".into())),
+            );
+        }
+    });
+    let (shape, pictured) = std::sync::mpsc::channel::<(String, Value, Value)>();
+    let shared = engine.session.clone();
+    std::thread::spawn(move || {
+        for (method, id, params) in pictured {
+            let work = || {
+                let result = shapes::ask(&method, &shared, &params)?;
+                if !shapes::changes(&method) {
+                    return Ok(result);
+                }
+                let mut s = hold(&shared);
+                tell(&mut s);
+                Ok(json!({"result": result, "state": summary(&s)}))
+            };
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+            reply(
+                &id,
+                done.unwrap_or_else(|_| Err("This picture could not be made into shapes.".into())),
+            );
+        }
+    });
     wire::json(&json!({"event": "ready", "version": env!("CARGO_PKG_VERSION")}));
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         if line.trim().is_empty() {
@@ -196,6 +258,22 @@ fn main() {
         let method = request["method"].as_str().unwrap_or_default();
         if matches!(method, "graph" | "picture" | "still") {
             engine.look(method, &request);
+            continue;
+        }
+        // The model can take a second. One after the other, so clicks are answered in their order.
+        if object::REQUESTS.contains(&method) {
+            let (id, params) = (request["id"].clone(), request["params"].clone());
+            let _ = object.send((method.to_owned(), id, params));
+            continue;
+        }
+        // Takes up to some seconds.
+        if shapes::REQUESTS.contains(&method) {
+            let (id, params) = (request["id"].clone(), request["params"].clone());
+            let _ = shape.send((method.to_owned(), id, params));
+            continue;
+        }
+        if looks::LOOKS.contains(&method) {
+            engine.library(method, &request);
             continue;
         }
         // Takes seconds and needs nothing of the edit, so it must not hold it up. One after the
@@ -238,6 +316,7 @@ fn background(
         loop {
             std::thread::sleep(Duration::from_millis(120));
             media::tidy();
+            object::tidy();
             let mut s = hold(&session);
             s.poll_persistence();
             // Whatever stopped playback, the microphone must not go on listening. A take that
@@ -301,6 +380,7 @@ fn steady(method: &str, params: &Value) -> bool {
             .any(|c| Some(c.id) == params["command"].as_str() && !c.journal),
         _ => [
             "frame", "play", "pause", "state", "commands", "clip", "outputs", "length", "system",
+            "before",
         ]
         .contains(&method),
     }
@@ -343,6 +423,13 @@ impl Engine {
             }
             media::picture(&view, item, at, width)
         });
+        self.readers.add(Job { id, work });
+    }
+    /// Hundreds of files may have to be read for the library, so it never holds up an edit.
+    fn library(&self, method: &str, request: &Value) {
+        let view = View::of(&hold(&self.session));
+        let (method, request, id) = (method.to_owned(), request.clone(), request["id"].clone());
+        let work = Box::new(move || looks::look(&method, view.as_ref(), &request["params"]));
         self.readers.add(Job { id, work });
     }
     /// Playback and recording belong together, so whatever ends one ends the other.
@@ -439,7 +526,20 @@ impl Engine {
                             .into()
                     })
                     .collect();
-                Ok(json!({"track": track.0, "clip": item, "now": now, "mediaTime": time.0}))
+                // As large as the renderer takes it, and how wide its pixels are beside the edit's.
+                let wide = s.active_sequence().and_then(|q| {
+                    let ratio = filmcraft_project::par_ratio;
+                    let own = ratio(s.project.source_par(item.item)?);
+                    Some(own / ratio(filmcraft_project::sane_par(q.settings.par)))
+                });
+                let size = s.project.source_size(item.item);
+                let size =
+                    size.map(|(w, h)| json!({"width": w, "height": h, "par": wide.unwrap_or(1.)}));
+                let kept = s.project.item(item.item);
+                let kept = kept.is_some_and(|i| i.metadata.contains_key(kept_clip::ORIGINAL));
+                Ok(
+                    json!({"track": track.0, "clip": item, "now": now, "mediaTime": time.0, "kept": kept, "size": size}),
+                )
             }
             // Rebuild an edit of the simple editor as a full project.
             "adopt" => {
@@ -542,6 +642,32 @@ impl Engine {
                 })?;
                 made["url"] = json!(format!("data:image/png;base64,{data}"));
                 Ok(made)
+            }
+            "library.apply" => {
+                let chosen = looks::choose(params)?;
+                let mut s = hold(&self.session);
+                let result = looks::apply(&mut s, &chosen)?;
+                tell(&mut s);
+                Ok(json!({"result": result, "state": summary(&s)}))
+            }
+
+            "raster.start" => rasterize::start(&self.session, params),
+            "clip.restore" => {
+                let mut s = hold(&self.session);
+                let result = kept_clip::restore(&mut s, params)?;
+                tell(&mut s);
+                Ok(json!({"result": result, "state": summary(&s)}))
+            }
+            // The edit without its grades on one side of the monitor. No number turns it off.
+            "before" => {
+                let at = params["at"].as_f64().filter(|n| n.is_finite());
+                let split = at.map(|at| kept::Split {
+                    at: (at.clamp(0., 1.) * 10_000.).round() as u16,
+                    across: params["across"].as_bool().unwrap_or(true),
+                });
+                let mut before = self.screen.before.lock();
+                **before.as_mut().map_err(|e| e.to_string())? = split;
+                Ok(Value::Null)
             }
             // Everything said in one file, whether the edit uses it or not.
             "transcript" => {

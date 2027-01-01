@@ -240,7 +240,16 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["funny", "joke", "hype", "fail", "shock", "rage", "sweet", "story"],
+          "enum": [
+            "funny",
+            "joke",
+            "hype",
+            "fail",
+            "shock",
+            "rage",
+            "sweet",
+            "story"
+          ],
           "description": "What kind of moment it is."
         },
         "why": {
@@ -948,6 +957,396 @@
       },
       "required": [
         "time"
+      ]
+    }
+  },
+  {
+    "name": "list_looks",
+    "description": "The looks the user can put on clips in the full editor: LUTs from their other programs and folders, Cutline's own looks, camera conversions and grades they saved. Pass words to search, for example 'teal', 'film', 'black and white' or 'night'. slot camera lists the tables that turn log footage into a normal picture; use one of those first when footage is grey and flat.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "string",
+          "description": "All of them must be in the name or folder. With words, both kinds are searched."
+        },
+        "slot": {
+          "type": "string",
+          "enum": [
+            "look",
+            "camera"
+          ],
+          "description": "Default look"
+        }
+      }
+    }
+  },
+  {
+    "name": "apply_look",
+    "description": "Put a look from list_looks on clips, as one undo step. It replaces the look they have and keeps the rest of the grade; a grade the user saved replaces all colour work. Check the result with look_at_edit, and lower strength when it is too much. Fine work such as curves and wheels is done with run_commands on the effect lumetri.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "look": {
+          "type": "string",
+          "description": "The id from list_looks"
+        },
+        "clips": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "integer"
+          },
+          "description": "Ids of clips with a picture, from get_full_edit"
+        },
+        "strength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "Per cent, default 100. Only for looks."
+        },
+        "slot": {
+          "type": "string",
+          "enum": [
+            "look",
+            "camera"
+          ],
+          "description": "Leave out to use it as what it is"
+        }
+      },
+      "required": [
+        "look",
+        "clips"
+      ]
+    }
+  },
+  {
+    "name": "find_subjects",
+    "description": "Find the people, animals, vehicles and other everyday things in a clip's picture at one moment, without changing anything. Each comes with a number to give to mask_object as subject, its kind, how sure that is, and the box it has in the picture. It knows 80 kinds of things and can be wrong about the name, above all in drawn or dark pictures, so check with look_at_edit. What it does not know you can still mask with a box of your own.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of a clip with a picture, from get_full_edit"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of the edit, while the clip is there"
+        }
+      },
+      "required": [
+        "clip",
+        "time"
+      ]
+    }
+  },
+  {
+    "name": "mask_object",
+    "description": "Find an object in a clip's picture and, with use, make a mask of it in the full editor, as one undo step. Look at the picture with look_at_edit at the same time first and say where the object is in parts of it: 0, 0 is the top left and 1, 1 the bottom right. A box around the whole object works best; a single point often finds only a part, such as a face. Without use nothing is changed and you learn how much it covers and how sure the model is; below 0.8, try a closer box, or add and remove points. Afterwards check it with look_at_edit. The mask stays where it is while the clip plays, until track_object makes it follow.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of a clip with a picture, from get_full_edit"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of the edit, while the clip is there"
+        },
+        "subject": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The number find_subjects gave something at this same time, instead of a box or a point"
+        },
+        "box": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "Left, top, right and bottom"
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "A point on the object, instead of a box"
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "A point on the object, instead of a box"
+        },
+        "add": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "description": "More points that belong to the object, each [x, y]"
+        },
+        "remove": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "description": "Points that do not, each [x, y]"
+        },
+        "size": {
+          "type": "string",
+          "enum": [
+            "small",
+            "medium",
+            "large"
+          ],
+          "description": "Only for a single point: a part, or the whole it belongs to"
+        },
+        "use": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "cutout",
+                "blur",
+                "pixelate",
+                "colour",
+                "track"
+              ]
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ],
+          "description": "cutout keeps only the object, blur and pixelate hide it, colour limits the clip's colour work to it, and track changes nothing in the picture but can be followed, for titles that go along. A number puts the mask on that effect of the clip, counted from 0 as in get_full_edit with the clip."
+        },
+        "outside": {
+          "type": "boolean",
+          "description": "Mask everything but the object, for example to blur the background"
+        }
+      },
+      "required": [
+        "clip",
+        "time"
+      ]
+    }
+  },
+  {
+    "name": "track_object",
+    "description": "Make a mask follow its object through the clip, whatever shape the object takes, as one undo step. With zoom the picture itself also moves along and keeps the object in the middle, for a crop that follows a person or thing, as a second undo step; use a mask made with use track then. First make the mask with mask_object, at a moment where the object is seen well, and pass the same time here. Takes about a tenth of a second for every frame; after 40 seconds you get a job number, and call again with only that job to go on waiting. When it is finished, says tells you what happened and from when to when the object was not in the picture: there is no mask then. Check a few moments with look_at_edit. Where the mask is wrong, correct it there with masks commands and follow again from that time in one direction; the other side stays as it is.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of the clip with the object"
+        },
+        "effect": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The effect the mask is on, as mask_object gave it"
+        },
+        "mask": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The mask, as mask_object gave it. The first one when left out"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of the edit to start from, where the mask lies rightly on the object"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "both",
+            "forward",
+            "backward"
+          ],
+          "description": "both when left out"
+        },
+        "job": {
+          "type": "integer",
+          "description": "Only to go on waiting for a job from before"
+        },
+        "zoom": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "Also keep the object in the middle of the picture, this close: 1 just fills it, 1.4 is usual. Nothing is moved when left out"
+        }
+      }
+    }
+  },
+  {
+    "name": "attach_to_object",
+    "description": "Let something go along with an object that track_object has followed, as one undo step. With attach, a title or another clip keeps the place beside the object that it has at this time, so put it there first and check it with look_at_edit. With center, the clip itself moves and zooms so that the object stays in the middle, without showing an edge.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of the clip with the object"
+        },
+        "effect": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The effect the mask is on, as mask_object gave it"
+        },
+        "mask": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The mask, as mask_object gave it. The first one when left out"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of the edit, where both the object and what goes along are in the picture"
+        },
+        "attach": {
+          "type": "integer",
+          "description": "Id of the title or clip that goes along"
+        },
+        "size": {
+          "type": "boolean",
+          "description": "With attach: it grows and shrinks with the object too"
+        },
+        "center": {
+          "type": "boolean",
+          "description": "Keep the object in the middle instead"
+        },
+        "zoom": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "With center: how far to go in, 1 just fills the picture. 1.4 when left out"
+        }
+      },
+      "required": [
+        "clip",
+        "effect",
+        "time"
+      ]
+    }
+  },
+  {
+    "name": "vectorize",
+    "description": "Turn the picture of a clip into shapes, as one undo step: layers of a graphic that stay sharp at any size and whose colour, place and size can be changed one by one. A picture, logo or title gives its place to them and comes back with restore_editable. Of a video the frame at this time becomes a graphic above it, for up to five seconds. Call with preview first to learn how many shapes and colours it finds. Check the result with look_at_edit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of a clip with a picture, from get_full_edit"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of the edit, while the clip is there"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "logo",
+            "picture",
+            "ink"
+          ],
+          "description": "logo for few flat colours, picture for a photo as areas of colour, ink for only what is dark. logo when left out"
+        },
+        "colors": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 64,
+          "description": "How many colours. A logo has as many as there are when left out, a picture 12"
+        },
+        "detail": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Higher keeps smaller shapes. 50 when left out"
+        },
+        "background": {
+          "type": "boolean",
+          "description": "false leaves the colour around the picture's edge out"
+        },
+        "preview": {
+          "type": "boolean",
+          "description": "Only look, and change nothing"
+        }
+      },
+      "required": [
+        "clip",
+        "time"
+      ]
+    }
+  },
+  {
+    "name": "rasterize",
+    "description": "Make one film of a clip with its effects, masks, movement and transparency in it, in the place of the clip and as one undo step. It looks the same and plays smoothly. Use it for a clip that plays slowly, not for every clip: the file is large. restore_editable brings the clip with its effects back. After 40 seconds you get a job number; call again with only that job to go on waiting.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of a clip with a picture, from get_full_edit"
+        },
+        "size": {
+          "type": "number",
+          "enum": [
+            0.5,
+            1,
+            2
+          ],
+          "description": "How large the film is beside the edit. 2 stays sharp when it is enlarged later. 1 when left out"
+        },
+        "job": {
+          "type": "integer",
+          "description": "Only this, to go on waiting for a film that was begun"
+        }
+      }
+    }
+  },
+  {
+    "name": "restore_editable",
+    "description": "Bring back the clip that vectorize or rasterize replaced, with its effects and text, as one undo step. Place, length and cuts made since are kept.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of the clip in its place"
+        },
+        "discard_changes": {
+          "type": "boolean",
+          "description": "Also when the clip was changed otherwise since, which is lost then. Ask the user first"
+        }
+      },
+      "required": [
+        "clip"
       ]
     }
   }

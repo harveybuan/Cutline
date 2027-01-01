@@ -2,7 +2,7 @@
 import type { ToolName } from './pro-key-tools';
 import type { Sequence } from './engine-types';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Menu from '@mui/material/Menu';
@@ -10,13 +10,14 @@ import Slider from '@mui/material/Slider';
 import Divider from '@mui/material/Divider';
 import MenuItem from '@mui/material/MenuItem';
 
-import { run } from './engine';
+import { run, ask as read } from './engine';
 import { TOOLS } from './pro-key-tools';
 import { keyOf } from './pro-keymap';
 import { useKeymap } from './pro-shortcuts';
 import { shortcutText } from './pro-commands';
 import { Tool } from '../editor/editor-controls';
 import { allItems } from './pro-timeline-math';
+import { turnInto } from './pro-shapes-actions';
 import { ViewMenu } from './pro-timeline-view-menu';
 
 export type { ToolName };
@@ -178,6 +179,25 @@ export function ClipMenu({
   // Another part of the editor asks for the values these need.
   const ask = (id: string) =>
     window.dispatchEvent(new CustomEvent('cutline-command', { detail: id }));
+  const pictured = sequence.video.flatMap((t) => t.items).find((i) => chosen.has(i.clip))?.clip;
+  const [kept, setKept] = useState<number>();
+  useEffect(() => {
+    let open = !!at && pictured !== undefined;
+    if (open)
+      read<{ kept: boolean }>('clip', { clip: pictured })
+        .then((clip) => open && setKept(clip.kept ? pictured : undefined))
+        .catch(() => {});
+    return () => {
+      open = false;
+    };
+  }, [at, pictured]);
+  const into: [string, () => unknown][] = [
+    ['Make shapes…', () => turnInto('shapes')],
+    ['Rasterize…', () => turnInto('film')],
+    ...(kept !== undefined && kept === pictured
+      ? [['Bring back editable version', () => turnInto('back')] as [string, () => unknown]]
+      : []),
+  ];
   const items: ([string, () => unknown] | null)[] = [
     ['Cut', () => run('edit.cut')],
     ['Copy', () => run('edit.copy')],
@@ -192,6 +212,8 @@ export function ClipMenu({
     ['Group', () => run('clip.group')],
     ['Ungroup', () => run('clip.ungroup')],
     ['Nest…', () => ask('clip.nest')],
+    null,
+    ...(pictured ? into : []),
     null,
     ['Speed and duration…', () => ask('clip.speedDuration')],
     ['Add frame hold', () => run('clip.frameHold')],

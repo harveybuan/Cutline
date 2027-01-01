@@ -57,6 +57,15 @@ const NEW = [
   'unpack',
   'youtube.add',
   'youtube.original',
+  'library.apply',
+  'object.mask',
+  'object.follow',
+  'object.attach',
+  'object.center',
+  'shapes.make',
+  'shapes.save',
+  'raster.start',
+  'clip.restore',
   'export',
   'record',
 ];
@@ -168,6 +177,18 @@ export async function run<T = Input>(command: string, input: Input = {}): Promis
     return undefined;
   }
 }
+/** A request of Cutline's own that changes the edit. A refusal is shown to the user. */
+export async function change<T = Input>(method: string, params: Input): Promise<T | undefined> {
+  try {
+    const { result, state } = await ask<{ result: T; state: State }>(method, params);
+    put({ state });
+    await refresh();
+    return result;
+  } catch (e) {
+    notify(plain(errorText(e)), true);
+    return undefined;
+  }
+}
 /** Run several commands as one undo step. If one is refused, none of them happen. */
 export async function group(label: string, steps: { command: string; input?: Input }[]) {
   try {
@@ -234,6 +255,11 @@ export async function seek(time: number) {
     await ask('frame', { seconds: next, scale }).catch(() => {});
   }
   seeking = false;
+}
+/** Show the edit without its grades on the first side of the monitor, up to `at` of 0 to 1. */
+export async function showBefore(at?: number) {
+  await ask('before', { at }).catch(() => {});
+  if (!snapshot.playing) await seek(playhead);
 }
 /** The size to draw while playing, when it is not the size of the still picture. */
 let playScale: number | undefined;
@@ -550,3 +576,18 @@ export const pickSave = async (name: string, extensions: string[]) => {
   if (path) agreed.set(path, await ask<string | null>('mark', { path }).catch(() => null));
   return path;
 };
+
+let begun = 0;
+const onBegun = new Set<() => void>();
+/** Tells everybody who shows jobs that there is a new one. */
+export function jobBegan() {
+  begun += 1;
+  onBegun.forEach((fn) => fn());
+}
+const subscribeBegun = (fn: () => void) => {
+  onBegun.add(fn);
+  return () => void onBegun.delete(fn);
+};
+const readBegun = () => begun;
+/** Changes with every new job. */
+export const useJobsBegun = () => useSyncExternalStore(subscribeBegun, readBegun, readBegun);

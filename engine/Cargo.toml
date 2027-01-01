@@ -1,6 +1,8 @@
 # Cutline's editing engine: a private helper program built on FilmCraft's crates.
 # It is its own workspace, so its dependencies never touch the app's lock file.
 [workspace]
+# scripts/filmcraft.sh puts it there, with the changes in patches/.
+exclude = ["filmcraft", "craft-trace"]
 
 [package]
 name = "cutline-engine"
@@ -17,18 +19,23 @@ speech = ["filmcraft-engine/whisper", "filmcraft-engine/speech-download"]
 voices = ["filmcraft-engine/neural-voices"]
 
 [dependencies]
-filmcraft-engine = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
-filmcraft-project = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
-filmcraft-render = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
-filmcraft-export = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
-filmcraft-gpu = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
-filmcraft-platform = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
-filmcraft-audio-dsp = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
-filmcraft-media = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
-filmcraft-frame = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+filmcraft-engine = { path = "filmcraft/crates/engine" }
+filmcraft-project = { path = "filmcraft/crates/project" }
+filmcraft-render = { path = "filmcraft/crates/render" }
+filmcraft-export = { path = "filmcraft/crates/export" }
+filmcraft-gpu = { path = "filmcraft/crates/gpu" }
+filmcraft-platform = { path = "filmcraft/crates/platform" }
+filmcraft-audio-dsp = { path = "filmcraft/crates/audio-dsp" }
+filmcraft-media = { path = "filmcraft/crates/media" }
+filmcraft-frame = { path = "filmcraft/crates/frame" }
 # The same speech library the engine uses, to write down sound that belongs to no project.
 craft-asr = { git = "https://github.com/storytold/craft-libs", rev = "52b9746cbc2f5e2952f63bedda247643cd0614fa", features = ["candle"] }
-filmcraft-time = { git = "https://github.com/storytold/filmcraft", rev = "614a4c11d3874c6d9e957ac2e31541a337adaf23" }
+# Turns pictures into shapes.
+craft-trace = { path = "craft-trace" }
+kurbo = "0.13"
+filmcraft-color = { path = "filmcraft/crates/color" }
+filmcraft-geom = { path = "filmcraft/crates/geom" }
+filmcraft-time = { path = "filmcraft/crates/time" }
 # The GPU crate leaves the choice of a graphics system to the program. Without one it draws nothing.
 wgpu = { version = "30", default-features = false, features = ["metal", "wgsl"] }
 cpal = { git = "https://github.com/storytold/cpal", rev = "46a1628163deed5c3304e042897cf061df6e6ab1" }
@@ -36,7 +43,15 @@ serde_json = "1"
 log = "0.4"
 base64 = "0.22"
 libc = "0.2"
+# Reads .look and CDL files.
+roxmltree = "0.21"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+
+[dev-dependencies]
+filmcraft-text = { path = "filmcraft/crates/text" }
+
+[build-dependencies]
+cc = "1"
 
 [profile.release]
 # Linking across more than 500 packages takes many minutes and gains little here.

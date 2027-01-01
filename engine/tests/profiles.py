@@ -42,5 +42,22 @@ path = os.path.join(root, 'edit.fcproj'); e.run('file.saveAs', path=path); shuti
 out = export('dlogm'); ok('and the same in an export', near(out, halved, 4), out)
 e.run('file.open', path=path); ok('and when it is opened again, even without the table file', near(seen(), halved, 1), seen())
 notes = adopt(colour, 'dlogm:' + digest); ok('a missing table is told', any('Drone' in n for n in notes) and seen() == plain, notes)
+# One conversion is enough, wherever it comes from.
+def refused(what, words, do):
+    try: do()
+    except RuntimeError as why: ok(what, words in str(why), str(why))
+    else: ok(what, False, 'was allowed')
+def first(): return e.run('sequence.inspect')['video'][0]['items'][0]['clip']
+camera = next(l['id'] for l in e.ask('library')['looks'] if l['slot'] == 'camera')
+adopt(colour, 'dlog'); refused('a second conversion of D-Log', 'converted already', lambda: e.ask('library.apply', id=camera, clips=[first()])); ok('and the picture stays', near(seen(), logged, 1), seen())
+os.makedirs(tables)
+with open(os.path.join(tables, digest + '.cube'), 'w') as f:
+    f.write('LUT_3D_SIZE 2\n' + ''.join(f'{(n & 1) / 2} {(n >> 1 & 1) / 2} {(n >> 2) / 2}\n' for n in range(8)))
+# An original that is away when the edit is opened is converted once it is back.
+def away(profile):
+    adopt(None, profile); item = e.run('sequence.inspect')['video'][0]['items'][0]['item']
+    e.run('media.relink', item=item, path=colour, force=True); return seen()
+for profile, wanted in (('dlog', logged), ('dlogm:' + digest, halved)):
+    ok(f'{profile[:5]}: an original that comes back is converted', near(away(profile), wanted, 4), (seen(), wanted))
 e.close(); shutil.rmtree(root)
 print('all profiles work' if not failed else f'{len(failed)} failed: {failed}'); sys.exit(bool(failed))

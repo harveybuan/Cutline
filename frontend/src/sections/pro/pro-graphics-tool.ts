@@ -11,7 +11,8 @@ export type ToolId =
   | 'path'
   | 'mask-ellipse'
   | 'mask-box'
-  | 'mask-pen';
+  | 'mask-pen'
+  | 'mask-object';
 
 type Held = {
   tool: ToolId;

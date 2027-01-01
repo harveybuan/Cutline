@@ -38,13 +38,18 @@ export function Reference({ clip }: { clip?: string }) {
   );
 }
 
-/** The reference over one side of the live picture, with the line between them to drag. */
+/**
+ * The reference over one side of the live picture, with the line between them to drag. `before` is
+ * for a picture that comes from the engine already split.
+ */
 export function Split({
   across,
   at,
   onMove,
   picture,
+  before,
 }: {
+  before?: boolean;
   /** True for a left and right split. */
   across: boolean;
   /** 0 to 1 from the left or the top. */
@@ -75,11 +80,13 @@ export function Split({
   };
   return (
     <>
-      <Reference clip={across ? `inset(0 ${rest} 0 0)` : `inset(0 0 ${rest} 0)`} />
+      {!before && <Reference clip={across ? `inset(0 ${rest} 0 0)` : `inset(0 0 ${rest} 0)`} />}
       <Box
         role="slider"
         tabIndex={0}
-        aria-label="Divider between reference and picture"
+        aria-label={
+          before ? 'Divider between before and after' : 'Divider between reference and picture'
+        }
         aria-valuenow={Math.round(at * 100)}
         aria-orientation={across ? 'horizontal' : 'vertical'}
         onKeyDown={press}

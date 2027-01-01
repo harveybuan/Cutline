@@ -19,6 +19,8 @@ import { Icon } from 'src/ui/icon';
 import { chosen } from './pro-values';
 import { Tool } from '../editor/editor-controls';
 import { CurveEditor } from './pro-curve';
+import { Looks as Library } from './pro-looks';
+import { setViewer, useViewer } from './pro-viewer';
 import { ticks } from './engine-types';
 import { Pick, Hint, panel, Range, ParamControl } from './pro-params';
 import {
@@ -29,6 +31,7 @@ import {
   useClip,
   pickSave,
   pickFiles,
+  refresh,
   useEngine,
   useEffects,
   readPlayhead,
@@ -156,13 +159,15 @@ function LutPick({
   );
 }
 
-function Grade({ clip }: { clip: number }) {
+function Grade({ clip, clips }: { clip: number; clips: number[] }) {
   const detail = useClip(clip);
   const { state } = useEngine();
+  const { compare } = useViewer();
   const effects = useEffects();
   const info = effects.find((e) => e.id === 'lumetri');
   const ready = detail?.clip.id === clip ? detail : undefined;
-  const index = ready?.clip.effects.findIndex((e) => e.effect === 'lumetri') ?? -1;
+  // The last one: an object gets colours of its own after the conversion of the whole picture.
+  const index = ready?.clip.effects.findLastIndex((e) => e.effect === 'lumetri') ?? -1;
   const [luts, setLuts] = useState<Lut[]>([]);
   const [looks, setLooks] = useState<Look[]>([]);
   const [showLooks, setShowLooks] = useState(false);
@@ -212,7 +217,7 @@ function Grade({ clip }: { clip: number }) {
       if (!(await ensure())) return undefined;
       return run('effects.setParam', {
         clip,
-        effect: 'lumetri',
+        effect: index >= 0 ? index : 'lumetri',
         param,
         value: next,
         ...gesture,
@@ -233,7 +238,9 @@ function Grade({ clip }: { clip: number }) {
   const removeLut = async (id: string, command: 'lumetri.setInputLut' | 'lumetri.setLook') => {
     // Take it off the clip first, so the clip does not point at a file that is gone.
     await run(command, { clip, lut: '' });
-    await run('lut.remove', { id });
+    // Other clips may share it. Then it stays, and nobody has to be told.
+    await query('lut.remove', { id }).catch(() => {});
+    await refresh();
     setRemoved((n) => n + 1);
   };
   const exportCube = async () => {
@@ -347,12 +354,21 @@ function Grade({ clip }: { clip: number }) {
     });
   };
 
+  const held = value('look_intensity');
+  const strength = held && 'Float' in held ? held.Float : 100;
+
   return (
     <>
       <Stack direction="row" alignItems="center" sx={{ px: 2, py: 0.75 }}>
         <Typography translate="no" variant="subtitle2" noWrap sx={{ flex: 1 }}>
           {ready.clip.name}
         </Typography>
+        <Tool
+          label="Before and after the grade"
+          active={compare === 'grade'}
+          icon="material-symbols:compare-outline-rounded"
+          onClick={() => setViewer({ compare: compare === 'grade' ? 'off' : 'grade' })}
+        />
         <Tool
           label="Reset colour"
           icon="material-symbols:restart-alt-rounded"
@@ -383,6 +399,13 @@ function Grade({ clip }: { clip: number }) {
         </Button>
         {showLooks && <Looks looks={looks} onPick={(name) => void look(name)} />}
       </Box>
+      <Library
+        clip={clip}
+        clips={clips}
+        graded={index >= 0}
+        strength={text('look_lut') ? strength : undefined}
+        onStrength={set('look_intensity')}
+      />
       {sections.map(({ id, params }) => {
         const on = value(id + '_on');
         return (
@@ -476,11 +499,12 @@ function Looks({ looks, onPick }: { looks: Look[]; onPick: (name: string) => voi
 
 export function ColorPanel() {
   const { sequence } = useEngine();
-  const item = chosen(sequence).find((c) => c.video);
+  const all = chosen(sequence).filter((c) => c.video);
+  const [item] = all;
   if (!item) return <Hint>Select a video clip to work on its colour.</Hint>;
   return (
     <Box sx={panel}>
-      <Grade key={item.clip} clip={item.clip} />
+      <Grade key={item.clip} clip={item.clip} clips={all.map((c) => c.clip)} />
     </Box>
   );
 }

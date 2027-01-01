@@ -1,10 +1,20 @@
 # What the editing engine is made of
 
 Cutline's editing engine is built on [FilmCraft](https://github.com/storytold/filmcraft) by the ArtCraft Team and the
-FilmCraft contributors, used under the MIT licence in `LICENSE-FILMCRAFT`. FilmCraft's name and logos are not part of
+FilmCraft contributors, used under the MIT licence in `LICENSE-FILMCRAFT`, with the changes listed in
+[`patches`](patches/README.md). FilmCraft's name and logos are not part of
 Cutline. The fonts built into it (Inter, Noto Serif, JetBrains Mono) are under the SIL Open Font License 1.1.
 
-This list is made by `scripts/licenses.py` from the engine's lock file. 526 packages.
+Object masks are found and followed by [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta Platforms, Inc., converted to
+Core ML by `scripts/edgetam.py` and otherwise unchanged, under the Apache License 2.0 in `models/edgetam/LICENSE`.
+
+People and things are found by [YOLOX-tiny](https://github.com/Megvii-BaseDetection/YOLOX) by Megvii, Inc., converted to Core ML by
+`scripts/yolox.py` and otherwise unchanged, under the Apache License 2.0 in `models/yolox/LICENSE`.
+
+Shapes are made by [craft-trace](https://github.com/storytold/craft-libs), under the MIT licence or the Apache License 2.0. Its
+source is in `craft-trace`, unchanged and without its tests.
+
+This list is made by `scripts/licenses.py` from the engine's lock file. 528 packages.
 
 | Package | Version | Licence | Source |
 | --- | --- | --- | --- |
@@ -100,6 +110,7 @@ This list is made by `scripts/licenses.py` from the engine's lock file. 526 pack
 | craft-font-catalog | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-fonts-build | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-frame | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
+| craft-geom | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-hdr | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-host | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-i18n | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
@@ -124,6 +135,7 @@ This list is made by `scripts/licenses.py` from the engine's lock file. 526 pack
 | craft-tiff | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-time | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-timeline | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
+| craft-trace | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-tracked | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-ui-macros | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-vectorcraft-format | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |

@@ -361,7 +361,9 @@ function Recording({ asset, onPick }: { asset: Asset; onPick: (profile: string) 
       <Typography variant="caption" color="text.secondary">
         {profile === 'dcinelike'
           ? 'D-Cinelike is shown and exported as it was recorded.'
-          : 'D-Log M needs DJI’s own conversion table for your drone, a .cube file. Get it from DJI first. The original is never changed.'}
+          : profile === 'dlog'
+            ? 'Cutline converts D-Log by itself, in the preview and in exports. The original is never changed.'
+            : 'D-Log M needs DJI’s own conversion table for your drone, a .cube file. Get it from DJI first. The original is never changed.'}
       </Typography>
       {profile !== 'dcinelike' && (
         <Stack direction="row" spacing={1}>

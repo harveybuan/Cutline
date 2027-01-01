@@ -16,6 +16,7 @@ import { chosen, latest } from './pro-values';
 import { useViewer } from './pro-viewer';
 import { MotionPath } from './pro-viewer-motion';
 import { waiting, useVideos } from './pro-youtube';
+
 import { Grip, arrow, MaskPaths } from './pro-mask-panel';
 import { run, useClip, useEngine, usePlayhead } from './engine';
 import { useOverlay, takeTyping } from './pro-graphics-tool';
@@ -466,6 +467,7 @@ function Stage({ width, height }: { width: number; height: number }) {
           />
         )}
       </svg>
+
       {editing && (
         <TextEditor
           key={`${editing.clip}:${editing.layer}`}

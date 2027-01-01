@@ -3,6 +3,8 @@
 # Local build caches and outputs
 .build/
 target/
+engine/filmcraft/
+engine/filmcraft.new/
 dist/
 src-tauri/gen/
 src-tauri/bin/

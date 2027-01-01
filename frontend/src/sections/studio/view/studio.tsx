@@ -110,6 +110,8 @@ const useRoom = () =>
   );
 const fresh = (current: Project): History => ({ current, past: [], future: [] });
 /** One way of showing one file. Another file behind the same clip is looked at anew. */
+/** Shown while it runs, and the one job that gives way to a project opened from the Finder. */
+const CHECKING = 'Checking originals';
 const viewKey = (asset: Asset, path = '') => [asset.Id, path, asset.Profile ?? ''].join('\n');
 
 export function Studio() {
@@ -142,6 +144,11 @@ export function Studio() {
   const [error, fail] = useState('');
   const [message, note] = useState('');
   const [busy, setBusy] = useState('');
+  const busyNow = useRef('');
+  const nowBusy = (label: string) => {
+    busyNow.current = label;
+    setBusy(label);
+  };
   const [progress, update] = useState<Status | null>(null);
   const [summary, list] = useState<Summary[]>([]);
   /** Projects taken off the list, and whether they are shown for now. */
@@ -257,7 +264,7 @@ export function Studio() {
     }
   };
   const checkLater = useRef(async (_: boolean) => {});
-  checkLater.current = (inFull) => run('Checking originals', () => checkOriginals(inFull));
+  checkLater.current = (inFull) => run(CHECKING, () => checkOriginals(inFull));
   const openChecked = async (id: string) => checkOriginals(await openProject(id));
   useEffect(() => {
     let active = true;
@@ -331,18 +338,19 @@ export function Studio() {
   }, [busy]);
   const run = async (label: string, fn: () => Promise<void>) => {
     if (frozen()) return fail(SHUT);
-    if (busy) {
+    // What was drawn last can be older than a job that began meanwhile.
+    if (busyNow.current) {
       fail('Finish or cancel your current job first.');
       return;
     }
-    setBusy(label);
+    nowBusy(label);
     fail('');
     try {
       await fn();
     } catch (e) {
       if (errorText(e) !== 'Cancelled') fail(errorText(e));
     } finally {
-      setBusy('');
+      nowBusy('');
       update(null);
     }
   };
@@ -411,10 +419,19 @@ export function Studio() {
         show('version');
       }
     });
-  const openedFile = async () => {
-    const path = await call<string | null>('opened_file');
-    if (path) await openFile(path);
-  };
+  const [asked, setAsked] = useState('');
+  const openAsked = useRef(async (_: string) => {});
+  openAsked.current = openFile;
+  const openedFile = async () => setAsked((await call<string | null>('opened_file')) ?? '');
+  useEffect(() => {
+    if (!asked || !ready) return;
+    // The app may still read the originals of the project from last time, which is not needed now.
+    if (busy === CHECKING) call('cancel').catch(() => {});
+    if (busy) return;
+    setAsked('');
+    void openAsked.current(asked);
+    // It is opened once whatever runs is done.
+  }, [asked, ready, busy]);
   const link = (file: Imported, by: number, message = 'File linked') => {
     if (frozen()) return fail(SHUT);
     // Undo should step through edits, never back to a clip without its file.
@@ -758,7 +775,7 @@ export function Studio() {
     clock,
     waiting: !!modal,
     busy,
-    setBusy,
+    setBusy: nowBusy,
     setMode,
     // An agent's tool can have waited past the start of an update. It hears that it was refused.
     edit: (next) => {
@@ -787,8 +804,6 @@ export function Studio() {
     },
   });
   const newer = noticed(useUpdate());
-  const busyNow = useRef(busy);
-  busyNow.current = busy;
   /** What an update would lose. Asked once the last changes are written down. */
   const facts = async () => {
     await writes.current;
@@ -820,7 +835,7 @@ export function Studio() {
       const file =
         existing ?? (await call<Receipt>('export_media', { project: cut, format, auto: false }));
       if (publish) {
-        setBusy('Uploading');
+        nowBusy('Uploading');
         update(null);
         try {
           const id = await upload(file.Id, publish);

@@ -55,6 +55,7 @@ import './pro-appearance';
 import { SequenceTabs } from './pro-sequence-tabs';
 import { LostWork } from './pro-results';
 import { Windows } from './pro-windows-view';
+import { ClipInto } from './pro-shapes';
 import { CommandDialogs } from './pro-dialogs';
 import { EditorClock } from '../editor/editor-clock';
 import { pause, notify, dismiss, useEngine } from './engine';
@@ -405,6 +406,7 @@ export function ProEditor({ project, paths, leave, onSaved, paused, compact }: P
         </Float>
       ))}
       <CommandDialogs />
+      <ClipInto />
       <Windows />
       <LostWork />
       {dialog === 'shortcuts' && <ShortcutEditor close={() => setDialog(undefined)} />}

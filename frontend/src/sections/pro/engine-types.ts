@@ -145,6 +145,8 @@ export type ClipDetail = {
     enabled: boolean;
     effects: Effect[];
   };
+  /** Of its own picture, and how wide its pixels are beside those of the edit. */
+  size?: { width: number; height: number; par: number } | null;
   /** Every parameter at the playhead, by effect. */
   now: Record<string, Value>[];
   /** The playhead inside the file. Keyframes are placed in this time. */

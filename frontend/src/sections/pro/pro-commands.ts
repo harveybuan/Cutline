@@ -63,7 +63,14 @@ export const HIDDEN_FIELDS: Record<string, string[]> = {
   'media.makeOffline': ['deleteFiles'],
 };
 /** Details the app writes on files. YouTube clips stop working if they are changed. */
-export const APP_DETAILS = ['YouTube Video', 'YouTube Shift', 'Cutline Source'];
+export const APP_DETAILS = [
+  'YouTube Video',
+  'YouTube Shift',
+  'Cutline Source',
+  'Cutline Original',
+
+  'Cutline Original Made',
+];
 export const isAppDetail = (name: string) =>
   APP_DETAILS.some((d) => d.toLowerCase() === name.trim().toLowerCase());
 /** Inputs the engine fills from the selection and playhead when they are left out. */

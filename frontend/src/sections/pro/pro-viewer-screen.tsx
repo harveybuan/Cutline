@@ -13,7 +13,7 @@ import { VideoCover, useVideos } from './pro-youtube';
 import { Reference, Split } from './pro-viewer-compare';
 import { Marks, Ruler, RULER } from './pro-viewer-marks';
 import { drawScale, wheelZoom } from './pro-viewer-math';
-import { setScale, useEngine, setPlayScale } from './engine';
+import { setScale, useEngine, showBefore, setPlayScale } from './engine';
 import {
   useHand,
   useSlip,
@@ -60,6 +60,18 @@ export function Screen({
   const [room, setRoom] = useState<Size>({ width: 0, height: 0 });
   const [origin, setOrigin] = useState({ x: 0, y: 0 });
   usePickTarget();
+  const before = compare === 'grade' ? at : undefined;
+  useEffect(() => {
+    if (before === undefined) return undefined;
+    void showBefore(before);
+    return undefined;
+  }, [before]);
+  useEffect(
+    () => () => {
+      if (compare === 'grade') void showBefore();
+    },
+    [compare]
+  );
 
   const edge = rulers ? RULER : 0;
   const beside = compare === 'side' ? 2 : 1;
@@ -232,9 +244,10 @@ export function Screen({
               aria-label="Picture of the edit"
               style={{ width: '100%', height: '100%', display: 'block' }}
             />
-            {(compare === 'vertical' || compare === 'horizontal') && (
+            {compare !== 'off' && compare !== 'side' && (
               <Split
-                across={compare === 'vertical'}
+                before={compare === 'grade'}
+                across={compare !== 'horizontal'}
                 at={at}
                 onMove={setCompareAt}
                 picture={picture}

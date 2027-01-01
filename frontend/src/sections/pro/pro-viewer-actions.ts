@@ -52,7 +52,8 @@ const keepReference = () => {
 };
 /** Comparing needs a picture to compare with, so the first comparison takes the one on show. */
 const compare = (next: Compare) => () => {
-  if (next !== 'off' && !readReference()) keepReference();
+  // Before the grade is drawn by the engine, so nothing has to be kept for it.
+  if (next !== 'off' && next !== 'grade' && !readReference()) keepReference();
   setViewer({ compare: next });
 };
 let lastGrid: Grid = 'thirds';
@@ -68,6 +69,7 @@ const COMPARE_LABELS: Record<Compare, string> = {
   side: 'Compare side by side',
   vertical: 'Compare split left and right',
   horizontal: 'Compare split top and bottom',
+  grade: 'Compare before and after the grade',
 };
 
 const PLAY = ['Playback'];

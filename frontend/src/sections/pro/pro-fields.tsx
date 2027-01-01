@@ -12,7 +12,7 @@ import TextField from '@mui/material/TextField';
 import { Swatches } from './pro-palette';
 import { loadPrefs } from './pro-prefs';
 import { runAction } from './pro-actions';
-import { ask, run, seek, query, useEngine, readPlayhead } from './engine';
+import { ask, run, seek, query, useEngine, useJobsBegun, readPlayhead } from './engine';
 
 /** Preferences are no part of the edit, so its revision does not tell that they changed. */
 let changes = 0;
@@ -69,6 +69,7 @@ export function useJobs() {
   const [jobs, set] = useState<(Job & { finished?: boolean; status?: string })[]>([]);
   const [again, setAgain] = useState(0);
   const { state } = useEngine();
+  const latest = useJobsBegun();
   useEffect(() => {
     let open = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -83,7 +84,7 @@ export function useJobs() {
       open = false;
       clearTimeout(timer);
     };
-  }, [state?.revision, again]);
+  }, [state?.revision, again, latest]);
   return { jobs, watch: () => setAgain((n) => n + 1) };
 }
 

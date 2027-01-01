@@ -11,7 +11,7 @@ use std::{
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::AtomicBool,
+    sync::{atomic::AtomicBool, Mutex, PoisonError},
     thread,
     time::{Duration, SystemTime},
 };
@@ -28,6 +28,15 @@ pub enum Kind {
     /// The same picture, only named in a way macOS knows.
     Relabelled,
     Encoded,
+}
+
+/// Copies the page was given since the app started. It may still show them, so they stay.
+static SHOWN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+fn shown(copy: &Path) {
+    let mut all = SHOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if !all.iter().any(|p| p == copy) {
+        all.push(copy.into());
+    }
 }
 
 pub fn folder(root: &Path) -> PathBuf {
@@ -57,6 +66,7 @@ pub fn kept(root: &Path, digest: &str) -> Option<PathBuf> {
     if let Ok(file) = File::options().append(true).open(&found) {
         let _ = file.set_modified(SystemTime::now());
     }
+    shown(&found);
     Some(found)
 }
 
@@ -254,29 +264,89 @@ pub fn make(
     decodes(&part, cancel)?;
     let done = place(root, name, kind);
     part.persist(&done).map_err(msg)?;
-    tidy(&dir, &done);
+    shown(&done);
+    tidy(&dir, ROOM);
     Ok(done)
 }
+/// Whether a file has a name that only a copy made here has. Nothing else is ever removed.
+fn ours(name: &str) -> bool {
+    let named = |of: &str| {
+        let digest = of.split('-').next().unwrap_or_default();
+        digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+    };
+    (name.starts_with(".part-") && name.ends_with(".mp4"))
+        || [".same.mp4", ".small.mp4"]
+            .iter()
+            .any(|end| name.strip_suffix(end).is_some_and(named))
+}
 /// Remove what was left behind and the oldest copies once they take too much room.
-fn tidy(dir: &Path, newest: &Path) {
+fn tidy(dir: &Path, room: u64) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     let mut all: Vec<_> = entries
         .flatten()
+        .filter(|e| ours(&e.file_name().to_string_lossy()))
         .filter_map(|e| {
             let about = e.metadata().ok().filter(|m| m.is_file())?;
             Some((about.modified().ok()?, about.len(), e.path()))
         })
         .collect();
     all.sort();
+    let in_use = SHOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let mut total: u64 = all.iter().map(|f| f.1).sum();
     for (_, size, path) in all {
         let part = path
             .file_name()
             .is_some_and(|n| n.to_string_lossy().starts_with(".part-"));
-        if path != newest && (part || total > ROOM) && fs::remove_file(&path).is_ok() {
+        if !in_use.contains(&path) && (part || total > room) && fs::remove_file(&path).is_ok() {
             total -= size;
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_copy_that_is_shown_stays_and_others_make_room() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = folder(root.path());
+        fs::create_dir_all(&dir).unwrap();
+        let digests = ["a", "b", "c"].map(|d| d.repeat(64));
+        let copies = digests
+            .each_ref()
+            .map(|d| place(root.path(), d, Kind::Encoded));
+        for copy in &copies {
+            fs::write(copy, [0; 100]).unwrap();
+        }
+        fs::write(dir.join("Holiday.mp4"), [0; 100]).unwrap();
+        // The oldest one is on the screen.
+        let long_ago = SystemTime::now() - Duration::from_secs(9000);
+        assert_eq!(kept(root.path(), &digests[0]), Some(copies[0].clone()));
+        let file = File::options().append(true).open(&copies[0]).unwrap();
+        file.set_modified(long_ago).unwrap();
+        tidy(&dir, 150);
+        assert!(copies[0].exists() && dir.join("Holiday.mp4").exists());
+        assert!(!copies[1].exists() && !copies[2].exists());
+    }
+    #[test]
+    fn only_copies_made_here_are_ever_removed() {
+        let digest = "0123456789abcdef".repeat(4);
+        for name in [
+            format!("{digest}.same.mp4"),
+            format!("{digest}.small.mp4"),
+            format!("{digest}-dlogm-{digest}.small.mp4"),
+            ".part-x1Y2z3.mp4".into(),
+        ] {
+            assert!(ours(&name), "{name}");
+        }
+        for name in [
+            "Holiday.mp4",
+            "Holiday.small.mp4",
+            ".part-notes.txt",
+            ".DS_Store",
+        ] {
+            assert!(!ours(name), "{name}");
         }
     }
 }

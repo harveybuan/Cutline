@@ -15,7 +15,7 @@ Click **Full editor** in the top bar. The first time, your simple edit is rebuil
 | Looking and playing | Source and edit monitors with rulers that zoom, a reference monitor for a second moment, magnification from 10 to 1600 %, full screen, separate quality for playing and for standing still, guides with saved sets, safe margins, grids, comparison, play in to out, around the playhead or slowly, loops, playing backwards with sound and faster without a higher pitch, inserting or dragging only the picture or only the sound of a clip |
 | Animation | Keyframes on every parameter that can move, with linear, curved, hold and eased steps, on the timeline and in Controls |
 | Picture | Move, scale and rotate on the picture, masks with tracking, titles and shapes with fill, stroke, background and shadow |
-| Colour | Basic correction, looks, LUT files, curves, wheels, HSL secondary, vignette, colour match, waveform, parade, vectorscope and histogram |
+| Colour | Basic correction, a library of looks with pictures of your own frame, LUT files (`.cube`, `.3dl`, `.look`) and CDL (`.cdl`, `.cc`, `.ccc`), camera conversions, curves, wheels, HSL secondary, vignette, saved grades, before and after on the monitor, colour match, waveform, parade, vectorscope and histogram |
 | Sound | Track mixer with inserts, sends, submixes and automation of every send and effect value, clip gain, loudness matching, repair, ducking music under speech, music remix to a length, voice recording with a countdown, narration from text, level and loudness meters, sound while scrubbing |
 | Text | Caption tracks, import and export of SRT, VTT, SCC, MCC, STL, TTML and DFXP, speech to text, editing by transcript, removal of pauses and filler words |
 | Several cameras | Synchronise, multicam clips, live switching |
@@ -38,6 +38,71 @@ Mark a moment on the **YouTube** tab and it goes to the end of the timeline, as 
 - The full edit is saved by itself in the app's data folder, `Engine/Edits/<project id>.fcproj`. If Cutline ends unexpectedly, the unsaved work is offered when you open that project again. While you work an older version is kept every few minutes, see **File → Older versions**.
 - **Save** puts it into the `.cutline` file as well, under `Edit/`, together with the media it uses. A file you remove from the edit stays in there, because undo can bring it back. Older versions of Cutline open the simple edit of such a file and ignore the rest.
 - When a `.cutline` file holds another version than this Mac, Cutline asks which one to open.
+
+## Object mask
+
+Choose the object mask tool above the monitor, or search for it with `⇧⌘P`, while a video clip is selected.
+
+- **Click a name.** People, animals, vehicles and other everyday things are found by themselves, each with its name, as soon as the playhead rests. A click on one chooses all of it. Names can be wrong, above all in drawn or dark pictures, and not everything is found.
+- **Drag a box** around an object. That works best, and it need not be tight.
+- **Click** an object. One click can mean a part or the whole, so **Smaller** and **Larger** offer the other answers.
+- **Correct it** with more clicks: a click adds, `⌥`-click takes away, `⌫` takes the last one back.
+- Then say what the mask is for: **Cut out**, **Blur**, **Pixelate**, **Colour**, or **On an effect…** the clip has already. With **Everything else** the mask is for the rest of the picture, such as a background to blur. Nothing changes before that, and one undo takes all of it back.
+
+The result is an ordinary mask with a few points. Move them by hand, or change its feather in **Masks**.
+
+### Following an object
+
+Turn on **Follow it** beside the uses, and the new mask follows its object through the whole clip. Or do it later in **Masks**: backward, both ways or forward from the playhead.
+
+- The mask takes the object's shape in every frame, also when it turns, grows or is partly covered. When it goes behind something and comes back, it is found again. While it is not in the picture there is no mask, and a message says from when to when.
+- It works in the background, about a tenth of a second for each frame on an M4, and waits while the edit plays. Go on editing meanwhile. **Stop** keeps what was found so far. If the mask itself is changed or deleted before it is done, nothing is written.
+- **Where it is wrong**, move the playhead there, correct the mask by hand and follow again in one direction. The other side stays as it is.
+- In a clip with several shots it goes on after a cut, and often finds the object again, but it can also take something else for it. The message names every cut, so you know where to look. For sure results cut the clip there first.
+- **Attach a title…** lets a title, or any other clip above, keep the place it has beside the object now. It can also grow and shrink with it. **Keep in the middle** moves the clip itself, as close as you choose and without showing an edge. Do that first and attach titles after it, as they follow the object where it is in the finished picture.
+- **Only track** makes a mask that changes nothing in the picture, just to be followed.
+- **Crop zoom** does it in one step: the object is followed, and then the clip moves along and keeps it in the middle, at 140 %. The movement is written as keyframes. **Keep in the middle** in **Masks** changes how close it is.
+
+Everything is written as ordinary keyframes, and each of these is one undo step. A mask you drew yourself can follow its object too, and takes its shape then. The arrows beside its name are the older tracker, which moves your own shape along instead. A clip of more than 20 minutes has to be cut into parts first.
+
+The model is [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta, and names come from [YOLOX-tiny](https://github.com/Megvii-BaseDetection/YOLOX) by Megvii, which knows 80 kinds of things. Both are under the Apache License 2.0, part of Cutline (about 45 MB together), run on your Mac and send nothing anywhere. They work in a program of their own that starts with the tool and ends after 90 seconds without work, and following uses another that ends with it; the very first click takes a second or two, while macOS prepares it. Three of its four parts run on the Neural Engine and one on the graphics chip, which is where each is fast and right. Hair, glass and smoke get a soft edge, not single strands. `scripts/edgetam.py` and `scripts/yolox.py` show how they were converted.
+
+## Shapes and films
+
+Both are in the menu of a clip, under **Clip** and in the search.
+
+**Make shapes…** turns the picture of a clip into shapes that stay sharp at any size, with its effects and masks in them.
+
+- A picture, logo or title gives its place to them. Of a video, the frame at the playhead goes above it, for up to five seconds.
+- **Logo** is for few flat colours and gives the cleanest lines; what is transparent stays so, and so does an area one can evenly see through. Soft edges become sharp ones. **Picture** makes areas of colour of a photo, like a poster. **One colour** takes only what is dark.
+- **Without the background** leaves out the colour around the picture's edge, but not where it is enclosed.
+- Each shape is a layer under **Graphics** with its own colour, place and size. There are at most 80 layers: with more shapes, those of one colour share a layer where they can, and the smallest are left out. Curves are written as many short lines, at most a twentieth of a pixel off, so there are no curve handles to pull.
+- **Save as SVG…** writes all shapes with their curves to a file. It shows the picture as it is, not changes made to the layers later.
+
+**Rasterize…** makes one film of a clip, with its effects, masks, movement and transparency in it. It looks the same in the edit and in exports, and plays as easily as any film.
+
+- It works in the background on the processor, about 15 pictures a second at 1080p on an M4. Go on editing meanwhile. If the clip itself is changed before it is done, it is not replaced. The **History** panel shows how far it is and can stop it.
+- **Twice as large** is for zooming in later. Blend modes stay on the clip, and a dissolve at its ends goes on working.
+- The film is a ProRes 4444 file in the folder `Rasterized` beside the edit: about 250 MB for ten seconds at 1080p. Cutline never deletes it.
+- An adjustment layer, or an effect that looks at another track, needs the clips below it. Nest them first and rasterize the nest.
+
+**Bring back editable version** undoes either of them at any later time, also for a part of the clip, and keeps place, length and cuts. If the clip was changed otherwise since, it asks first. Until then the original waits in the bin **Editable versions**. Delete it there, and it cannot come back.
+
+The shapes are made by [craft-trace](https://github.com/storytold/craft-libs), under the MIT or Apache License 2.0. It is no AI model and needs no download.
+
+## Looks and LUTs
+
+Open **Look library** in the Colour panel. Every look is shown on the picture under the playhead; a click puts it on all chosen clips, and **Strength** makes it weaker or stronger.
+
+- **Looks** are for the finished picture, **Cameras** turn log footage into a normal picture first. Searching finds both, and a look is used as what the switch above says.
+- Cutline finds the LUTs of Premiere Pro, Final Cut Pro and DaVinci Resolve in their usual folders, when those are on this Mac. Add any other folder with the button beside the switch. The files stay where they are, and they belong to the people who made them. A look you use is kept in the project, so the edit also works without the file.
+- Twelve looks are Cutline's own. They are formulas in `engine/src/looks/own.rs`.
+- **Save this grade** keeps all colour work of a clip under a name, with its LUTs, for every project. Masks and keyframes are not part of it.
+- Footage that is grey and flat, as cameras record it in log, gets a hint to choose a camera first. Files that say what they are need none: they are converted by themselves.
+- **Comparison → Before and after the grade** in the monitor's menu splits the picture. Drag the line; it also works while playing.
+- Resolve's `.dctl` files are programs, not tables, and cannot be read. Nor can `.look` files with a mask.
+
+While the edit plays or you drag a control, curves, wheels, HSL, built-in looks and LUTs that begin with a one-dimensional table (CDL files among them) are drawn from a small table of the grade, which the graphics chip does at full speed. As soon as it rests, the exact picture takes its place. Exports are always exact.
 
 ## Speech
 
@@ -71,6 +136,9 @@ bash scripts/engine.sh                  # builds the engine and prints its path
 python3 engine/tests/check.py <engine>     # exports, YouTube rules, crash, packing
 python3 engine/tests/formats.py <engine>   # writes and opens every export, interchange and caption format
 python3 engine/tests/coverage.py <engine>  # applies and draws all 306 effects and transitions
+python3 engine/tests/looks.py <engine>     # the library of looks, saved grades and before and after
+python3 engine/tests/grading.py <engine>   # graded pictures: how fast, and how close to the exact ones
+python3 engine/tests/object.py <engine>    # object masks with the real model on shots of the demo video
 (cd engine && cargo test --release)
 CUTLINE_ENGINE=<engine> tauri dev       # a development build uses this engine
 python3 engine/tests/bridge.py <engine> <empty folder>  # the page in a browser with the real engine
@@ -79,4 +147,4 @@ python3 scripts/licenses.py             # rewrites engine/THIRD-PARTY.md after a
 
 `scripts/package-macos.sh` builds the engine too and puts it beside the app's own program, with the licences in `Contents/Resources/Licenses`. The first engine build compiles about 525 packages.
 
-The engine uses open-source Rust crates. Their names, licences and sources are in [`engine/THIRD-PARTY.md`](../engine/THIRD-PARTY.md), and they are pinned in `engine/Cargo.toml`. After changing a revision there, run the checks above, and update `frontend/tests/fixtures/commands.json`, whose test fails when a command is neither reachable nor deliberately left out.
+The engine uses open-source Rust crates. Their names, licences and sources are in [`engine/THIRD-PARTY.md`](../engine/THIRD-PARTY.md), and they are pinned in `engine/Cargo.toml`. FilmCraft comes with a few changes of ours: `scripts/filmcraft.sh` holds its version, gets it into `engine/filmcraft` and applies what is in [`engine/patches`](../engine/patches/README.md). `scripts/engine.sh` runs it first. After changing a revision, run the checks above, and update `frontend/tests/fixtures/commands.json`, whose test fails when a command is neither reachable nor deliberately left out.

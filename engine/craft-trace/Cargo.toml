@@ -1,0 +1,18 @@
+# craft-trace of https://github.com/storytold/craft-libs, crates/trace at
+# 52b9746cbc2f5e2952f63bedda247643cd0614fa. Its source is unchanged, without its tests. Only this
+# file is Cutline's: the original also brings readers for a dozen kinds of picture files, which
+# Cutline does not need, as it gives the tracer pixels.
+[package]
+name = "craft-trace"
+description = "Raster to vector tracing into craft-geom's PathData: quantise, boundary follow, polygon, Bézier fit"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+craft-geom = { git = "https://github.com/storytold/craft-libs", rev = "52b9746cbc2f5e2952f63bedda247643cd0614fa" }
+craft-image-codecs = { git = "https://github.com/storytold/craft-libs", rev = "52b9746cbc2f5e2952f63bedda247643cd0614fa", default-features = false }
+kurbo = "0.13"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
