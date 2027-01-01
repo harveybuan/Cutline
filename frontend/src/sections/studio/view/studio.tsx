@@ -3,7 +3,8 @@
 import type { Asset, Project } from '../types';
 import type { Mode } from '../../editor/editor-preview';
 import type { Playback } from '../../discovery/view/youtube-browser';
-import type { Loaded, Opened, Status, Publish, Receipt, Summary, Imported } from '../studio-api';
+import type { Opened, Status, Publish, Receipt, Summary, Imported, Originals } from '../studio-api';
+import { viewOf } from '../visible';
 import { hideProject, hiddenProjects } from '../hidden-projects';
 import { SHUT, frozen, keeping, unfrozen, unsavedWork } from '../freeze';
 import {
@@ -67,6 +68,7 @@ import { pack, redo, undo, unpack, placeOf } from '../../pro/pro-session';
 import {
   call,
   media,
+  shows,
   upload,
   desktop,
   projects,
@@ -107,6 +109,9 @@ const useRoom = () =>
     () => 1440
   );
 const fresh = (current: Project): History => ({ current, past: [], future: [] });
+/** One way of showing one file. Another file behind the same clip is looked at anew. */
+const viewKey = (asset: Asset, path = '') => [asset.Id, path].join('\n');
+
 export function Studio() {
   // Drawn anew when the language or the look changes.
   useAppearance();
@@ -115,6 +120,14 @@ export function Studio() {
   const latest = useRef(p);
   latest.current = p;
   const [paths, setPaths] = useState<Record<string, string>>({});
+  /** What the page shows for an original, and why there is nothing to show. By `viewKey`. */
+  const [views, setViews] = useState<Record<string, string>>({});
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const [making, setMaking] = useState('');
+  /** The originals of the project that was just opened are still being read. */
+  const [checking, setChecking] = useState(false);
+  const checkingNow = useRef(checking);
+  checkingNow.current = checking;
   const [modal, show] = useState<Modal>('');
   const [clock] = useState(() => new EditorClock());
   const [agentOpen, showAgent] = useState(false);
@@ -203,21 +216,49 @@ export function Studio() {
   );
   const openProject = async (id: string) => {
     await writes.current;
-    const loaded = await projects<Loaded>('open', id);
-    setPaths(loaded.Paths);
-    setHistory(fresh(separate(loaded.Project)));
+    const project = separate(await projects<Project>('open', id));
+    latest.current = project;
+    setPaths({});
+    setViews({});
+    setProblems({});
+    showing.current.clear();
+    setHistory(fresh(project));
     setSaved('Saved on Mac');
     show('');
     review(undefined);
     // An empty project starts at YouTube. Otherwise nothing loads from it until it is needed.
-    setMode(loaded.Project.Clips.length ? 'edit' : 'youtube');
+    setMode(project.Clips.length ? 'edit' : 'youtube');
     // A project that was taken to the full editor stays there.
     const place = await placeOf(id).catch(() => undefined);
     setFull(!!place?.Exists);
-    if (place?.Exists) return;
-    if (loaded.Project.Assets.some((a) => !a.YouTube && !loaded.Paths[a.Id]))
-      fail('Some originals are offline. Reconnect them in the media bin.');
+    return !!place?.Exists;
   };
+  /** Read the originals of the open project, which takes long when they are large. The project can
+   * be looked at meanwhile. */
+  const checkOriginals = async (inFull = false) => {
+    const project = latest.current;
+    if (!project.Assets.some((a) => !a.YouTube || a.Linked)) return;
+    setChecking(true);
+    try {
+      const found = await call<Originals>('check_originals', { id: project.Id });
+      if (latest.current.Id !== project.Id) return;
+      setPaths((old) => ({ ...old, ...found.Paths }));
+      const copies = project.Assets.filter((a) => found.Previews[a.Id]);
+      setViews(
+        Object.fromEntries(copies.map((a) => [viewKey(a, found.Paths[a.Id]), found.Previews[a.Id]]))
+      );
+      if (!inFull && project.Assets.some((a) => !a.YouTube && !found.Paths[a.Id]))
+        fail('Some originals are offline. Reconnect them in the media bin.');
+    } catch (e) {
+      if (errorText(e) !== 'Cancelled') throw e;
+      note('The originals were not checked. Open the project again to use them.');
+    } finally {
+      setChecking(false);
+    }
+  };
+  const checkLater = useRef(async (_: boolean) => {});
+  checkLater.current = (inFull) => run('Checking originals', () => checkOriginals(inFull));
+  const openChecked = async (id: string) => checkOriginals(await openProject(id));
   useEffect(() => {
     let active = true;
     if (!desktop()) {
@@ -230,7 +271,10 @@ export function Studio() {
         if (!active) return;
         const { start } = appearance();
         if (start === 'new' || !entries.length) setMode('youtube');
-        else await openProject(entries[0].Id);
+        else {
+          const inFull = await openProject(entries[0].Id);
+          if (active) void checkLater.current(inFull);
+        }
         if (!active || start !== 'list' || !entries.length) return;
         list(entries);
         setHidden(hiddenProjects());
@@ -306,6 +350,29 @@ export function Studio() {
     back(modal);
     show('settings');
   };
+  const showing = useRef(new Set<string>());
+  /** Make sure that there is a picture of a file, before it counts as imported or once it is open. */
+  const prepare = async (asset: Asset, path: string) => {
+    const key = viewKey(asset, path);
+    showing.current.add(key);
+    if (!asset.Width || asset.Still) return;
+    setMaking(key);
+    try {
+      const view = await viewOf(path, views[key], shows, (again) =>
+        call<string>('make_preview', { asset, again })
+      );
+      setViews((old) => ({ ...old, [key]: view }));
+      setProblems(({ [key]: _, ...rest }) => rest);
+    } catch (e) {
+      const cancelled = errorText(e) === 'Cancelled';
+      setProblems((old) => ({ ...old, [key]: cancelled ? 'No preview was made.' : errorText(e) }));
+      throw e;
+    } finally {
+      setMaking('');
+    }
+  };
+  const prepareAgain = useRef(async (_: Asset, _path: string) => {});
+  prepareAgain.current = (asset, path) => run('Making a preview', () => prepare(asset, path));
   const receive = (file: Imported) => {
     const next = appendAsset(latest.current, file.Asset);
     setPaths((old) => ({ ...old, [file.Asset.Id]: file.Path }));
@@ -338,7 +405,7 @@ export function Studio() {
       const found = await call<Opened>('open_file', { path: path ?? null, choice });
       if (found.Id) {
         if (found.Edit) await unpack(found.Id, found.Edit);
-        await openProject(found.Id);
+        await openChecked(found.Id);
       } else {
         setVersion(found);
         show('version');
@@ -393,14 +460,36 @@ export function Studio() {
     if (desktop() && ready && !busy && !full && wantedId) lookUp.current();
     // One video at a time: the next one follows when this job is done.
   }, [ready, busy, full, wantedId, modal]);
+  const choosing = useRef(false);
+  /** Let the user look for files. Nothing is under way meanwhile, and choosing none changes nothing. */
+  const chooseFiles = async (one = false) => {
+    if (busy || choosing.current) return [];
+    choosing.current = true;
+    try {
+      return await call<string[]>('pick_media', { one });
+    } catch (e) {
+      fail(errorText(e));
+      return [];
+    } finally {
+      choosing.current = false;
+    }
+  };
   /** Add files one after another. One that cannot be read does not stop the rest. */
-  const addFiles = (choose: () => Promise<string[]>) =>
-    run('Importing', async () => {
-      const chosen = await choose();
+  const addFiles = async (chosen: string[]) => {
+    if (!chosen.length) return;
+    await run('Importing', async () => {
       const failed: string[] = [];
       for (const path of chosen) {
         try {
-          receive(await importFile(undefined, undefined, path));
+          const file = await importFile(undefined, undefined, path);
+          try {
+            await prepare(file.Asset, file.Path);
+          } catch (e) {
+            if (errorText(e) === 'Cancelled') throw e;
+            // It can be edited and exported all the same. The stage says why it is not shown.
+            failed.push(file.Asset.Name + ': ' + errorText(e));
+          }
+          receive(file);
         } catch (e) {
           if (errorText(e) === 'Cancelled') break;
           failed.push(path.split('/').pop() + ': ' + errorText(e));
@@ -408,13 +497,35 @@ export function Studio() {
       }
       if (failed.length) throw Error(failed.join(' '));
     });
+  };
+  // Everything else that gets a file is shown to be visible here: projects that were opened, files
+  // that were reconnected, and what agents import.
+  const unseen =
+    !full && p.Assets.find((a) => paths[a.Id] && !showing.current.has(viewKey(a, paths[a.Id])));
+  const unseenKey = unseen ? viewKey(unseen, paths[unseen.Id]) : '';
+  const lookAt = useRef(async () => {});
+  lookAt.current = async () => {
+    if (!unseen) return;
+    const path = paths[unseen.Id];
+    showing.current.add(unseenKey);
+    const quick = !unseen.Width || unseen.Still || (await shows(views[unseenKey] ?? path));
+    if (quick) setViews((old) => ({ [unseenKey]: path, ...old }));
+    else if (busyNow.current) {
+      // Something else began meanwhile. It is looked at again after that.
+      showing.current.delete(unseenKey);
+      setViews((old) => ({ ...old }));
+    } else await run('Making a preview', () => prepare(unseen, path));
+  };
+  useEffect(() => {
+    if (desktop() && ready && !busy && unseenKey) void lookAt.current();
+  }, [ready, busy, unseenKey, views]);
   const dropped = useRef((_: string[], _at?: { x: number; y: number }) => {});
   dropped.current = (files, at) => {
     const project = files.find((f) => f.toLowerCase().endsWith('.cutline'));
     if (project) openFile(project);
     else if (full && at && filesDropped({ ...at, paths: files })) return;
     else if (full) void importIntoFull('file.import', { paths: files });
-    else addFiles(async () => files);
+    else void addFiles(files);
   };
   const fileCommand = useRef((_: string) => {});
   fileCommand.current = (command) => {
@@ -494,9 +605,11 @@ export function Studio() {
     edit(withClips({ ...p, Assets: p.Assets.filter((a) => a.Id !== id) }, kept));
     note('Removed from this project. Your file is untouched.');
   };
-  const pick = (url?: string, replace?: Asset) =>
-    run('Importing', async () => {
-      const file = await importFile(url, replace);
+  const pick = async (url?: string, replace?: Asset) => {
+    const [path] = url ? [] : await chooseFiles(true);
+    if (!url && !path) return;
+    await run('Importing', async () => {
+      const file = await importFile(url, replace, path);
       if (!replace) {
         receive(file);
         return;
@@ -515,6 +628,7 @@ export function Studio() {
         show('align');
       }
     });
+  };
   const choose = (id: string) =>
     pick(
       undefined,
@@ -569,6 +683,8 @@ export function Studio() {
   });
   const openFull = async () => {
     if (isFull.current && readEngine().sequence) return;
+    // It is rebuilt with the originals, so they have to be known first.
+    while (checkingNow.current) await new Promise((next) => setTimeout(next, 200));
     clock.stop();
     setFull(true);
     // The first time, the whole edit is rebuilt there.
@@ -695,7 +811,27 @@ export function Studio() {
       }
     });
   };
-  const getUrl = useCallback((id: string) => media(paths[id]), [paths]);
+  const getUrl = useCallback(
+    (id: string) => {
+      const asset = p.Assets.find((a) => a.Id === id);
+      return media((asset && views[viewKey(asset, paths[id])]) ?? paths[id]);
+    },
+    [paths, views, p.Assets]
+  );
+  /** Why an original is not on the stage, and whether trying again can help. */
+  const getNotice = useCallback(
+    (id: string) => {
+      const asset = p.Assets.find((a) => a.Id === id);
+      if (!asset || (asset.YouTube && !asset.Linked)) return undefined;
+      if (!paths[id]) return checking ? { text: 'Checking the original…' } : undefined;
+      const key = viewKey(asset, paths[id]);
+      if (making === key) return { text: 'Making a preview…' };
+      if (!problems[key]) return undefined;
+      const retry = () => void prepareAgain.current(asset, paths[id]);
+      return { text: problems[key], retry };
+    },
+    [paths, problems, checking, making, p.Assets]
+  );
   const openExport = () => {
     looked.current.clear();
     review(undefined);
@@ -725,6 +861,7 @@ export function Studio() {
     save(freshProject);
     show('');
   }
+  const measured = progress?.Percent ?? null;
   if (!ready)
     return (
       // Drawn before the theme is there, so it brings its own colour.
@@ -914,8 +1051,9 @@ export function Studio() {
               compact={compact}
               onChange={edit}
               mediaUrl={getUrl}
+              notice={getNotice}
               onRelink={relink}
-              onImport={() => addFiles(() => call<string[]>('pick_media'))}
+              onImport={() => void chooseFiles().then(addFiles)}
               onLinkImport={() => show('link')}
               onRemove={removeMedia}
               onExport={openExport}
@@ -987,7 +1125,7 @@ export function Studio() {
               <Stack key={s.Id} direction="row" spacing={1} alignItems="center">
                 <Button
                   fullWidth
-                  onClick={() => run('Opening project', () => openProject(s.Id))}
+                  onClick={() => run('Opening project', () => openChecked(s.Id))}
                   disabled={!!busy}
                   color={s.Id === p.Id ? 'primary' : 'inherit'}
                   sx={{ justifyContent: 'space-between', gap: 2, minWidth: 0 }}
@@ -1216,7 +1354,7 @@ export function Studio() {
         >
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Typography variant="subtitle2">
-              {progress?.Stage || busy} {progress?.Percent ? progress.Percent + '%' : '…'}
+              {progress?.Stage || busy} {measured === null ? '…' : measured + '%'}
             </Typography>
             {progress && (
               <Button size="small" onClick={() => call('cancel')}>
@@ -1225,8 +1363,8 @@ export function Studio() {
             )}
           </Stack>
           <LinearProgress
-            variant={progress?.Percent ? 'determinate' : 'indeterminate'}
-            value={progress?.Percent || 0}
+            variant={measured === null ? 'indeterminate' : 'determinate'}
+            value={measured ?? 0}
           />
         </Box>
       </Snackbar>

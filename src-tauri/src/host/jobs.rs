@@ -16,7 +16,7 @@ use std::{
     process::Command,
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
     },
 };
 use tauri::{AppHandle, Manager};
@@ -25,7 +25,7 @@ use uuid::Uuid;
 /// One long job at a time, and none while the app is being replaced.
 pub struct Jobs(Mutex<Option<Arc<Job>>>, Arc<Gate>);
 pub struct Job {
-    stage: &'static str,
+    stage: Mutex<&'static str>,
     pub(super) cancel: AtomicBool,
     percent: AtomicU32,
 }
@@ -54,15 +54,29 @@ impl Jobs {
         }
         let pass = self.1.enter(stage)?;
         let item = Arc::new(Job {
-            stage,
+            stage: Mutex::new(stage),
             cancel: AtomicBool::new(false),
-            percent: AtomicU32::new(0),
+            percent: AtomicU32::new(UNKNOWN),
         });
         *slot = Some(item.clone());
         Ok(Lease(self, item, pass))
     }
 }
+/// How far a job is while nothing can be measured.
+const UNKNOWN: u32 = u32::MAX;
 impl Job {
+    /// The next part of the job. How far it is stays unknown until it says so.
+    pub fn stage(&self, stage: &'static str) {
+        *self.stage.lock().unwrap_or_else(PoisonError::into_inner) = stage;
+        self.percent.store(UNKNOWN, Ordering::Relaxed);
+    }
+    fn status(&self) -> Value {
+        let percent = self.percent.load(Ordering::Relaxed);
+        json!({
+            "Stage": *self.stage.lock().unwrap_or_else(PoisonError::into_inner),
+            "Percent": (percent != UNKNOWN).then_some(percent),
+        })
+    }
     pub fn set(&self, n: f64) {
         self.percent
             .store((100. * n.clamp(0., 1.)) as u32, Ordering::Relaxed)
@@ -83,7 +97,7 @@ pub fn progress(state: tauri::State<Desktop>) -> Outcome<Value> {
         .lock()
         .map_err(msg)?
         .as_ref()
-        .map(|j| json!({"Stage":j.stage,"Percent":j.percent.load(Ordering::Relaxed)}))
+        .map(|j| j.status())
         .unwrap_or(Value::Null))
 }
 #[tauri::command]
@@ -227,7 +241,25 @@ pub async fn publish(
 }
 #[cfg(test)]
 mod tests {
-    use super::unused;
+    use super::{unused, Gate, Jobs};
+    use std::sync::Arc;
+    #[test]
+    fn a_job_only_says_how_far_it_is_once_it_knows() {
+        let gate = Arc::new(Gate::default());
+        let jobs = Jobs::new(gate.clone());
+        let job = jobs.begin("Importing").unwrap();
+        assert!(job.status()["Percent"].is_null());
+        job.stage("Reading the file");
+        job.set(0.42);
+        assert_eq!(job.status()["Percent"], 42);
+        job.stage("Checking the picture");
+        let now = job.status();
+        assert!(now["Percent"].is_null() && now["Stage"] == "Checking the picture");
+        // No update starts while it runs.
+        assert!(gate.shut(std::time::Duration::ZERO).is_err());
+        drop(job);
+        assert!(gate.shut(std::time::Duration::ZERO).is_ok());
+    }
     #[test]
     fn automatic_exports_never_replace_a_file() {
         let dir = tempfile::tempdir().unwrap();
