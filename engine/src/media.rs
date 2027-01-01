@@ -1,8 +1,9 @@
 //! Pictures and sound graphs of single files, for the timeline, the bin and the source monitor.
 use crate::screen::View;
 use base64::Engine as _;
+use filmcraft_frame::VideoFrame;
 use filmcraft_media::{FrameRequest, SharedSource};
-use filmcraft_project::ItemId;
+use filmcraft_project::{ClipId, ItemId};
 use filmcraft_render::SourceProvider;
 use filmcraft_time::Tick;
 use image::{DynamicImage, RgbImage};
@@ -148,6 +149,29 @@ fn sources_of(view: &View) -> impl SourceProvider + use<> {
             _ => main,
         })
     }
+}
+/// Which file a clip shows at a moment of the edit, and where in it. Nothing when it is not there
+/// then.
+pub fn moment_of(view: &View, clip: ClipId, at: Tick) -> Result<(ItemId, Tick), String> {
+    let sequence = view.project.sequence(view.sequence);
+    let found = sequence.and_then(|q| q.find_item(clip));
+    let (_, item) = found.ok_or("That clip is gone.")?;
+    if at < item.start || at >= item.end() {
+        return Err("The clip is not at this moment. Move the playhead onto it.".into());
+    }
+    Ok((item.item, item.source_time_at(at)))
+}
+/// A frame of a file as it is, without any effect.
+pub fn frame_of(view: &View, item: ItemId, time: Tick) -> Result<Arc<VideoFrame>, String> {
+    let pool = view
+        .media
+        .provider(view.project.clone(), view.services.clone());
+    let source = pool.source(item).ok_or("This clip has no file.")?;
+    if source.info().video.is_none() || source.is_offline_slate() {
+        return Err("This clip has no picture.".into());
+    }
+    let read = || source.video_frame(FrameRequest::full(time));
+    filmcraft_media::cancel::with_background(true, read).map_err(|e| e.to_string())
 }
 /// The edit itself at a time, for agents.
 pub fn still(view: &View, at: Tick, width: usize) -> Result<Value, String> {

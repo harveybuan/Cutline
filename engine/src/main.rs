@@ -8,6 +8,7 @@ mod lanes;
 mod looks;
 mod media;
 mod microphone;
+mod object;
 mod pack;
 mod play_ahead;
 mod player;
@@ -143,6 +144,14 @@ fn hold(session: &Mutex<Session>) -> MutexGuard<'_, Session> {
 }
 
 fn main() {
+    // The second program, which only holds the object model. See object/model.rs.
+    let mut given = std::env::args_os().skip(1);
+    if given.next().is_some_and(|a| a == object::model::ARGUMENT) {
+        if let Some(folder) = given.next() {
+            object::model::serve(std::path::Path::new(&folder));
+        }
+        return;
+    }
     filmcraft_platform::register();
     filmcraft_export::register_frame_renderer(|| {
         Some(Box::new(Gpu(filmcraft_gpu::ExportRenderer::new()?)))
@@ -183,6 +192,34 @@ fn main() {
             );
         }
     });
+    let (object, chosen) = std::sync::mpsc::channel::<(String, Value, Value)>();
+    let (shared, rolling) = (engine.session.clone(), engine.player.rolling.clone());
+    std::thread::spawn(move || {
+        for (method, id, params) in chosen {
+            let work = || {
+                // Playback comes first. An agent may ask while the user is watching.
+                let begun = std::time::Instant::now();
+                while rolling.load(Ordering::Acquire) > 0 {
+                    if begun.elapsed() > Duration::from_secs(20) {
+                        return Err("The edit is playing. Pause it first.".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                let result = object::ask(&method, &shared, &params)?;
+                if method != "object.mask" {
+                    return Ok(result);
+                }
+                let mut s = hold(&shared);
+                tell(&mut s);
+                Ok(json!({"result": result, "state": summary(&s)}))
+            };
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+            reply(
+                &id,
+                done.unwrap_or_else(|_| Err("This picture could not be read.".into())),
+            );
+        }
+    });
     wire::json(&json!({"event": "ready", "version": env!("CARGO_PKG_VERSION")}));
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         if line.trim().is_empty() {
@@ -197,6 +234,12 @@ fn main() {
         let method = request["method"].as_str().unwrap_or_default();
         if matches!(method, "graph" | "picture" | "still") {
             engine.look(method, &request);
+            continue;
+        }
+        // The model can take a second. One after the other, so clicks are answered in their order.
+        if object::REQUESTS.contains(&method) {
+            let (id, params) = (request["id"].clone(), request["params"].clone());
+            let _ = object.send((method.to_owned(), id, params));
             continue;
         }
         if looks::LOOKS.contains(&method) {
@@ -243,6 +286,7 @@ fn background(
         loop {
             std::thread::sleep(Duration::from_millis(120));
             media::tidy();
+            object::tidy();
             let mut s = hold(&session);
             s.poll_persistence();
             // Whatever stopped playback, the microphone must not go on listening. A take that

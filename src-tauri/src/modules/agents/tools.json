@@ -1020,5 +1020,111 @@
         "clips"
       ]
     }
+  },
+  {
+    "name": "mask_object",
+    "description": "Find an object in a clip's picture and, with use, make a mask of it in the full editor, as one undo step. Look at the picture with look_at_edit at the same time first and say where the object is in parts of it: 0, 0 is the top left and 1, 1 the bottom right. A box around the whole object works best; a single point often finds only a part, such as a face. Without use nothing is changed and you learn how much it covers and how sure the model is; below 0.8, try a closer box, or add and remove points. Afterwards check it with look_at_edit. The mask stays where it is while the clip plays; masks.track in run_commands makes it follow.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of a clip with a picture, from get_full_edit"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of the edit, while the clip is there"
+        },
+        "box": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "Left, top, right and bottom"
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "A point on the object, instead of a box"
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "A point on the object, instead of a box"
+        },
+        "add": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "description": "More points that belong to the object, each [x, y]"
+        },
+        "remove": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "description": "Points that do not, each [x, y]"
+        },
+        "size": {
+          "type": "string",
+          "enum": [
+            "small",
+            "medium",
+            "large"
+          ],
+          "description": "Only for a single point: a part, or the whole it belongs to"
+        },
+        "use": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "cutout",
+                "blur",
+                "pixelate",
+                "colour"
+              ]
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ],
+          "description": "cutout keeps only the object, blur and pixelate hide it, colour limits the clip's colour work to it. A number puts the mask on that effect of the clip, counted from 0 as in get_full_edit with the clip."
+        },
+        "outside": {
+          "type": "boolean",
+          "description": "Mask everything but the object, for example to blur the background"
+        }
+      },
+      "required": [
+        "clip",
+        "time"
+      ]
+    }
   }
 ]

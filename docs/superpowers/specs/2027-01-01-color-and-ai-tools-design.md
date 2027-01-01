@@ -91,7 +91,7 @@ Each step is finished, tested and usable before the next one starts.
 
 ### 2. AI base and Object Mask
 
-- A model manager (download with consent, checksum, remove) and background jobs with progress and cancel.
+- The mask model comes with the app, because it is only about 20 MB (decided on 2027-01-01). The model manager (download with consent, checksum, remove) and background jobs with progress and cancel come with the larger models of step 5.
 - Models run in a second process that closes when idle, so a crash never touches the edit and the memory comes back. Jobs wait while the edit is playing.
 - **Object Mask tool:** click an object or draw a box, add or remove areas with more clicks, get a mask on any effect. Blur a face, grade only the sky, cut out a person.
 

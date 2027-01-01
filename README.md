@@ -318,7 +318,7 @@ add a title at 1s, and show me the result without exporting.
 │       ├── export/                 FFmpeg filter graph, AppKit title rasteriser, render/capture
 │       ├── discovery/              YouTube URL/ID handling and browser helpers
 │       ├── publishing/             YouTube OAuth, Keychain vault, resumable upload
-│       └── agents/                 MCP protocol + canonical tools.json (33 tools)
+│       └── agents/                 MCP protocol + canonical tools.json (34 tools)
 ├── docs/                           architecture, full editor, agent tools, demo script, development notes, media
 ├── scripts/                        build environment, engine, licences, versions and macOS packaging
 └── tests/                          shared motion fixtures and shell/CSP guards

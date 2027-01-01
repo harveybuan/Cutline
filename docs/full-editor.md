@@ -39,6 +39,19 @@ Mark a moment on the **YouTube** tab and it goes to the end of the timeline, as 
 - **Save** puts it into the `.cutline` file as well, under `Edit/`, together with the media it uses. A file you remove from the edit stays in there, because undo can bring it back. Older versions of Cutline open the simple edit of such a file and ignore the rest.
 - When a `.cutline` file holds another version than this Mac, Cutline asks which one to open.
 
+## Object mask
+
+Choose the object mask tool above the monitor, or search for it with `⇧⌘P`, while a video clip is selected.
+
+- **Drag a box** around an object. That works best, and it need not be tight.
+- **Click** an object. One click can mean a part or the whole, so **Smaller** and **Larger** offer the other answers.
+- **Correct it** with more clicks: a click adds, `⌥`-click takes away, `⌫` takes the last one back.
+- Then say what the mask is for: **Cut out**, **Blur**, **Pixelate**, **Colour**, or **On an effect…** the clip has already. With **Everything else** the mask is for the rest of the picture, such as a background to blur. Nothing changes before that, and one undo takes all of it back.
+
+The result is an ordinary mask with a few points. Move them by hand, change its feather in **Masks**, or let it follow with the tracker there. Following an object that turns or is hidden for a while is still to come.
+
+The model is [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta, under the Apache License 2.0. It is part of Cutline (about 20 MB), runs on your Mac and sends nothing anywhere. It works in a program of its own that starts with the first click and ends after 90 seconds without one; the very first click takes a second or two, while macOS prepares it. Hair, glass and smoke get a soft edge, not single strands. `scripts/edgetam.py` shows how it was converted.
+
 ## Looks and LUTs
 
 Open **Look library** in the Colour panel. Every look is shown on the picture under the playhead; a click puts it on all chosen clips, and **Strength** makes it weaker or stronger.
@@ -87,6 +100,7 @@ python3 engine/tests/formats.py <engine>   # writes and opens every export, inte
 python3 engine/tests/coverage.py <engine>  # applies and draws all 306 effects and transitions
 python3 engine/tests/looks.py <engine>     # the library of looks, saved grades and before and after
 python3 engine/tests/grading.py <engine>   # graded pictures: how fast, and how close to the exact ones
+python3 engine/tests/object.py <engine>    # object masks with the real model on shots of the demo video
 (cd engine && cargo test --release)
 CUTLINE_ENGINE=<engine> tauri dev       # a development build uses this engine
 python3 engine/tests/bridge.py <engine> <empty folder>  # the page in a browser with the real engine

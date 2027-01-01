@@ -10,7 +10,6 @@ use crate::screen::View;
 use files::Read;
 use filmcraft_color::ColorSpace;
 use filmcraft_engine::{EngineError, Session};
-use filmcraft_media::FrameRequest;
 use filmcraft_project::{
     ClipId, EffectInstance, ItemKind, ParamValue, Project, ProjectLut, find_effect,
 };
@@ -508,23 +507,12 @@ fn set(e: &mut EffectInstance, name: &str, value: ParamValue) {
 
 /// A clip's own frame, small, with the time in it.
 fn small(view: &View, clip: ClipId, at: Tick, width: usize) -> Result<(Image, Tick), String> {
-    let (_, item) = view
-        .project
-        .sequence(view.sequence)
-        .and_then(|q| q.find_item(clip))
-        .ok_or("That clip is gone.")?;
+    let sequence = view.project.sequence(view.sequence);
+    let found = sequence.and_then(|q| q.find_item(clip));
+    let (_, item) = found.ok_or("That clip is gone.")?;
     let at = at.clamp(item.start, Tick(item.end().0 - 1));
-    let time = item.source_time_at(at);
-    let pool = view
-        .media
-        .provider(view.project.clone(), view.services.clone());
-    let source = filmcraft_render::SourceProvider::source(&pool, item.item);
-    let source = source.ok_or("This clip has no file.")?;
-    if source.info().video.is_none() || source.is_offline_slate() {
-        return Err("This clip has no picture.".into());
-    }
-    let read = || source.video_frame(FrameRequest::full(time));
-    let frame = filmcraft_media::cancel::with_background(true, read).map_err(|e| e.to_string())?;
+    let (file, time) = crate::media::moment_of(view, clip, at)?;
+    let frame = crate::media::frame_of(view, file, time)?;
     let less = (frame.width as usize / width.max(1)).max(1);
     let (w, h, px) = frame.to_linear_f32_decimated(less);
     // A held frame stays, and what is animated on it may go on.

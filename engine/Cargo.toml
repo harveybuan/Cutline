@@ -31,6 +31,7 @@ filmcraft-frame = { path = "filmcraft/crates/frame" }
 # The same speech library the engine uses, to write down sound that belongs to no project.
 craft-asr = { git = "https://github.com/storytold/craft-libs", rev = "52b9746cbc2f5e2952f63bedda247643cd0614fa", features = ["candle"] }
 filmcraft-color = { path = "filmcraft/crates/color" }
+filmcraft-geom = { path = "filmcraft/crates/geom" }
 filmcraft-time = { path = "filmcraft/crates/time" }
 # The GPU crate leaves the choice of a graphics system to the program. Without one it draws nothing.
 wgpu = { version = "30", default-features = false, features = ["metal", "wgsl"] }
@@ -42,6 +43,9 @@ libc = "0.2"
 # Reads .look and CDL files.
 roxmltree = "0.21"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+
+[build-dependencies]
+cc = "1"
 
 [profile.release]
 # Linking across more than 500 packages takes many minutes and gains little here.

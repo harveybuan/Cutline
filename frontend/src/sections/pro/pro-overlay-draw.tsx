@@ -3,7 +3,7 @@ import type { IconName } from 'src/ui/icon';
 import type { ToolId } from './pro-graphics-tool';
 import type { Layer } from './pro-graphics-model';
 import type { ClipDetail, Value as Held } from './engine-types';
-import type { Point, Transform } from './pro-geometry';
+import type { Point, Matrix, Transform } from './pro-geometry';
 import type { KeyboardEvent } from 'react';
 
 import { useRef, useState, useCallback } from 'react';
@@ -12,7 +12,8 @@ import Stack from '@mui/material/Stack';
 import InputBase from '@mui/material/InputBase';
 
 import { useQuery } from './pro-fields';
-import { run, useEngine } from './engine';
+import { ObjectBar, ObjectArea } from './pro-object';
+import { run, useEngine, usePlayhead } from './engine';
 import { useViewer, setViewer } from './pro-viewer';
 import { Tool } from '../editor/editor-controls';
 import { setTool, useOverlay } from './pro-graphics-tool';
@@ -29,6 +30,11 @@ const TOOLS: [ToolId, string, IconName][] = [
   ['mask-ellipse', 'Draw an ellipse mask', 'material-symbols:vignette-rounded'],
   ['mask-box', 'Draw a rectangle mask', 'material-symbols:select-rounded'],
   ['mask-pen', 'Draw a mask with the pen', 'material-symbols:polyline-outline-rounded'],
+  [
+    'mask-object',
+    'Object mask: click an object, or drag a box around it',
+    'material-symbols:ink-selection-rounded',
+  ],
 ];
 
 export function OverlayTools() {
@@ -37,30 +43,33 @@ export function OverlayTools() {
   const { sequence } = useEngine();
   const clip = chosen(sequence).some((c) => c.video);
   return (
-    <Stack
-      direction="row"
-      role="toolbar"
-      aria-label="Picture tools"
-      flexWrap="wrap"
-      sx={{ px: 1.25, py: 0.25 }}
-    >
-      {TOOLS.map(([id, label, icon]) => (
+    <>
+      <Stack
+        direction="row"
+        role="toolbar"
+        aria-label="Picture tools"
+        flexWrap="wrap"
+        sx={{ px: 1.25, py: 0.25 }}
+      >
+        {TOOLS.map(([id, label, icon]) => (
+          <Tool
+            key={id}
+            label={label}
+            icon={icon}
+            active={tool === id}
+            disabled={id.startsWith('mask') && !clip}
+            onClick={() => setTool(id)}
+          />
+        ))}
         <Tool
-          key={id}
-          label={label}
-          icon={icon}
-          active={tool === id}
-          disabled={id.startsWith('mask') && !clip}
-          onClick={() => setTool(id)}
+          label={safe ? 'Hide safe margins' : 'Show safe margins'}
+          icon="material-symbols:grid-guides-outline-rounded"
+          active={safe}
+          onClick={() => setViewer({ safe: !safe })}
         />
-      ))}
-      <Tool
-        label={safe ? 'Hide safe margins' : 'Show safe margins'}
-        icon="material-symbols:grid-guides-outline-rounded"
-        active={safe}
-        onClick={() => setViewer({ safe: !safe })}
-      />
-    </Stack>
+      </Stack>
+      {tool === 'mask-object' && <ObjectBar />}
+    </>
   );
 }
 
@@ -153,6 +162,7 @@ export function Draw({
   const [points, setPoints] = useState<Point[]>([]);
   // Takes the keyboard when it appears, which can be a moment after the tool was chosen.
   const area = useCallback((el: SVGRectElement | null) => el?.focus(), []);
+  const time = usePlayhead();
   const masking = tool.startsWith('mask');
   const pen = tool === 'path' || tool === 'mask-pen';
   const done = () => setTool('select');
@@ -233,7 +243,18 @@ export function Draw({
       });
   };
 
-  const draw = (target: (p: Point) => Point) => {
+  const draw = (target: (p: Point) => Point, matrix?: Matrix) => {
+    if (tool === 'mask-object')
+      return matrix && detail ? (
+        <ObjectArea
+          clip={detail.clip.id}
+          time={time}
+          width={width}
+          height={height}
+          matrix={matrix}
+          local={local}
+        />
+      ) : null;
     const keys = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' && e.key !== 'Enter') return;
       e.preventDefault();
@@ -326,12 +347,13 @@ function Inside({
 }: {
   detail: ClipDetail;
   zoom: number;
-  draw: (target: (p: Point) => Point) => React.ReactNode;
+  draw: (target: (p: Point) => Point, matrix: Matrix) => React.ReactNode;
 }) {
   const place = usePlace(detail);
   if (!place) return null;
-  const back = invert(join(scaling(zoom), matrixOf(place.t)));
-  return draw((page) => apply(back, page));
+  const matrix = join(scaling(zoom), matrixOf(place.t));
+  const back = invert(matrix);
+  return draw((page) => apply(back, page), matrix);
 }
 
 /** Whether a point lies in a layer's box, which can be turned. */

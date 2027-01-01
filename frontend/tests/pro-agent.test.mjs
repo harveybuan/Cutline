@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import './extensionless.mjs';
-const { search, refusal } = await import('../src/sections/pro/pro-agent.ts');
+const { search, refusal, clicksOf } = await import('../src/sections/pro/pro-agent.ts');
 const commands = JSON.parse(readFileSync('tests/fixtures/commands.json', 'utf8'));
 
 test('agents get editing commands and never files, downloads, settings or uploads', () => {
@@ -82,4 +82,27 @@ test('the tools for looks are on the list, and agents get no other way into the 
   assert.deepEqual(given.sort(), ['clips', 'look', 'slot', 'strength', 'words']);
   for (const id of ['library.folder', 'library.apply', 'grade.save', 'grade.remove', 'lut.import'])
     assert.ok(refusal(id), id);
+});
+
+test('an agent points at an object in parts of the picture', () => {
+  assert.deepEqual(clicksOf({ x: 0.5, y: 1 }), [[0.5, 1, 1]]);
+  assert.deepEqual(clicksOf({ box: [0.1, 0.2, 0.8, 0.9], add: [[0.5, 0.5]], remove: [[0, 0]] }), [
+    [0.1, 0.2, 2],
+    [0.8, 0.9, 3],
+    [0.5, 0.5, 1],
+    [0, 0, 0],
+  ]);
+  // Pixels instead of parts are the likeliest mistake.
+  for (const wrong of [
+    {},
+    { x: 0.5 },
+    { x: 640, y: 360 },
+    { box: [0, 0, 1920, 1080] },
+    { box: [0, 1] },
+  ])
+    assert.throws(() => clicksOf(wrong), /from 0 to 1/);
+  assert.throws(() => clicksOf({ x: 0.5, y: 0.5, remove: [0.1, 0.2] }), /remove must be/);
+  const tools = JSON.parse(readFileSync('../src-tauri/src/modules/agents/tools.json', 'utf8'));
+  const { inputSchema } = tools.find((tool) => tool.name === 'mask_object');
+  assert.deepEqual(inputSchema.required, ['clip', 'time']);
 });

@@ -354,7 +354,9 @@ function ClipMasks({ clip }: { clip: number }) {
           />
         </Box>
       ))}
-      {!masks.length && <Hint>This clip has no masks. Draw one with a mask tool.</Hint>}
+      {!masks.length && (
+        <Hint>This clip has no masks. Draw one, or click an object with the object mask tool.</Hint>
+      )}
       {masks.map((mask) => (
         <Settings key={`${mask.effect}:${mask.mask}`} clip={clip} mask={mask} watch={watch} />
       ))}

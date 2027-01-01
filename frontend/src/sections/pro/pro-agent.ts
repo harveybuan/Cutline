@@ -2,6 +2,7 @@
 // that belong to the user alone.
 import type { Command, EffectInfo } from './engine-types';
 
+import type { Found } from './pro-object-model';
 import type { Slot, LookLibrary } from './pro-looks-model';
 
 import { findLooks } from './pro-looks-model';
@@ -99,6 +100,28 @@ function stepsOf(args: Args): Step[] {
   });
 }
 
+/** Where an agent points at, in parts of the picture it saw: a box, or a point, and corrections. */
+export function clicksOf({ x, y, box, add, remove }: Args) {
+  const inside = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 1;
+  const points = (list: unknown, name: string, kind: 0 | 1) => {
+    if (list === undefined) return [];
+    if (
+      !Array.isArray(list) ||
+      !list.every((p) => Array.isArray(p) && p.length === 2 && p.every(inside))
+    )
+      throw Error(name + ' must be a list of [x, y], each from 0 to 1.');
+    return list.map(([a, b]) => [a, b, kind]);
+  };
+  const more = [...points(add, 'add', 1), ...points(remove, 'remove', 0)];
+  if (box !== undefined) {
+    if (!Array.isArray(box) || box.length !== 4 || !box.every(inside))
+      throw Error('box must be [left, top, right, bottom], each from 0 to 1.');
+    return [[box[0], box[1], 2], [box[2], box[3], 3], ...more];
+  }
+  if (!inside(x) || !inside(y)) throw Error('Give a box, or x and y, each from 0 to 1.');
+  return [[x, y, 1], ...more];
+}
+
 /** Undefined when the tool is not one of the full editor's. */
 export async function performFull(tool: string, args: Args): Promise<unknown> {
   switch (tool) {
@@ -170,6 +193,28 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
       });
       await refresh();
       return result;
+    }
+    case 'mask_object': {
+      const { clip, time, use, outside } = args;
+      if (!Number.isInteger(clip)) throw Error('clip is required.');
+      if (typeof time !== 'number' || !(time >= 0)) throw Error('time is required.');
+      const request = { clip, seconds: time, frame: true, clicks: clicksOf(args) };
+      const part = ['small', 'medium', 'large'].indexOf(String(args.size));
+      const asked = { ...request, ...(part >= 0 && { part }) };
+      const found = await ask<Found>('object.find', asked);
+      const seen = {
+        covers: Math.round(found.share * 1000) / 1000,
+        sure: Math.round(found.good * 100) / 100,
+        pieces: found.outlines.filter((o) => !o.hole).length,
+      };
+      if (use === undefined) return { ...seen, changed: false };
+      const { result } = await ask<{ result: { effect: number; masks: number } }>('object.mask', {
+        ...asked,
+        use,
+        outside: outside === true,
+      });
+      await refresh();
+      return { ...seen, changed: true, effect: result.effect, masks: result.masks };
     }
     case 'look_at_edit': {
       if (typeof args.time !== 'number' || !(args.time >= 0)) throw Error('time is required.');

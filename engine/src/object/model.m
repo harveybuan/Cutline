@@ -1,0 +1,140 @@
+// The two parts of EdgeTAM through Core ML. Only the helper program calls these, from one thread.
+#import <CoreML/CoreML.h>
+#import <CoreVideo/CoreVideo.h>
+
+enum { SIDE = 1024, GRID = 256 };
+
+@interface CutlineObject : NSObject
+@property(strong) MLModel *see;
+@property(strong) MLModel *mark;
+/// What was seen in the last picture.
+@property(strong) id<MLFeatureProvider> seen;
+@end
+@implementation CutlineObject
+@end
+
+static void say(NSError *error, NSString *other, char *why, size_t room) {
+    strlcpy(why, (error.localizedDescription ?: other).UTF8String, room);
+}
+
+/// Compiles a model package to a place where Core ML can open it.
+int cutline_object_compile(const char *package, const char *to, char *why, size_t room) {
+    @autoreleasepool {
+        NSError *error = nil;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        NSURL *made = [MLModel compileModelAtURL:[NSURL fileURLWithPath:@(package)] error:&error];
+#pragma clang diagnostic pop
+        if (made && [NSFileManager.defaultManager moveItemAtURL:made
+                                                          toURL:[NSURL fileURLWithPath:@(to)]
+                                                          error:&error]) return 1;
+        say(error, @"The model could not be prepared.", why, room);
+        return 0;
+    }
+}
+
+void *cutline_object_open(const char *see, const char *mark, char *why, size_t room) {
+    @autoreleasepool {
+        NSError *error = nil;
+        MLModelConfiguration *how = [MLModelConfiguration new];
+        how.computeUnits = MLComputeUnitsAll;
+        CutlineObject *model = [CutlineObject new];
+        model.see = [MLModel modelWithContentsOfURL:[NSURL fileURLWithPath:@(see)] configuration:how error:&error];
+        if (model.see) model.mark = [MLModel modelWithContentsOfURL:[NSURL fileURLWithPath:@(mark)] configuration:how error:&error];
+        if (model.mark) return (void *)CFBridgingRetain(model);
+        say(error, @"The model could not be opened.", why, room);
+        return NULL;
+    }
+}
+
+/// A picture of SIDE by SIDE pixels, red first, four bytes each.
+int cutline_object_see(void *handle, const uint8_t *rgba, char *why, size_t room) {
+    @autoreleasepool {
+        CutlineObject *model = (__bridge CutlineObject *)handle;
+        model.seen = nil;
+        NSError *error = nil;
+        CVPixelBufferRef picture = NULL;
+        NSDictionary *how = @{(id)kCVPixelBufferIOSurfacePropertiesKey: @{}};
+        if (CVPixelBufferCreate(NULL, SIDE, SIDE, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)how, &picture)) {
+            say(nil, @"There is no memory for the picture.", why, room);
+            return 0;
+        }
+        BOOL held = CVPixelBufferLockBaseAddress(picture, 0) == kCVReturnSuccess;
+        uint8_t *to = held ? CVPixelBufferGetBaseAddress(picture) : NULL;
+        if (!to) {
+            if (held) CVPixelBufferUnlockBaseAddress(picture, 0);
+            CVPixelBufferRelease(picture);
+            say(nil, @"There is no memory for the picture.", why, room);
+            return 0;
+        }
+        size_t row = CVPixelBufferGetBytesPerRow(picture);
+        for (size_t y = 0; y < SIDE; y++) for (size_t x = 0; x < SIDE; x++) {
+            const uint8_t *p = rgba + (y * SIDE + x) * 4;
+            uint8_t *q = to + y * row + x * 4;
+            q[0] = p[2]; q[1] = p[1]; q[2] = p[0]; q[3] = 255;
+        }
+        CVPixelBufferUnlockBaseAddress(picture, 0);
+        MLDictionaryFeatureProvider *in = [[MLDictionaryFeatureProvider alloc]
+            initWithDictionary:@{@"picture": [MLFeatureValue featureValueWithPixelBuffer:picture]} error:&error];
+        if (in) model.seen = [model.see predictionFromFeatures:in error:&error];
+        CVPixelBufferRelease(picture);
+        if (model.seen) return 1;
+        say(error, @"The picture could not be read.", why, room);
+        return 0;
+    }
+}
+
+static MLMultiArray *floats(NSArray<NSNumber *> *shape, const float *from, NSError **error) {
+    MLMultiArray *made = [[MLMultiArray alloc] initWithShape:shape dataType:MLMultiArrayDataTypeFloat32 error:error];
+    if (!made) return nil;
+    size_t bytes = made.count * sizeof(float);
+    [made getMutableBytesWithHandler:^(void *to, NSInteger size, NSArray<NSNumber *> *strides) {
+        if (from) memcpy(to, from, MIN(bytes, (size_t)size)); else memset(to, 0, size);
+    }];
+    return made;
+}
+/// Copies numbers out in reading order, whatever steps Core ML keeps them in.
+static BOOL numbers(MLMultiArray *from, float *to, NSInteger count) {
+    if (!from || from.count != count || from.dataType != MLMultiArrayDataTypeFloat32) return NO;
+    NSInteger dims = from.shape.count;
+    [from getBytesWithHandler:^(const void *bytes, NSInteger size) {
+        const float *all = bytes;
+        for (NSInteger i = 0; i < count; i++) {
+            NSInteger rest = i, at = 0;
+            for (NSInteger d = dims - 1; d >= 0; d--) {
+                NSInteger side = from.shape[d].integerValue;
+                at += (rest % side) * from.strides[d].integerValue;
+                rest /= side;
+            }
+            to[i] = all[at];
+        }
+    }];
+    return YES;
+}
+
+/// `points` are x and y from 0 to SIDE. `earlier` is a grid of an answer before, or nothing.
+/// Gives four grids and how good each is.
+int cutline_object_mark(void *handle, const float *points, const float *labels, int count,
+                        const float *earlier, float *grids, float *good, char *why, size_t room) {
+    @autoreleasepool {
+        CutlineObject *model = (__bridge CutlineObject *)handle;
+        if (!model.seen) { say(nil, @"No picture was read yet.", why, room); return 0; }
+        NSError *error = nil;
+        float has = earlier ? 1 : 0;
+        NSMutableDictionary *all = [NSMutableDictionary new];
+        for (NSString *name in @[@"seen", @"fine", @"finer"]) all[name] = [model.seen featureValueForName:name];
+        NSDictionary<NSString *, MLMultiArray *> *given = @{
+            @"points": floats(@[@1, @(count), @2], points, &error) ?: (id)NSNull.null,
+            @"labels": floats(@[@1, @(count)], labels, &error) ?: (id)NSNull.null,
+            @"earlier": floats(@[@1, @1, @(GRID), @(GRID)], earlier, &error) ?: (id)NSNull.null,
+            @"has_earlier": floats(@[@1], &has, &error) ?: (id)NSNull.null,
+        };
+        for (NSString *name in given) if ((id)given[name] != NSNull.null) all[name] = [MLFeatureValue featureValueWithMultiArray:given[name]];
+        MLDictionaryFeatureProvider *in = [[MLDictionaryFeatureProvider alloc] initWithDictionary:all error:&error];
+        id<MLFeatureProvider> out = in ? [model.mark predictionFromFeatures:in error:&error] : nil;
+        if (out && numbers([out featureValueForName:@"masks"].multiArrayValue, grids, 4 * GRID * GRID)
+                && numbers([out featureValueForName:@"good"].multiArrayValue, good, 4)) return 1;
+        say(error, @"The model gave no answer.", why, room);
+        return 0;
+    }
+}

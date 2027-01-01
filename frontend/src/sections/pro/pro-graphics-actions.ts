@@ -38,6 +38,12 @@ defineActions([
     run: () => setTool('path'),
   },
   {
+    id: 'app.masks.object',
+    label: 'Object mask tool',
+    menu,
+    run: () => setTool('mask-object'),
+  },
+  {
     id: 'app.graphics.typeHere',
     label: 'Type in the chosen text',
     menu: ['Graphics'],

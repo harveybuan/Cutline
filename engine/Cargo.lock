@@ -1555,6 +1555,7 @@ name = "cutline-engine"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
+ "cc",
  "cpal",
  "craft-asr",
  "filmcraft-audio-dsp",
@@ -1562,6 +1563,7 @@ dependencies = [
  "filmcraft-engine",
  "filmcraft-export",
  "filmcraft-frame",
+ "filmcraft-geom",
  "filmcraft-gpu",
  "filmcraft-media",
  "filmcraft-platform",
