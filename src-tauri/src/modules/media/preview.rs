@@ -257,6 +257,17 @@ pub fn make(
     tidy(&dir, &done);
     Ok(done)
 }
+/// Whether a file has a name that only a copy made here has. Nothing else is ever removed.
+fn ours(name: &str) -> bool {
+    let named = |of: &str| {
+        let digest = of.split('-').next().unwrap_or_default();
+        digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+    };
+    (name.starts_with(".part-") && name.ends_with(".mp4"))
+        || [".same.mp4", ".small.mp4"]
+            .iter()
+            .any(|end| name.strip_suffix(end).is_some_and(named))
+}
 /// Remove what was left behind and the oldest copies once they take too much room.
 fn tidy(dir: &Path, newest: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -264,6 +275,7 @@ fn tidy(dir: &Path, newest: &Path) {
     };
     let mut all: Vec<_> = entries
         .flatten()
+        .filter(|e| ours(&e.file_name().to_string_lossy()))
         .filter_map(|e| {
             let about = e.metadata().ok().filter(|m| m.is_file())?;
             Some((about.modified().ok()?, about.len(), e.path()))
@@ -277,6 +289,30 @@ fn tidy(dir: &Path, newest: &Path) {
             .is_some_and(|n| n.to_string_lossy().starts_with(".part-"));
         if path != newest && (part || total > ROOM) && fs::remove_file(&path).is_ok() {
             total -= size;
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::ours;
+    #[test]
+    fn only_copies_made_here_are_ever_removed() {
+        let digest = "0123456789abcdef".repeat(4);
+        for name in [
+            format!("{digest}.same.mp4"),
+            format!("{digest}.small.mp4"),
+            format!("{digest}-dlogm-{digest}.small.mp4"),
+            ".part-x1Y2z3.mp4".into(),
+        ] {
+            assert!(ours(&name), "{name}");
+        }
+        for name in [
+            "Holiday.mp4",
+            "Holiday.small.mp4",
+            ".part-notes.txt",
+            ".DS_Store",
+        ] {
+            assert!(!ours(name), "{name}");
         }
     }
 }

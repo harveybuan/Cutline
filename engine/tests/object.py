@@ -175,6 +175,13 @@ ok('and the page hears how wide its pixels are', abs(wide['par'] - 4 / 3) < 1e-6
 clip = sequence(turned, w=H, h=W)[0]; tall = [s for s in e.ask('object.subjects', clip=clip, seconds=1)['subjects'] if s['kind'] == 'person']
 ok('a video from a phone, turned the right way, has the girl too', tall and all(0 <= v <= 1280 for v in tall[0]['box']), tall)
 size = e.ask('clip', clip=clip)['size']; ok('the page is told how large a clip is', size == {'width': W, 'height': H, 'par': 1.0}, size)
+# A camera's conversion is for the whole picture, and the object gets colours of its own after it.
+table = os.path.join(root, 'half.cube')
+with open(table, 'w') as f: f.write('LUT_3D_SIZE 2\n' + ''.join(f'{(n & 1) / 2} {(n >> 1 & 1) / 2} {(n >> 2) / 2}\n' for n in range(8)))
+other = sequence(girl)[0]; e.run('lumetri.setInputLut', clip=other, path=table); half = pixel(picture(), *SKY)
+done = e.ask('object.mask', clip=other, seconds=1, clicks=GIRL, use='colour')['result']
+grades = [(i, len(x.get('masks', []))) for i, x in enumerate(effects(other)) if x['effect'] == 'lumetri']
+ok('the conversion of a camera stays on the whole picture', near(pixel(picture(), *SKY), half, 1) and len(grades) == 2 and grades[0][1] == 0 and grades[1] == (done['effect'], done['masks']), (grades, done, half))
 e.close(); time.sleep(.5)
 ok('the helper ends with the engine', subprocess.run(['ps', '-p', str(pid)], capture_output=True).returncode != 0)
 shutil.rmtree(root)

@@ -272,7 +272,12 @@ pub async fn import_media(
             if !p.is_absolute() || !p.is_file() {
                 return Err("There is no file at that path.".into());
             }
-            (p.canonicalize().map_err(msg)?, None)
+            let p = p.canonicalize().map_err(msg)?;
+            let previews = preview::folder(&state.root).canonicalize();
+            if previews.is_ok_and(|folder| p.starts_with(folder)) {
+                return Err("This is a preview that Cutline made, and it is removed when room is needed. Choose the original file.".into());
+            }
+            (p, None)
         } else {
             return Err("Choose a file first.".into());
         };

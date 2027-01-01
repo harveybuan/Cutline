@@ -58,6 +58,7 @@ const NEW = [
   'youtube.add',
   'youtube.original',
   'library.apply',
+  'object.mask',
   'object.follow',
   'object.attach',
   'object.center',

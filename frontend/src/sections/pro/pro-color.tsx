@@ -166,7 +166,8 @@ function Grade({ clip, clips }: { clip: number; clips: number[] }) {
   const effects = useEffects();
   const info = effects.find((e) => e.id === 'lumetri');
   const ready = detail?.clip.id === clip ? detail : undefined;
-  const index = ready?.clip.effects.findIndex((e) => e.effect === 'lumetri') ?? -1;
+  // The last one: an object gets colours of its own after the conversion of the whole picture.
+  const index = ready?.clip.effects.findLastIndex((e) => e.effect === 'lumetri') ?? -1;
   const [luts, setLuts] = useState<Lut[]>([]);
   const [looks, setLooks] = useState<Look[]>([]);
   const [showLooks, setShowLooks] = useState(false);
@@ -216,7 +217,7 @@ function Grade({ clip, clips }: { clip: number; clips: number[] }) {
       if (!(await ensure())) return undefined;
       return run('effects.setParam', {
         clip,
-        effect: 'lumetri',
+        effect: index >= 0 ? index : 'lumetri',
         param,
         value: next,
         ...gesture,

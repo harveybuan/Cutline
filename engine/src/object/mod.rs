@@ -436,10 +436,18 @@ impl Use {
                 "mosaic",
                 &[("horizontal", json!(across)), ("vertical", json!(32))],
             ),
-            Self::Colour => match place(s, crate::looks::GRADING) {
-                Some(index) => Ok(index),
-                None => add(s, crate::looks::GRADING, &[]),
-            },
+            Self::Colour => {
+                let index = place(s, crate::looks::GRADING);
+                let on = s.active_sequence().and_then(|q| q.find_item(clip));
+                let whole = |i: &usize| {
+                    // A camera's conversion is for the whole picture, never for the object alone.
+                    on.is_some_and(|(_, item)| crate::looks::converts(&item.effects[*i]))
+                };
+                match index.filter(|i| !whole(i)) {
+                    Some(index) => Ok(index),
+                    None => add(s, crate::looks::GRADING, &[]),
+                }
+            }
             Self::Effect(index) => Ok(*index),
         }
     }

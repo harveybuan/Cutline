@@ -233,7 +233,8 @@ pub fn adopt(
             let fields = json!({"YouTube Video": video, "YouTube Shift": num(asset, "Shift").to_string(), "Cutline Source": id});
             run(s, "metadata.set", json!({"item": item, "fields": fields}))?;
         }
-        if text(asset, "Profile") == "dlog" && paths[id].is_string() {
+        // Also while the original is away, so that it is right once it is back.
+        if text(asset, "Profile") == "dlog" {
             let input = json!({"items": [item], "colorSpace": "dlog-dgamut"});
             run(s, "clip.interpretFootage", input)?;
         }
@@ -312,7 +313,7 @@ pub fn adopt(
         let digest = assets
             .get(source)
             .and_then(|a| text(a, "Profile").strip_prefix("dlogm:"));
-        if let Some(digest) = digest.filter(|_| paths[source].is_string()) {
+        if let Some(digest) = digest {
             let table = match luts.get(digest) {
                 Some(known) => json!({"clip": id, "lut": known}),
                 None => {

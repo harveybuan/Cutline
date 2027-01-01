@@ -11,7 +11,7 @@ use files::Read;
 use filmcraft_color::ColorSpace;
 use filmcraft_engine::{EngineError, Session};
 use filmcraft_project::{
-    ClipId, EffectInstance, ItemKind, ParamValue, Project, ProjectLut, find_effect,
+    ClipId, EffectInstance, ItemKind, ParamValue, Project, ProjectLut, Sequence, find_effect,
 };
 use filmcraft_render::Image;
 use filmcraft_render::effects::{FxCtx, apply as draw_effect};
@@ -500,6 +500,16 @@ fn grading(p: &Project, view: &View, clip: ClipId) -> Option<EffectInstance> {
     let (_, item) = p.sequence(view.sequence)?.find_item(clip)?;
     item.effects.iter().find(|e| e.effect == GRADING).cloned()
 }
+/// A camera's own colours, when the file of a clip is read as such, which converts them.
+fn read_as(p: &Project, clip: ClipId, q: &Sequence) -> Option<ColorSpace> {
+    let media = p.item(q.find_item(clip)?.1.item)?.as_media()?;
+    media.interpret.color_space.filter(|c| c.is_log())
+}
+/// Whether this effect converts a camera's own colours.
+pub fn converts(e: &EffectInstance) -> bool {
+    let table = e.param("input_lut").map(|p| &p.value);
+    matches!(table, Some(ParamValue::Text(t)) if !t.is_empty())
+}
 fn set(e: &mut EffectInstance, name: &str, value: ParamValue) {
     e.params
         .insert(name.into(), filmcraft_project::Param::new(value));
@@ -646,11 +656,7 @@ fn is_flat(image: &Image) -> bool {
 }
 fn flat(view: &View, params: &Value, at: Tick) -> Result<Value, String> {
     let clip = ClipId(params["clip"].as_u64().ok_or("clip is required.")?);
-    let text = |e: &EffectInstance| match e.param("input_lut").map(|p| &p.value) {
-        Some(ParamValue::Text(t)) => !t.is_empty(),
-        _ => false,
-    };
-    if grading(&view.project, view, clip).is_some_and(|e| text(&e)) {
+    if grading(&view.project, view, clip).is_some_and(|e| converts(&e)) {
         return Ok(json!({"flat": false}));
     }
     // The engine turns a file that says what it is into a normal picture by itself.
@@ -769,6 +775,14 @@ pub fn apply(s: &mut Session, chosen: &Chosen) -> Result<Value, String> {
         }
         if track.locked {
             return Err(format!("{} is locked.", track.name));
+        }
+        if slot == Slot::Camera && !matches!(ready, Ready::Grade(_)) {
+            if let Some(space) = read_as(&s.project, *clip, q) {
+                return Err(format!(
+                    "This clip is converted already: its file is read as {}. Set its colour space to “Read it from the file” first.",
+                    space.label()
+                ));
+            }
         }
     }
     let label = match ready {

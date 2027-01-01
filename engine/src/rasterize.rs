@@ -91,7 +91,14 @@ fn reserve(folder: &Path, name: &str) -> Result<PathBuf, String> {
     let name = if name.is_empty() { "Clip" } else { &name };
     for n in 1..100_000 {
         let path = folder.join(format!("{name} {n}.mov"));
-        match std::fs::File::create_new(&path) {
+        // The unfinished film has a name too, and a file that is there already is not ours.
+        let part = path.with_extension("part.mov");
+        let both = std::fs::File::create_new(&path).and_then(|_| {
+            std::fs::File::create_new(&part).inspect_err(|_| {
+                let _ = std::fs::remove_file(&path);
+            })
+        });
+        match both {
             Ok(_) => return Ok(path),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(format!("The film could not be written: {e}")),
@@ -425,6 +432,12 @@ mod tests {
         assert_eq!(name("My/../title: “A”"), folder.join("My title A 1.mov"));
         assert_eq!(name("My title A"), folder.join("My title A 2.mov"));
         assert_eq!(name("///"), folder.join("Clip 1.mov"));
+        // The unfinished film never takes the place of a file either.
+        std::fs::write(folder.join("Beach 1.part.mov"), "mine").unwrap();
+        assert_eq!(name("Beach"), folder.join("Beach 2.mov"));
+        assert!(!folder.join("Beach 1.mov").exists());
+        let mine = std::fs::read(folder.join("Beach 1.part.mov")).unwrap();
+        assert_eq!(mine, b"mine");
         assert_eq!(name("Holiday 2.5.mp4"), folder.join("Holiday 2 5 1.mov"));
         assert!(free_bytes(&folder).unwrap() > 0.);
         std::fs::remove_dir_all(&folder).unwrap();

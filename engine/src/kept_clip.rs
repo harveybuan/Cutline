@@ -173,6 +173,12 @@ pub fn restore(s: &mut Session, params: &Value) -> Result<Value, String> {
     let Some((away, was)) = kept(&s.project, now.item) else {
         return Err("The editable version was deleted from the project.".into());
     };
+    let inside = s.project.sequence(away);
+    if inside.is_some_and(|q| q.all_tracks().map(|t| t.items.len()).sum::<usize>() > 1) {
+        return Err(format!(
+            "The editable version has more than this clip in it now. Open it in the bin “{BIN}” and copy what you need."
+        ));
+    }
     let made = known(MADE).and_then(|text| Made::read(text));
     let made = made.ok_or("The editable version cannot be read.")?;
     let changed = made.effects != Made::of(now).effects;

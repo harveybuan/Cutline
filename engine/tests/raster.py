@@ -141,6 +141,11 @@ if part in ('', 'work'):
     ok('one that was moved is replaced where it is', detail(clip)['start'] == 3 * T and len(detail(clip)['effects']) == 3, (done, detail(clip)['start']))
     back, moving = new(); clip = place(moving); id = e.ask('raster.start', clip=clip)['job']; new(); done = job(id)
     ok('nothing is written into another project', 'Another project' in done['status'], done)
+    # Somebody went on working in the editable version.
+    back, moving = new(); clip = place(moving); here = e.run('project.inspect')['activeSequence']; film(clip)
+    kept = next(c['item'] for b in e.run('project.inspect')['root']['children'] if b['name'] == 'Editable versions' for c in b['children'])
+    e.run('sequence.open', item=kept); e.run('timeline.place', item=back, track='V1', time=5 * T, sourceIn=0, duration=T); e.run('sequence.open', item=here)
+    refused('what was added to the editable version is not thrown away', lambda: e.ask('clip.restore', clip=clip), 'more than this clip')
     # Two of the same name at once.
     back, moving = new(); one, two = place(moving, at=0, long=1), place(moving, at=2, source=3, long=1); put(two, effect(two, 'tint'), amount=100)
     was = [exported(.5), exported(2.5)]; ids = [e.ask('raster.start', clip=c)['job'] for c in (one, two)]; [job(i) for i in ids]
