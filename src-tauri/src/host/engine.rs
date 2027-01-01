@@ -1,7 +1,7 @@
 //! Runs the editing engine, a separate program that sits beside this one, and passes messages
 //! between it and the editor page. It starts when it is first needed. If it dies, the page is
 //! told and the next request starts it again.
-use super::{blocking, library::grant, Desktop};
+use super::{blocking, library::grant, update::Edit, Desktop};
 use crate::{
     modules::media::infrastructure::fingerprint,
     shared::{msg, Outcome},
@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicI64, AtomicU64, Ordering},
         mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError,
     },
     time::Duration,
@@ -66,6 +66,8 @@ struct Running {
     child: Child,
     input: Option<ChildStdin>,
     serial: u64,
+    /// Exports this engine was asked for and has not reported the end of.
+    exports: Arc<AtomicI64>,
 }
 impl Drop for Running {
     fn drop(&mut self) {
@@ -146,8 +148,13 @@ impl Engine {
         let output = child.stdout.take().ok_or(STOPPED)?;
         let serial = self.next.fetch_add(1, Ordering::Relaxed);
         let (app, waiting, frames) = (app.clone(), self.waiting.clone(), self.frames.clone());
+        let exports = Arc::new(AtomicI64::new(0));
+        let ended = exports.clone();
         std::thread::spawn(move || {
             listen(BufReader::new(output), &waiting, &frames, |event| {
+                if event["event"] == "exported" {
+                    ended.fetch_sub(1, Ordering::Relaxed);
+                }
                 let _ = app.emit_to("main", "engine", event);
             });
             let engine = &app.state::<Desktop>().engine;
@@ -165,42 +172,99 @@ impl Engine {
             child,
             input,
             serial,
+            exports,
         })
     }
     pub fn ask(&self, app: &AppHandle, method: &str, params: Value) -> Reply {
+        // Held while the request runs, and before an engine could be started: none starts and no
+        // edit changes while the app is being replaced.
+        let desktop = app.state::<Desktop>();
+        let _pass = desktop.gate.enter("The full editor is working")?;
+        self.send(app, method, params, None)
+    }
+    /// Without `patience` the engine is started if need be and waited for as long as it takes.
+    /// With it, which is how an update asks past the shut gate, only a running one is asked.
+    fn send(
+        &self,
+        app: &AppHandle,
+        method: &str,
+        params: Value,
+        patience: Option<Duration>,
+    ) -> Reply {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
-        {
-            let mut running = lock(&self.running);
-            if running.is_none() {
-                *running = Some(self.start(app)?);
+        let mut running = lock(&self.running);
+        if running.is_none() {
+            if patience.is_some() {
+                return Err(STOPPED.into());
             }
+            *running = Some(self.start(app)?);
+        }
+        let exports = running.as_ref().ok_or(STOPPED)?.exports.clone();
+        counted(&exports, method, move || {
             lock(&self.waiting).insert(id, tx);
             let line = json!({"id": id, "method": method, "params": params}).to_string() + "\n";
             let sent = running
                 .as_mut()
                 .and_then(|r| r.input.as_mut())
                 .is_some_and(|input| input.write_all(line.as_bytes()).is_ok());
+            drop(running);
             if !sent {
                 lock(&self.waiting).remove(&id);
                 return Err(STOPPED.into());
             }
-        }
-        rx.recv().unwrap_or_else(|_| Err(STOPPED.into()))
+            match patience {
+                None => rx.recv().unwrap_or_else(|_| Err(STOPPED.into())),
+                Some(most) => rx.recv_timeout(most).unwrap_or_else(|_| {
+                    lock(&self.waiting).remove(&id);
+                    Err(STOPPED.into())
+                }),
+            }
+        })
     }
-    pub fn stop(&self) {
+    /// What a running engine is busy with, for an update. `None` while none runs, and `Some(None)`
+    /// when it did not say. It is never started for this.
+    pub fn now(&self, app: &AppHandle) -> Option<Option<Edit>> {
+        let exports = lock(&self.running).as_ref()?.exports.clone();
+        let patience = Some(Duration::from_secs(5));
+        Some(Edit::settled(|| {
+            // The jobs first: the state read after them knows what the finished ones changed.
+            let jobs = json!({"command": "jobs.list", "input": {}});
+            let jobs = self.send(app, "run", jobs, patience).ok()?;
+            let state = self.send(app, "state", json!({}), patience).ok()?;
+            Edit::read(&state, &jobs, exports.load(Ordering::Relaxed) > 0)
+        }))
+    }
+    /// Close the engine and wait for it to leave by itself. Says whether it did. One that did not
+    /// is killed.
+    pub fn end(&self, patience: Duration) -> bool {
         let Some(mut running) = lock(&self.running).take() else {
-            return;
+            return true;
         };
         // Closing the pipe lets the engine write down unsaved changes and leave by itself.
         drop(running.input.take());
-        for _ in 0..40 {
+        let until = std::time::Instant::now() + patience;
+        while std::time::Instant::now() < until {
             if !matches!(running.child.try_wait(), Ok(None)) {
-                return;
+                return true;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
+        false
     }
+    pub fn stop(&self) {
+        self.end(Duration::from_secs(2));
+    }
+}
+/// An export counts from before it is asked for, and no longer when asking for it fails.
+fn counted(exports: &AtomicI64, method: &str, ask: impl FnOnce() -> Reply) -> Reply {
+    let export = i64::from(method == "export");
+    exports.fetch_add(export, Ordering::Relaxed);
+    let reply = ask();
+    if reply.is_err() {
+        exports.fetch_sub(export, Ordering::Relaxed);
+    }
+    reply
 }
 
 #[tauri::command]
@@ -273,6 +337,7 @@ pub fn packed(root: &Path, id: &str, file: &Path) -> Outcome<Packed> {
 pub async fn engine_pack(app: AppHandle, project: String) -> Outcome<Value> {
     blocking(move || {
         let state = app.state::<Desktop>();
+        let _pass = state.gate.enter("Saving a project")?;
         let file = state
             .store()?
             .file(&project)
@@ -333,8 +398,9 @@ pub async fn engine_unpacked(
     project: String,
     inside: String,
 ) -> Outcome<()> {
-    let root = desktop.root.clone();
+    let (root, gate) = (desktop.root.clone(), desktop.gate.clone());
     blocking(move || {
+        let _pass = gate.enter("Opening a project")?;
         let here = edits(&root).join(edit_name(&project)?);
         let stamp = PathBuf::from(inside).with_file_name(STAMP);
         let stamp = std::fs::read_to_string(stamp).unwrap_or_default();
@@ -355,6 +421,8 @@ fn edit_name(id: &str) -> Outcome<String> {
 #[tauri::command]
 pub async fn engine_exported(app: AppHandle, project: String, path: String) -> Outcome<Value> {
     blocking(move || {
+        let desktop = app.state::<Desktop>();
+        let _pass = desktop.gate.enter("Keeping an export")?;
         let path = PathBuf::from(path);
         let digest = fingerprint(&path)?;
         let file = grant(&app, &path)?;
@@ -511,6 +579,22 @@ mod tests {
         assert_eq!(bad.recv().unwrap().unwrap_err(), "no clips selected");
         assert_eq!(lock(&events)[0]["event"], "changed");
         assert!(lock(&waiting).is_empty());
+    }
+    #[test]
+    fn an_export_counts_from_before_it_is_asked_for() {
+        let exports = AtomicI64::new(0);
+        let count = || exports.load(Ordering::Relaxed);
+        let during = |method, reply: Reply| {
+            let mut seen = 0;
+            let _ = counted(&exports, method, || {
+                seen = count();
+                reply
+            });
+            (seen, count())
+        };
+        assert_eq!(during("export", Err("no".into())), (1, 0));
+        assert_eq!(during("state", Ok(Value::Null)), (0, 0));
+        assert_eq!(during("export", Ok(Value::Null)), (1, 1));
     }
     #[test]
     fn only_the_newest_frame_is_kept_and_none_is_sent_twice() {

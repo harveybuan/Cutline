@@ -6,6 +6,8 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ### Added
 
+- **Updates from inside the app**: Cutline looks for a newer version about once a day and says so. **Update** downloads it, checks its signature, replaces the app and starts it again, and waits while anything could be lost. It can be switched off in Settings. Copies built without the release key only point to Releases.
+- Version tags make a signed draft release on GitHub, and `scripts/version.sh --check` keeps the version numbers in step.
 - **Live clips**: watch Twitch or a YouTube live stream on the stage, record it, and cut clips while it goes on. A small model on your Mac recognises laughter, cheering, shouting and more; Cutline marks those moments and jumps in sound or chat, cuts in a pause or on the beat, and can save strong ones by itself over the whole stream. It goes on when a stream breaks off. Needs Streamlink.
 - **Know what is said in a live stream**: turn on speech to text and every moment quotes the words at its peak. Agents can read what was said, to choose, cut and name clips better. It runs on your Mac with a Whisper model that you download once.
 - **An agent that watches live**: one click starts Claude Code, Codex or OpenCode on the recording, with seven new tools to wait for moments, listen, look, read chat and speech, and save clips. A part in which nothing happens is not saved.
@@ -24,6 +26,8 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ### Fixed
 
+- A minute of a live stream whose words could not be written down is tried again instead of being lost.
+- A check of the translations failed in a folder with a space in its name.
 - YouTube's live chat no longer calls the browser too old.
 - Twitch's search, which cannot work inside Cutline, now offers the channel or the category instead.
 - The terminal no longer keeps saying that macOS may be asking once the agent answers.

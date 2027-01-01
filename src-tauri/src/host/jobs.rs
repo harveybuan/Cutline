@@ -1,4 +1,9 @@
-use super::{blocking, config, library::grant, Desktop};
+use super::{
+    blocking, config,
+    library::grant,
+    update::{Gate, Pass},
+    Desktop,
+};
 use crate::{
     modules::{
         editor::application::validate, export, media::infrastructure::fingerprint, publishing,
@@ -17,14 +22,14 @@ use std::{
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
-#[derive(Default)]
-pub struct Jobs(Mutex<Option<Arc<Job>>>);
+/// One long job at a time, and none while the app is being replaced.
+pub struct Jobs(Mutex<Option<Arc<Job>>>, Arc<Gate>);
 pub struct Job {
     stage: &'static str,
     pub(super) cancel: AtomicBool,
     percent: AtomicU32,
 }
-pub struct Lease<'a>(&'a Jobs, Arc<Job>);
+pub struct Lease<'a>(&'a Jobs, Arc<Job>, #[allow(dead_code)] Pass<'a>);
 impl Drop for Lease<'_> {
     fn drop(&mut self) {
         if let Ok(mut slot) = self.0 .0.lock() {
@@ -39,18 +44,22 @@ impl std::ops::Deref for Lease<'_> {
     }
 }
 impl Jobs {
+    pub fn new(gate: Arc<Gate>) -> Self {
+        Self(Mutex::new(None), gate)
+    }
     pub fn begin(&self, stage: &'static str) -> Outcome<Lease<'_>> {
         let mut slot = self.0.lock().map_err(msg)?;
         if slot.is_some() {
             return Err("Wait for the current job to finish or cancel it first.".into());
         }
+        let pass = self.1.enter(stage)?;
         let item = Arc::new(Job {
             stage,
             cancel: AtomicBool::new(false),
             percent: AtomicU32::new(0),
         });
         *slot = Some(item.clone());
-        Ok(Lease(self, item))
+        Ok(Lease(self, item, pass))
     }
 }
 impl Job {

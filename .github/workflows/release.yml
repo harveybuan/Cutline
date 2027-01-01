@@ -1,0 +1,96 @@
+name: Release
+# A tag v* is checked and tested, then packaged, signed and put into a DRAFT release. Nothing is
+# published: the owner looks at the draft and does that. See docs/development.md.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag names this version
+        run: bash scripts/version.sh --check "$GITHUB_REF_NAME"
+      - name: The app has the key that updates are checked with
+        run: |
+          python3 -I -c 'import json, sys; sys.exit(not json.load(open("src-tauri/tauri.conf.json"))["plugins"]["updater"]["pubkey"])' ||
+            { echo "::error::plugins.updater.pubkey in tauri.conf.json is empty, so this release could never update itself."; exit 1; }
+      - name: The tagged commit is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error::$GITHUB_REF_NAME is not on main. Nothing is released from elsewhere."; exit 1; }
+      - name: Tools
+        run: brew install ffmpeg streamlink
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Page
+        working-directory: frontend
+        run: |
+          npx --yes yarn@1.22.22 install --frozen-lockfile
+          node_modules/.bin/tsc --noEmit
+          node_modules/.bin/eslint src
+          node --test tests/*.test.mjs
+          npx yarn@1.22.22 build
+      - name: Guard
+        run: bash tests/shell.sh
+      - name: Rust tests
+        run: cargo test --workspace --locked
+      - name: Scripts
+        run: |
+          bash tests/version.sh
+          bash tests/update.sh
+  draft:
+    needs: check
+    runs-on: macos-15
+    timeout-minutes: 90
+    # Holds the signing key, and waits for the owner's approval.
+    environment: release
+    permissions:
+      contents: write
+    # No caches here: nothing an earlier run left behind gets near the key.
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: brew install ffmpeg
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Page tools
+        working-directory: frontend
+        run: corepack yarn install --frozen-lockfile
+      - name: Package
+        run: bash scripts/package-macos.sh
+      - name: Sign the update
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::The environment 'release' has no secret TAURI_SIGNING_PRIVATE_KEY. No unsigned update is made."
+            exit 1
+          fi
+          bash scripts/update-archive.sh
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I -c 'import json; print(json.load(open("dist/update/latest.json"))["notes"])' > dist/notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "Cutline ${GITHUB_REF_NAME#v}" --notes-file dist/notes.md \
+            dist/update/*.app.tar.gz dist/update/*.app.tar.gz.sig dist/update/latest.json

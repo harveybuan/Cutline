@@ -46,7 +46,7 @@ Speech to text and narration run on your Mac. The recognition models, and the na
 ## Known limits
 
 - While a YouTube clip plays live, the handles on the picture are out of reach under it, only the uppermost of several is shown, and its position and size follow the clip but not its rotation.
-- **Look for a newer version** asks GitHub once and opens the page of the releases; nothing is installed by itself.
+- **Look for a newer version** asks GitHub and shows what is new. **Update** downloads it, checks its signature, replaces the app and starts it again; nothing is downloaded before you press it. It waits until nothing would be lost. See [Updates](../README.md#updates).
 - Drag the edges between the panels, the timeline and the terminal to resize them. A double-click on an edge goes back to the usual size.
 - Panels move between the left and the right area, by dragging a tab or from its menu, and one can fill the window. The monitors, YouTube and the cameras stay in the middle. Every panel but YouTube can open in a window of its own; closing that window puts it back. In its own window the monitor shows the cover of a YouTube clip, not the live video.
 - All media panels show files the same way, as a list or as pictures. Each has its own bin, search and selection.

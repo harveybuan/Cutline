@@ -38,6 +38,7 @@ The demo follows one edit from rough cut to finished teaser: previewing in the c
 - [Usage overview](#usage-overview)
 - [Project layout](#project-layout)
 - [Status, verification and known limitations](#status-verification-and-known-limitations)
+- [Updates](#updates)
 - [Footage, privacy and safety](#footage-privacy-and-safety)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
@@ -148,6 +149,19 @@ Everything it does, and what it does not, is in [`docs/full-editor.md`](docs/ful
 - YouTube Data API v3 OAuth desktop flow with your own Google client ID/secret; credentials and grant are stored in the macOS Keychain.
 - A review sheet shows the selected file, channel, title, description, visibility (default **Private**) and made-for-kids setting before anything is sent, and uploads use resumable sessions.
 - Publishing is mocked in automated tests and the live sign-in/upload path is **not yet verified end-to-end** (see [Status](#status-verification-and-known-limitations)). No credentials ship with the app.
+
+### Updates
+
+Cutline looks for a newer version about once a day, in the background, some seconds after it starts or while it runs, and once more after a start when it could not keep a note of the last time. When there is one, a small notice offers **What's new**, **Update** and **Later**. Nothing is downloaded until you press **Update**. The download is checked against the key the app was built with, the app is replaced, and it starts again.
+
+- It waits while there is something to lose: a recording or clip being saved, an import, export or upload, a voice-over, an agent at work, or a change that is not saved yet. While it installs, nothing new starts. Restarting closes the terminal and any agent in it.
+- **Cancel** works until the app is being replaced. If replacing fails, Cutline goes on as it was. If the new app does not start again by itself, Cutline stays closed, updated and with everything saved: open it yourself.
+- The app is not signed by Apple, so after an update macOS may ask again for folders and the microphone.
+- A copy opened straight from the download may be run by macOS from a temporary place, and cannot update itself. Move it to Applications first.
+- Copies built without the key, and development builds, only say that a newer version exists.
+- Switch the automatic look off in **Settings**. **Help → Look for a newer version** in the full editor, and **Look now** in Settings, still work. Agents have no tool for updating.
+
+Versions up to 0.3.0 cannot update themselves: download the next one from [Releases](https://github.com/harveybuan/Cutline/releases) once.
 
 ## Screenshots
 
@@ -352,6 +366,7 @@ If you find a bug or want to help close one of these gaps, see [Contributing](#c
 
 - **Originals only.** Cutline does not download, extract or re-encode YouTube videos; the only thing it can record is a stream that is live while you watch it, which the terms of YouTube or Twitch may not allow without permission. For videos it stores YouTube references and requires user-owned original files to export YouTube-sourced clips. Use it only with footage you have the rights to use, and respect YouTube's Terms of Service and copyright law.
 - **Local by default.** Projects, history, media paths and caches stay on your Mac. No telemetry, analytics or Cutline account exists.
+- **What is asked of GitHub.** About once a day (once more after a start when the note of the last time could not be kept), and when you look yourself, Cutline fetches one small file from the latest release on GitHub; **Update** then downloads the new app from there. GitHub sees what it sees of any download, such as your IP address and the name of the updater. Nothing about you, your projects or your media is sent. Switch it off in Settings ([Updates](#updates)).
 - **Isolated web content.** The YouTube stage runs in a separate incognito child webview restricted to `youtube.com`; desktop commands are only accepted from Cutline's own main webview. The app enforces a strict Content-Security-Policy (subject to the MUI style exception documented in `tests/shell.sh`).
 - **Agents get a narrow Cutline toolset, not an OS sandbox.** Claude Code is started with `--strict-mcp-config` and only `mcp__cutline` pre-approved, so instructions encountered in YouTube pages cannot reach other MCP services connected to Claude. Its built-in tools still follow your own permission mode, and the agent process runs as your macOS user. The helper socket is user-private (`0600`). Agent-authored SVG is rendered as an image without scripts or external loads.
 - **No silent upload.** Agents have no upload/publish tool. Uploads only happen when you confirm the review sheet in the UI, default to Private, and use credentials kept in your macOS Keychain.

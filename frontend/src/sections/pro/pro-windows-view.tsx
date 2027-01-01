@@ -12,7 +12,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { useWindow, openWindow } from './pro-windows';
 import { EngineSettings } from './pro-settings';
-import { HelpWindow, AboutWindow, ReportWindow, SystemWindow, UpdateWindow } from './pro-help';
+import { HelpWindow, AboutWindow, ReportWindow, SystemWindow } from './pro-help';
 import { usePalette } from './pro-palette';
 import { Sheet } from '../studio/studio-controls';
 import { Tool } from '../editor/editor-controls';
@@ -240,8 +240,6 @@ function Opened() {
       return <SystemWindow close={close} />;
     case 'report':
       return <ReportWindow close={close} />;
-    case 'update':
-      return <UpdateWindow close={close} />;
     default:
       return null;
   }

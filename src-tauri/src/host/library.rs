@@ -33,6 +33,7 @@ pub async fn projects(
         let db = state.store()?;
         match action.as_str() {
             "save" => {
+                let _pass = state.gate.enter("Saving a project")?;
                 let doc = doc.ok_or("Nothing to save")?;
                 validate(&doc, false)?;
                 db.save(&doc)?;
@@ -122,6 +123,8 @@ pub async fn find_original(
 pub async fn save_graphic(app: AppHandle, data: String) -> Outcome<String> {
     use base64::Engine;
     blocking(move || {
+        let desktop = app.state::<Desktop>();
+        let _pass = desktop.gate.enter("Saving artwork")?;
         let png = base64::engine::general_purpose::STANDARD
             .decode(data)
             .map_err(msg)?;

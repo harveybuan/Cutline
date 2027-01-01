@@ -5,6 +5,16 @@ import type { Mode } from '../../editor/editor-preview';
 import type { Playback } from '../../discovery/view/youtube-browser';
 import type { Loaded, Opened, Status, Publish, Receipt, Summary, Imported } from '../studio-api';
 import { hideProject, hiddenProjects } from '../hidden-projects';
+import { SHUT, frozen, keeping, unfrozen, unsavedWork } from '../freeze';
+import {
+  read as readUpdate,
+  watch as watchUpdates,
+  check as checkUpdate,
+  choose as chooseUpdate,
+  noticed,
+  install as installUpdate,
+  useUpdate,
+} from '../update';
 
 import { listen } from '@tauri-apps/api/event';
 import { useRef, useState, useEffect, useCallback, useSyncExternalStore } from 'react';
@@ -35,6 +45,9 @@ import { ProEditor } from '../../pro/pro-editor';
 import { filesOver, filesDropped } from '../../pro/pro-files-drop';
 import { ExportPanel } from '../../pro/pro-export';
 import { LiveButton } from '../../live/live-bar';
+import { UpdateWindow } from '../../pro/pro-help';
+import { read as readLive, running } from '../../live/live';
+import { unfinished } from '../../pro/pro-export-run';
 import { AgentPanel } from '../../agent/view/agent-panel';
 import { crowded, widthIn, keepWidth, storedWidth } from '../../agent/terminal-width';
 import { Sheet, Action, LinkField } from '../studio-controls';
@@ -71,7 +84,16 @@ import {
   needOriginals,
 } from '../project';
 
-type Modal = 'projects' | 'link' | 'export' | 'settings' | 'align' | 'version' | 'found' | '';
+type Modal =
+  | 'projects'
+  | 'link'
+  | 'export'
+  | 'settings'
+  | 'update'
+  | 'align'
+  | 'version'
+  | 'found'
+  | '';
 type History = { current: Project; past: Project[]; future: Project[] };
 const watchRoom = (fn: () => void) => {
   window.addEventListener('resize', fn);
@@ -129,24 +151,29 @@ export function Studio() {
   isFull.current = full;
   const writes = useRef(Promise.resolve());
   const ticket = useRef(0);
+  // Read by the updater, which cannot wait for the next drawing.
+  const savedNow = useRef(saved);
+  savedNow.current = saved;
   const save = useCallback((project: Project) => {
     if (!desktop()) return;
     const id = ++ticket.current;
+    savedNow.current = 'Saving…';
     setSaved('Saving…');
     writes.current = writes.current
-      .then(() => projects('save', project.Id, project))
+      .then(() => keeping(project.Id, () => projects('save', project.Id, project)))
       .then(() => {
-        if (ticket.current === id) setSaved('Saved on Mac');
+        if (ticket.current === id) setSaved((savedNow.current = 'Saved on Mac'));
       })
       .catch((e) => {
         if (ticket.current === id) {
-          setSaved('Save failed');
+          setSaved((savedNow.current = 'Save failed'));
           fail(errorText(e));
         }
       });
   }, []);
   const edit = useCallback(
     (changed: Project) => {
+      if (frozen()) return fail(SHUT);
       const next = separate(changed);
       // An agent's next call can arrive before this one is drawn.
       latest.current = next;
@@ -162,7 +189,7 @@ export function Studio() {
   const restore = useCallback(
     (forward: boolean) => {
       const src = forward ? history.future : history.past;
-      const next = src.at(-1);
+      const next = frozen() ? undefined : src.at(-1);
       if (!next) return false;
       setHistory({
         current: next,
@@ -259,6 +286,7 @@ export function Studio() {
     return () => clearInterval(t);
   }, [busy]);
   const run = async (label: string, fn: () => Promise<void>) => {
+    if (frozen()) return fail(SHUT);
     if (busy) {
       fail('Finish or cancel your current job first.');
       return;
@@ -321,6 +349,7 @@ export function Studio() {
     if (path) await openFile(path);
   };
   const link = (file: Imported, by: number, message = 'File linked') => {
+    if (frozen()) return fail(SHUT);
     // Undo should step through edits, never back to a clip without its file.
     const swap = (item: Project) => linkOriginal(item, file.Asset, by);
     setHistory((old) => ({
@@ -590,7 +619,11 @@ export function Studio() {
     busy,
     setBusy,
     setMode,
-    edit,
+    // An agent's tool can have waited past the start of an update. It hears that it was refused.
+    edit: (next) => {
+      unfrozen();
+      edit(next);
+    },
     restore,
     receive,
     takeClip,
@@ -612,6 +645,33 @@ export function Studio() {
       newProject();
     },
   });
+  const newer = noticed(useUpdate());
+  const busyNow = useRef(busy);
+  busyNow.current = busy;
+  /** What an update would lose. Asked once the last changes are written down. */
+  const facts = async () => {
+    await writes.current;
+    const live = readLive();
+    return {
+      saved: savedNow.current,
+      busy: busyNow.current,
+      recording: running(live.recording),
+      clips: live.saving,
+      exports: unfinished(),
+      taking: !!readEngine().taking,
+      unsaved: unsavedWork(),
+    };
+  };
+  useEffect(() => watchUpdates(), []);
+  useEffect(() => {
+    // The Help menu of the full editor and the settings lead here.
+    const open = () => {
+      show('update');
+      if (readUpdate().stage === 'idle') void checkUpdate(true);
+    };
+    window.addEventListener('cutline-update', open);
+    return () => window.removeEventListener('cutline-update', open);
+  }, []);
   const send = (cut: Project, format: string, publish?: Publish, existing?: Receipt) => {
     const projectId = p.Id;
     show('');
@@ -655,6 +715,7 @@ export function Studio() {
       show('projects');
     });
   function newProject() {
+    if (frozen()) return fail(SHUT);
     const freshProject = blank();
     latest.current = freshProject;
     setHistory(fresh(freshProject));
@@ -887,6 +948,31 @@ export function Studio() {
         />
       </Stack>
       {modal === 'settings' && <Settings close={() => show(settingsFrom)} />}
+      {modal === 'update' && <UpdateWindow close={close} facts={facts} />}
+      <Snackbar open={!!newer && !modal} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
+        <Alert severity="info" icon={false}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Typography variant="subtitle2">{`Cutline ${newer} is out`}</Typography>
+            <Button color="inherit" size="small" onClick={() => show('update')}>
+              What’s new
+            </Button>
+            <Button
+              size="small"
+              variant="contained"
+              color="primary"
+              onClick={() => {
+                show('update');
+                if (!readUpdate().answer?.Off) void installUpdate(facts);
+              }}
+            >
+              Update
+            </Button>
+            <Button color="inherit" size="small" onClick={() => chooseUpdate({ later: newer! })}>
+              Later
+            </Button>
+          </Stack>
+        </Alert>
+      </Snackbar>
       {modal === 'projects' && (
         <Sheet title="Projects on this Mac" close={close}>
           <Button variant="contained" color="primary" onClick={newProject} disabled={!!busy}>

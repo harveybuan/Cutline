@@ -1,13 +1,12 @@
-//! What the Help menu and the About window ask of the app: links, the log, facts about this Mac
-//! and whether there is a newer release.
+//! What the Help menu and the About window ask of the app: links, the log and facts about this
+//! Mac.
 use super::{blocking, Desktop};
 use crate::shared::{msg, Outcome};
 use serde_json::{json, Value};
-use std::{path::Path, process::Command, time::Duration};
+use std::{path::Path, process::Command};
 use tauri::{AppHandle, Manager};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const LATEST: &str = "https://api.github.com/repos/harveybuan/Cutline/releases/latest";
 /// The only addresses the page can open, by name.
 const LINKS: [(&str, &str); 4] = [
     ("code", "https://github.com/harveybuan/Cutline"),
@@ -105,47 +104,6 @@ fn system() -> Vec<String> {
 pub async fn system_info() -> Outcome<Value> {
     blocking(|| Ok(json!({"Version": VERSION, "Lines": system()}))).await
 }
-/// `1.10.0` is newer than `1.9.2`, and a release is newer than its own previews.
-fn newer(found: &str, own: &str) -> bool {
-    let parts = |text: &str| {
-        let text = text.trim().trim_start_matches('v');
-        let (numbers, preview) = text
-            .split_once('-')
-            .map_or((text, false), |(n, _)| (n, true));
-        let numbers: Option<Vec<u64>> = numbers.split('.').map(|n| n.parse().ok()).collect();
-        numbers.map(|mut n| {
-            n.resize(4, 0);
-            (n, !preview)
-        })
-    };
-    matches!((parts(found), parts(own)), (Some(found), Some(own)) if found > own)
-}
-/// Asks GitHub, only when the user presses the button. Nothing is downloaded.
-#[tauri::command]
-pub async fn check_update() -> Outcome<Value> {
-    blocking(|| {
-        let reply = reqwest::blocking::Client::builder()
-            .user_agent("Cutline")
-            .timeout(Duration::from_secs(15))
-            .build()
-            .and_then(|c| c.get(LATEST).send())
-            .map_err(|_| "GitHub could not be reached.")?;
-        if reply.status().as_u16() == 404 {
-            return Err("There is no published version to compare with yet.".into());
-        }
-        let found: Value = reply
-            .error_for_status()
-            .and_then(|r| r.json())
-            .map_err(|_| "GitHub did not answer as expected.")?;
-        let tag = found["tag_name"].as_str().unwrap_or_default();
-        if !newer(tag, "0.0.0") {
-            return Err("GitHub did not name the newest version.".into());
-        }
-        let next = newer(tag, VERSION).then(|| tag.trim_start_matches('v'));
-        Ok(json!({"Version": VERSION, "Newer": next}))
-    })
-    .await
-}
 
 #[cfg(test)]
 mod tests {
@@ -157,14 +115,6 @@ mod tests {
         assert_eq!(address("code"), Ok(LINKS[0].1));
         assert!(address("https://example.com").is_err());
         assert!(address("").is_err());
-    }
-    #[test]
-    fn versions_are_compared_by_number() {
-        assert!(newer("v0.10.0", "0.9.9"));
-        assert!(newer("1.0.0", "1.0.0-beta.2"));
-        assert!(!newer("v0.2.0", "0.2.0"));
-        assert!(!newer("0.1.9", "0.2.0"));
-        assert!(!newer("latest", "0.2.0"));
     }
     #[test]
     fn the_report_names_no_person() {

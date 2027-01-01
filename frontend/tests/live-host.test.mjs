@@ -158,6 +158,22 @@ test('a recording with nothing left to check ends at once, or when the model fai
   }
 });
 
+test('a minute the model fails on is tried again, but not for ever', async () => {
+  live.wish({ speech: 'model' });
+  let tries = 0;
+  const story = { Language: 'en', Lines: [{ Start: 32, End: 34, Text: 'Story time.' }] };
+  await begin({}, { live_words: () => ((tries += 1) < 2 ? Promise.reject(Error('busy')) : story) });
+  const answer = await tool('wait_for_live_moments');
+  assert.deepEqual(
+    answer.moments.map((m) => m.time),
+    [32]
+  );
+  await begin({}, { live_words: () => Promise.reject(Error('no model')) });
+  const none = await tool('wait_for_live_moments');
+  assert.deepEqual([none.still_checking, none.moments], [undefined, []]);
+  assert.equal(asked('live_words').length, 3);
+});
+
 test('waiting and studying together keep to forty seconds', async (t) => {
   live.wish({ speech: 'model' });
   const stuck = () => new Promise(() => {});
@@ -217,9 +233,9 @@ test('ranges end where the recording does, before a start is chosen', async () =
 
 test('an agent hears how many captions a clip got', async () => {
   live.wish({ speech: '' });
-  await begin();
+  await begin({}, { live_clip: (args) => ({ ...usual.live_clip(args), Captions: 3 }) });
   const reply = await tool('save_live_clip', { start: 1, end: 9, name: 'x' });
-  assert.equal(reply.captions, 0);
+  assert.equal(reply.captions, 3);
 });
 
 test('asking again for speech goes on with the same work while the recording grows', async (t) => {

@@ -10,6 +10,7 @@ import { useRef, useEffect } from 'react';
 import { listen } from '@tauri-apps/api/event';
 
 import { chooseSite } from '../live/live';
+import { counted } from '../studio/freeze';
 import { LIVE, performLive } from './agent-live';
 import { projectEnd } from '../editor/editor-timeline';
 import { addVideo } from '../pro/pro-youtube';
@@ -71,7 +72,8 @@ export function useAgentTools(host: Host) {
         let ok = true;
         let value: unknown;
         try {
-          value = await perform(() => latest.current, payload.Tool, payload.Args);
+          // An update waits for a tool at work, and none starts while one installs.
+          value = await counted(() => perform(() => latest.current, payload.Tool, payload.Args));
         } catch (e) {
           ok = false;
           value = errorText(e);

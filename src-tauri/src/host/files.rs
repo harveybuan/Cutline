@@ -46,6 +46,7 @@ fn choose(app: &AppHandle, name: &str) -> Outcome<PathBuf> {
 pub async fn save_file(app: AppHandle, project: Project, ask: bool) -> Outcome<Value> {
     blocking(move || {
         let state = app.state::<Desktop>();
+        let _pass = state.gate.enter("Saving a project")?;
         let db = state.store()?;
         let path = match db.file(&project.id) {
             Some(path) if !ask && path.is_dir() => path,
@@ -72,6 +73,7 @@ pub async fn open_file(app: AppHandle, path: Option<String>, choice: String) -> 
         }
         let path = path.canonicalize().map_err(msg)?;
         let state = app.state::<Desktop>();
+        let _pass = state.gate.enter("Opening a project")?;
         let db = state.store()?;
         look(&state.root, &db, &path, &choice)
     })
