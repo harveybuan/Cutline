@@ -6,7 +6,6 @@ import Typography from '@mui/material/Typography';
 import LinearProgress from '@mui/material/LinearProgress';
 
 import { PauseJob } from './pro-job-pause';
-import { group } from './engine';
 import { clean } from './pro-commands';
 import { Group, useJobs, perform, useQuery } from './pro-fields';
 import { Tool, PanelBar } from '../editor/editor-controls';
@@ -18,8 +17,8 @@ export function HistoryPanel() {
   // The engine lists the next step to redo last.
   const redo = [...(history?.redo ?? [])].reverse();
   const jump = async (command: string, steps: number) => {
-    if (steps === 1) await perform(command);
-    else if (steps > 1) await group('History', Array(steps).fill({ command }));
+    // One by one: a group is an undo step of its own, so nothing in it can undo.
+    for (let i = 0; i < steps; i += 1) if ((await perform(command)) === undefined) return;
   };
   const row = (name: string, key: string, current: boolean, faded: boolean, go: () => void) => (
     <ButtonBase
