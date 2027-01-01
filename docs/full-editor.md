@@ -15,7 +15,7 @@ Click **Full editor** in the top bar. The first time, your simple edit is rebuil
 | Looking and playing | Source and edit monitors with rulers that zoom, a reference monitor for a second moment, magnification from 10 to 1600 %, full screen, separate quality for playing and for standing still, guides with saved sets, safe margins, grids, comparison, play in to out, around the playhead or slowly, loops, playing backwards with sound and faster without a higher pitch, inserting or dragging only the picture or only the sound of a clip |
 | Animation | Keyframes on every parameter that can move, with linear, curved, hold and eased steps, on the timeline and in Controls |
 | Picture | Move, scale and rotate on the picture, masks with tracking, titles and shapes with fill, stroke, background and shadow |
-| Colour | Basic correction, looks, LUT files, curves, wheels, HSL secondary, vignette, colour match, waveform, parade, vectorscope and histogram |
+| Colour | Basic correction, a library of looks with pictures of your own frame, LUT files (`.cube`, `.3dl`, `.look`) and CDL (`.cdl`, `.cc`, `.ccc`), camera conversions, curves, wheels, HSL secondary, vignette, saved grades, before and after on the monitor, colour match, waveform, parade, vectorscope and histogram |
 | Sound | Track mixer with inserts, sends, submixes and automation of every send and effect value, clip gain, loudness matching, repair, ducking music under speech, music remix to a length, voice recording with a countdown, narration from text, level and loudness meters, sound while scrubbing |
 | Text | Caption tracks, import and export of SRT, VTT, SCC, MCC, STL, TTML and DFXP, speech to text, editing by transcript, removal of pauses and filler words |
 | Several cameras | Synchronise, multicam clips, live switching |
@@ -38,6 +38,20 @@ Mark a moment on the **YouTube** tab and it goes to the end of the timeline, as 
 - The full edit is saved by itself in the app's data folder, `Engine/Edits/<project id>.fcproj`. If Cutline ends unexpectedly, the unsaved work is offered when you open that project again. While you work an older version is kept every few minutes, see **File → Older versions**.
 - **Save** puts it into the `.cutline` file as well, under `Edit/`, together with the media it uses. A file you remove from the edit stays in there, because undo can bring it back. Older versions of Cutline open the simple edit of such a file and ignore the rest.
 - When a `.cutline` file holds another version than this Mac, Cutline asks which one to open.
+
+## Looks and LUTs
+
+Open **Look library** in the Colour panel. Every look is shown on the picture under the playhead; a click puts it on all chosen clips, and **Strength** makes it weaker or stronger.
+
+- **Looks** are for the finished picture, **Cameras** turn log footage into a normal picture first. Searching finds both, and a look is used as what the switch above says.
+- Cutline finds the LUTs of Premiere Pro, Final Cut Pro and DaVinci Resolve in their usual folders, when those are on this Mac. Add any other folder with the button beside the switch. The files stay where they are, and they belong to the people who made them. A look you use is kept in the project, so the edit also works without the file.
+- Twelve looks are Cutline's own. They are formulas in `engine/src/looks/own.rs`.
+- **Save this grade** keeps all colour work of a clip under a name, with its LUTs, for every project. Masks and keyframes are not part of it.
+- Footage that is grey and flat, as cameras record it in log, gets a hint to choose a camera first. Files that say what they are need none: they are converted by themselves.
+- **Comparison → Before and after the grade** in the monitor's menu splits the picture. Drag the line; it also works while playing.
+- Resolve's `.dctl` files are programs, not tables, and cannot be read. Nor can `.look` files with a mask.
+
+While the edit plays or you drag a control, curves, wheels, HSL, built-in looks and LUTs that begin with a one-dimensional table (CDL files among them) are drawn from a small table of the grade, which the graphics chip does at full speed. As soon as it rests, the exact picture takes its place. Exports are always exact.
 
 ## Speech
 
@@ -71,6 +85,8 @@ bash scripts/engine.sh                  # builds the engine and prints its path
 python3 engine/tests/check.py <engine>     # exports, YouTube rules, crash, packing
 python3 engine/tests/formats.py <engine>   # writes and opens every export, interchange and caption format
 python3 engine/tests/coverage.py <engine>  # applies and draws all 306 effects and transitions
+python3 engine/tests/looks.py <engine>     # the library of looks, saved grades and before and after
+python3 engine/tests/grading.py <engine>   # graded pictures: how fast, and how close to the exact ones
 (cd engine && cargo test --release)
 CUTLINE_ENGINE=<engine> tauri dev       # a development build uses this engine
 python3 engine/tests/bridge.py <engine> <empty folder>  # the page in a browser with the real engine
@@ -79,4 +95,4 @@ python3 scripts/licenses.py             # rewrites engine/THIRD-PARTY.md after a
 
 `scripts/package-macos.sh` builds the engine too and puts it beside the app's own program, with the licences in `Contents/Resources/Licenses`. The first engine build compiles about 525 packages.
 
-The engine uses open-source Rust crates. Their names, licences and sources are in [`engine/THIRD-PARTY.md`](../engine/THIRD-PARTY.md), and they are pinned in `engine/Cargo.toml`. After changing a revision there, run the checks above, and update `frontend/tests/fixtures/commands.json`, whose test fails when a command is neither reachable nor deliberately left out.
+The engine uses open-source Rust crates. Their names, licences and sources are in [`engine/THIRD-PARTY.md`](../engine/THIRD-PARTY.md), and they are pinned in `engine/Cargo.toml`. FilmCraft comes with a few changes of ours: `scripts/filmcraft.sh` holds its version, gets it into `engine/filmcraft` and applies what is in [`engine/patches`](../engine/patches/README.md). `scripts/engine.sh` runs it first. After changing a revision, run the checks above, and update `frontend/tests/fixtures/commands.json`, whose test fails when a command is neither reachable nor deliberately left out.

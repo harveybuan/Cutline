@@ -2,6 +2,9 @@
 // that belong to the user alone.
 import type { Command, EffectInfo } from './engine-types';
 
+import type { Slot, LookLibrary } from './pro-looks-model';
+
+import { findLooks } from './pro-looks-model';
 import { ask, query, refresh } from './engine';
 import { OWN, HIDDEN_FIELDS } from './pro-commands';
 
@@ -138,6 +141,35 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
       const { results } = await ask<{ results: unknown[] }>('group', { label, steps });
       await refresh();
       return { results };
+    }
+    case 'list_looks': {
+      const words = typeof args.words === 'string' ? args.words : '';
+      const slot: Slot = args.slot === 'camera' ? 'camera' : 'look';
+      const found = findLooks((await ask<LookLibrary>('library')).looks, { slot, words });
+      // Where files lie on this Mac is nobody's business but the user's.
+      const looks = found.slice(0, 60).map(({ id, name, folder, slot: made, kind, favourite }) => ({
+        id,
+        name,
+        folder,
+        slot: made,
+        ...(kind === 'grade' && { saved_by_user: true }),
+        ...(favourite && { favourite }),
+      }));
+      return { looks, ...(found.length > looks.length && { more: found.length - looks.length }) };
+    }
+    case 'apply_look': {
+      const { look, clips, strength, slot } = args;
+      if (typeof look !== 'string') throw Error('look is required. list_looks gives the ids.');
+      if (!Array.isArray(clips) || !clips.length || !clips.every(Number.isInteger))
+        throw Error('clips must be a list of clip ids.');
+      const { result } = await ask<{ result: unknown }>('library.apply', {
+        id: look,
+        clips,
+        strength,
+        slot,
+      });
+      await refresh();
+      return result;
     }
     case 'look_at_edit': {
       if (typeof args.time !== 'number' || !(args.time >= 0)) throw Error('time is required.');

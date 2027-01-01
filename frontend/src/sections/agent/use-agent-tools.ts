@@ -152,7 +152,14 @@ const shown = (v: Playback) => ({
   playing: v.Playing,
 });
 
-const FULL = ['get_full_edit', 'find_commands', 'run_commands', 'look_at_edit'];
+const FULL = [
+  'get_full_edit',
+  'find_commands',
+  'run_commands',
+  'look_at_edit',
+  'list_looks',
+  'apply_look',
+];
 /** Tools that do not touch the simple edit, so they work the same in both editors. */
 const SHARED = ['search_youtube', 'open_youtube', 'get_youtube_state', 'new_project'];
 
@@ -196,9 +203,13 @@ async function perform(get: () => Host, tool: string, args: Args): Promise<unkno
   const host = get();
   const p = host.project();
   const usable = (a: Asset) => !!get().paths[a.Id];
-  const reading = ['get_project', 'get_youtube_state', 'get_full_edit', 'find_commands'].includes(
-    tool
-  );
+  const reading = [
+    'get_project',
+    'get_youtube_state',
+    'get_full_edit',
+    'find_commands',
+    'list_looks',
+  ].includes(tool);
   // Watching a stream goes on while the user has a dialog open, and is the same in both editors.
   if (LIVE.includes(tool))
     return performLive(tool, args, (path) =>

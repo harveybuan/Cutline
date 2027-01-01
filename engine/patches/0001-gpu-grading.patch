@@ -1,0 +1,1156 @@
+diff --git a/crates/gpu/src/fx.rs b/crates/gpu/src/fx.rs
+index 314ecfaef..d2836d185 100644
+--- a/crates/gpu/src/fx.rs
++++ b/crates/gpu/src/fx.rs
+@@ -13,7 +13,9 @@
+ //! radius costs O(1) per pixel like on the CPU (radii are capped by `gaussian_boxes`).
+ 
+ use std::collections::{HashMap, HashSet};
++use std::sync::{Arc, Weak};
+ 
++use filmcraft_color::Lut;
+ use filmcraft_render::gpufx::FxOp;
+ use filmcraft_render::plan::LayerFx;
+ 
+@@ -57,6 +59,7 @@ const OP_BOKEH_BOOST: u32 = 33;
+ const OP_BOKEH: u32 = 34;
+ const OP_BOKEH_UP: u32 = 35;
+ const OP_THREE_WAY: u32 = 36;
++const OP_LUT3D: u32 = 39;
+ 
+ type Target = (wgpu::Texture, wgpu::TextureView);
+ 
+@@ -68,6 +71,8 @@ pub(crate) struct FxStage {
+     source: wgpu::RenderPipeline,
+     pool: HashMap<(u32, u32), Vec<Target>>,
+     used: HashSet<(u32, u32)>,
++    /// Cached 2D-packed 3D LUT textures keyed by `Arc::as_ptr`, evicted once dropped.
++    luts: HashMap<usize, (Weak<Lut>, wgpu::TextureView)>,
+     /// Open [`begin_frame`](Self::begin_frame)s.
+     frames: u32,
+     /// Working textures created so far (a steady stream of frames creates none).
+@@ -105,6 +110,8 @@ struct Step {
+     /// Bokeh Blur's gather: its kernel (`filmcraft_render::vfx::bokeh_kernel`), read as the aux
+     /// texture.
+     kernel: Vec<(i32, i32, f32)>,
++    /// 3D LUT for `OP_LUT3D`, packed as an `(N*N) x N` texture and read as the aux texture.
++    lut: Option<Arc<Lut>>,
+ }
+ 
+ fn step(code: u32, i1: [u32; 4], p: &[f32]) -> Step {
+@@ -112,7 +119,91 @@ fn step(code: u32, i1: [u32; 4], p: &[f32]) -> Step {
+     for (d, s) in q.iter_mut().zip(p) {
+         *d = *s;
+     }
+-    Step { run: false, code, i1, p: q, combine: false, unsharp_blur: false, kernel: Vec::new() }
++    Step { run: false, code, i1, p: q, combine: false, unsharp_blur: false, kernel: Vec::new(), lut: None }
++}
++
++/// 2D tiled layout `(cols, width, height)` for an `n³` 3D LUT packed into `cols × rows` slices.
++/// Keeps a 65³ cube at `585 × 520` and a 129³ cube at `1548 × 1419` (within wgpu's 2048 floor).
++fn lut_grid(n: u32) -> Option<(u32, u32, u32)> {
++    if n < 2 {
++        return None;
++    }
++    let cols = (f64::from(n).sqrt().ceil() as u32).max(1);
++    let rows = n.div_ceil(cols);
++    Some((cols, cols.checked_mul(n)?, rows.checked_mul(n)?))
++}
++
++fn lut3d_texture(device: &wgpu::Device, queue: &wgpu::Queue, lut: &Lut) -> Option<wgpu::TextureView> {
++    let cube = lut.cube.as_ref()?;
++    let n = u32::try_from(cube.size).ok()?;
++    let (cols, width, height) = lut_grid(n)?;
++    let max_side = device.limits().max_texture_dimension_2d;
++    if width > max_side || height > max_side {
++        return None;
++    }
++    let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
++    let t = device.create_texture(&wgpu::TextureDescriptor {
++        label: Some("filmcraft-fx-lut3d"),
++        size,
++        mip_level_count: 1,
++        sample_count: 1,
++        dimension: wgpu::TextureDimension::D2,
++        format: wgpu::TextureFormat::Rgba32Float,
++        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
++        view_formats: &[],
++    });
++    let (nu, colsu, wu, hu) = (n as usize, cols as usize, width as usize, height as usize);
++    let mut bytes = vec![0u8; wu.checked_mul(hu)?.checked_mul(16)?];
++    for b in 0..nu {
++        let bx = (b % colsu) * nu;
++        let by = (b / colsu) * nu;
++        for g in 0..nu {
++            let row_start = (by + g) * wu + bx;
++            for r in 0..nu {
++                let c = cube.at(r, g, b);
++                let dst = (row_start + r) * 16;
++                if let Some(slot) = bytes.get_mut(dst..dst + 16) {
++                    slot[0..4].copy_from_slice(&c[0].to_le_bytes());
++                    slot[4..8].copy_from_slice(&c[1].to_le_bytes());
++                    slot[8..12].copy_from_slice(&c[2].to_le_bytes());
++                    slot[12..16].copy_from_slice(&1.0f32.to_le_bytes());
++                }
++            }
++        }
++    }
++    queue.write_texture(
++        t.as_image_copy(),
++        &bytes,
++        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 16), rows_per_image: Some(height) },
++        size,
++    );
++    Some(t.create_view(&Default::default()))
++}
++
++fn lut_step(lut: &Arc<Lut>, intensity: f32) -> Option<Step> {
++    let cube = lut.cube.as_ref()?;
++    let n = u32::try_from(cube.size).ok()?;
++    let (cols, _, _) = lut_grid(n)?;
++    let mut s = step(
++        OP_LUT3D,
++        [n, cols, 0, 0],
++        &[
++            intensity,
++            0.0,
++            0.0,
++            0.0,
++            cube.domain_min[0],
++            cube.domain_min[1],
++            cube.domain_min[2],
++            0.0,
++            cube.domain_max[0],
++            cube.domain_max[1],
++            cube.domain_max[2],
++            0.0,
++        ],
++    );
++    s.lut = Some(Arc::clone(lut));
++    Some(s)
+ }
+ 
+ /// Texels a row of a kernel texture holds.
+@@ -282,8 +373,16 @@ fn steps(op: &FxOp, w: u32, h: u32) -> Vec<Step> {
+             vround,
+             vfeather,
+             aspect,
++            input_lut,
++            look_lut,
++            look_intensity,
+             ..
+         } => {
++            if let Some(lut) = input_lut
++                && let Some(s) = lut_step(lut, 1.0)
++            {
++                out.push(s);
++            }
+             let ge = [gains[0] * exposure, gains[1] * exposure, gains[2] * exposure];
+             let b0 = -bl * 0.15;
+             let w0 = 1.0 - wh * 0.15;
+@@ -320,6 +419,11 @@ fn steps(op: &FxOp, w: u32, h: u32) -> Vec<Step> {
+                 0.0,
+             ];
+             out.push(step(OP_LUMETRI, [*creative_on as u32, *vignette_on as u32, 0, 0], &p));
++            if let Some(lut) = look_lut
++                && let Some(s) = lut_step(lut, *look_intensity)
++            {
++                out.push(s);
++            }
+         }
+     }
+     out
+@@ -404,7 +508,17 @@ impl FxStage {
+             multiview_mask: None,
+             cache: None,
+         });
+-        Self { px: compute("fx_px"), run: compute("fx_run"), bgl, source, pool: HashMap::new(), used: HashSet::new(), frames: 0, created: 0 }
++        Self {
++            px: compute("fx_px"),
++            run: compute("fx_run"),
++            bgl,
++            source,
++            pool: HashMap::new(),
++            used: HashSet::new(),
++            luts: HashMap::new(),
++            frames: 0,
++            created: 0,
++        }
+     }
+ 
+     /// Start a frame: pooled textures of sizes no layer uses by [`end_frame`](Self::end_frame)
+@@ -422,6 +536,7 @@ impl FxStage {
+         if self.frames == 0 {
+             let used = &self.used;
+             self.pool.retain(|k, _| used.contains(k));
++            self.luts.retain(|_, (w, _)| w.strong_count() > 0);
+         }
+     }
+ 
+@@ -460,6 +575,18 @@ impl FxStage {
+         v.iter().take(n).cloned().collect()
+     }
+ 
++    fn lut_view(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, lut: &Arc<Lut>) -> Option<wgpu::TextureView> {
++        let key = Arc::as_ptr(lut) as usize;
++        if let Some((weak, view)) = self.luts.get(&key)
++            && weak.upgrade().is_some_and(|alive| Arc::ptr_eq(&alive, lut))
++        {
++            return Some(view.clone());
++        }
++        let view = lut3d_texture(device, queue, lut)?;
++        self.luts.insert(key, (Arc::downgrade(lut), view.clone()));
++        Some(view)
++    }
++
+     /// Prepare the passes of `fx`, whose source draw uses `source_bg` (a layer bind group whose
+     /// uniforms map the frame onto the working image). None when the working image does not fit
+     /// in a texture (the layer is then drawn without its effects — never larger than the source
+@@ -493,9 +620,14 @@ impl FxStage {
+             let keep = if s.unsharp_blur || s.combine { orig } else { None };
+             let dst = (0..n).find(|k| *k != cur && Some(*k) != keep)?;
+             let kernel = (!s.kernel.is_empty()).then(|| kernel_texture(device, queue, &s.kernel));
+-            let aux = match (s.combine, orig, &kernel) {
+-                (true, Some(o), _) => views.get(o)?,
+-                (_, _, Some(k)) => k,
++            let lut_view = match &s.lut {
++                Some(lut) => Some(self.lut_view(device, queue, lut)?),
++                None => None,
++            };
++            let aux = match (s.combine, orig, &kernel, &lut_view) {
++                (true, Some(o), _, _) => views.get(o)?,
++                (_, _, Some(k), _) => k,
++                (_, _, _, Some(l)) => l,
+                 _ => dummy,
+             };
+             let mut bytes = Vec::with_capacity(128);
+diff --git a/crates/gpu/src/fx.wgsl b/crates/gpu/src/fx.wgsl
+index 382cf038a..17cfa0630 100644
+--- a/crates/gpu/src/fx.wgsl
++++ b/crates/gpu/src/fx.wgsl
+@@ -55,6 +55,7 @@ const OP_BOKEH_BOOST: u32 = 33u;
+ const OP_BOKEH: u32 = 34u;
+ const OP_BOKEH_UP: u32 = 35u;
+ const OP_THREE_WAY: u32 = 36u;
++const OP_LUT3D: u32 = 39u;
+ 
+ fn size() -> vec2<i32> {
+     return vec2<i32>(i32(u.i0.y), i32(u.i0.z));
+@@ -645,6 +646,44 @@ fn lumetri_op(c: vec3<f32>, p: vec2<i32>) -> vec3<f32> {
+     return dec(v);
+ }
+ 
++fn lut_at(r: u32, g: u32, b: u32, n: u32, cols: u32) -> vec3<f32> {
++    let tx = (b % cols) * n + r;
++    let ty = (b / cols) * n + g;
++    return textureLoad(aux, vec2<i32>(i32(tx), i32(ty)), 0).xyz;
++}
++
++// Tetrahedral 3D LUT interpolation matching `filmcraft_color::Lut3d::apply`.
++fn lut_tetra(c: vec3<f32>, n: u32, cols: u32, dmin: vec3<f32>, dmax: vec3<f32>) -> vec3<f32> {
++    let m = f32(n - 1u);
++    let t = clamp((c - dmin) / (dmax - dmin), vec3(0.0), vec3(1.0)) * m;
++    let i = min(vec3<u32>(t), vec3(n - 2u));
++    let f = t - vec3<f32>(i);
++    let fr = f.x;
++    let fg = f.y;
++    let fb = f.z;
++    let c000 = lut_at(i.x, i.y, i.z, n, cols);
++    let c111 = lut_at(i.x + 1u, i.y + 1u, i.z + 1u, n, cols);
++    var ca: vec3<f32>;
++    var cb: vec3<f32>;
++    var w: vec4<f32>;
++    if fr > fg {
++        if fg > fb {
++            ca = lut_at(i.x + 1u, i.y, i.z, n, cols); cb = lut_at(i.x + 1u, i.y + 1u, i.z, n, cols); w = vec4(1.0 - fr, fr - fg, fg - fb, fb);
++        } else if fr > fb {
++            ca = lut_at(i.x + 1u, i.y, i.z, n, cols); cb = lut_at(i.x + 1u, i.y, i.z + 1u, n, cols); w = vec4(1.0 - fr, fr - fb, fb - fg, fg);
++        } else {
++            ca = lut_at(i.x, i.y, i.z + 1u, n, cols); cb = lut_at(i.x + 1u, i.y, i.z + 1u, n, cols); w = vec4(1.0 - fb, fb - fr, fr - fg, fg);
++        }
++    } else if fb > fg {
++        ca = lut_at(i.x, i.y, i.z + 1u, n, cols); cb = lut_at(i.x, i.y + 1u, i.z + 1u, n, cols); w = vec4(1.0 - fb, fb - fg, fg - fr, fr);
++    } else if fb > fr {
++        ca = lut_at(i.x, i.y + 1u, i.z, n, cols); cb = lut_at(i.x, i.y + 1u, i.z + 1u, n, cols); w = vec4(1.0 - fg, fg - fb, fb - fr, fr);
++    } else {
++        ca = lut_at(i.x, i.y + 1u, i.z, n, cols); cb = lut_at(i.x + 1u, i.y + 1u, i.z, n, cols); w = vec4(1.0 - fg, fg - fr, fr - fb, fb);
++    }
++    return w.x * c000 + w.y * ca + w.z * cb + w.w * c111;
++}
++
+ // One output pixel of every op but the running-sum box blur.
+ fn pixel(op: u32, p: vec2<i32>) -> vec4<f32> {
+     let s = size();
+@@ -832,6 +871,17 @@ fn pixel(op: u32, p: vec2<i32>) -> vec4<f32> {
+             let res = lumetri_op(c, p);
+             return vec4(res * a, a);
+         }
++        case OP_LUT3D: {
++            let o = ld(p);
++            let a = o.a;
++            if a <= 1e-6 {
++                return o;
++            }
++            let c = enc(o.rgb / a);
++            let lk = lut_tetra(clamp(c, vec3(0.0), vec3(1.0)), u.i1.x, u.i1.y, u.p1.xyz, u.p2.xyz);
++            let res = dec(c + (lk - c) * u.p0.x);
++            return vec4(res * a, a);
++        }
+         default: {
+             let o = ld(p);
+             let a = o.a;
+diff --git a/crates/gpu/src/fx_tests.rs b/crates/gpu/src/fx_tests.rs
+index 00739ceea..c12e25ca2 100644
+--- a/crates/gpu/src/fx_tests.rs
++++ b/crates/gpu/src/fx_tests.rs
+@@ -306,6 +306,28 @@ fn cases() -> Vec<(&'static str, Vec<(&'static str, ParamValue)>, bool)> {
+             ],
+             false,
+         ),
++        (
++            "lumetri",
++            vec![
++                ("input_lut", ParamValue::Text("builtin:slog3-sgamut3cine-to-rec709".into())),
++                ("exposure", fl(0.3)),
++                ("contrast", fl(10.0)),
++                ("creative_on", ParamValue::Bool(false)),
++                ("vignette_on", ParamValue::Bool(false)),
++            ],
++            false,
++        ),
++        (
++            "lumetri",
++            vec![
++                ("input_lut", ParamValue::Text("builtin:slog3-sgamut3cine-to-rec709".into())),
++                ("look_lut", ParamValue::Text("builtin:look-teal-orange".into())),
++                ("look_intensity", fl(65.0)),
++                ("saturation", fl(110.0)),
++                ("vignette_on", ParamValue::Bool(false)),
++            ],
++            false,
++        ),
+         (
+             "lumetri",
+             vec![
+@@ -706,15 +728,29 @@ fn lumetri_unsupported_sections_fall_back() {
+     let op = FxOp::eval(&e, &cx(Tick::ZERO, 1.0), w, h);
+     assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()));
+ 
+-    // input_lut alone
+-    let e = effect("lumetri", &[("input_lut", ParamValue::Text("test.cube".into()))]);
++    // pure 3D LUTs stay on the GPU (#1677)
++    let e = effect("lumetri", &[("input_lut", ParamValue::Text("builtin:slog3-sgamut3cine-to-rec709".into()))]);
+     let op = FxOp::eval(&e, &cx(Tick::ZERO, 1.0), w, h);
+-    assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()));
++    assert!(op.as_ref().is_some_and(FxOp::gpu_ok), "3D input_lut must run on GPU");
+ 
+-    // look_lut
+-    let e = effect("lumetri", &[("look_lut", ParamValue::Text("look.cube".into()))]);
++    let e = effect("lumetri", &[("look_lut", ParamValue::Text("builtin:look-teal-orange".into()))]);
+     let op = FxOp::eval(&e, &cx(Tick::ZERO, 1.0), w, h);
+-    assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()));
++    assert!(op.as_ref().is_some_and(FxOp::gpu_ok), "3D look_lut must run on GPU");
++
++    // 1D-shaper / non-3D LUT still falls back to CPU
++    let mut proj = filmcraft_project::Project::new("lut-1d");
++    proj.luts.push(filmcraft_project::ProjectLut {
++        id: "shaper".into(),
++        name: "1D".into(),
++        source_path: None,
++        format: "cube".into(),
++        text: "LUT_1D_SIZE 2\n0.0 0.0 0.0\n1.0 1.0 1.0\n".into(),
++    });
++    let mut cx_proj = cx(Tick::ZERO, 1.0);
++    cx_proj.project = Some(&proj);
++    let e = effect("lumetri", &[("input_lut", ParamValue::Text("lib:shaper".into()))]);
++    let op = FxOp::eval(&e, &cx_proj, w, h);
++    assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()), "1D LUT without 3D cube must fall back to CPU");
+ 
+     // look > 0
+     let e = effect("lumetri", &[("look", ch(1))]);
+@@ -754,6 +790,35 @@ fn lumetri_unsupported_sections_fall_back() {
+     assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()));
+ }
+ 
++#[test]
++fn lumetri_narrow_domain_lut_matches_cpu() {
++    let Some((dev, q)) = device() else {
++        eprintln!("no GPU adapter; skipping");
++        return;
++    };
++    let mut proj = filmcraft_project::Project::new("narrow-lut");
++    let cube = "LUT_3D_SIZE 2\nDOMAIN_MIN -5e-7 -5e-7 -5e-7\nDOMAIN_MAX 0.0 0.0 0.0\n\
++                0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
++    proj.luts.push(filmcraft_project::ProjectLut { id: "narrow".into(), name: "Narrow".into(), source_path: None, format: "cube".into(), text: cube.into() });
++    let mut cx_proj = cx(Tick::ZERO, 1.0);
++    cx_proj.project = Some(&proj);
++    let e = effect(
++        "lumetri",
++        &[("input_lut", ParamValue::Text("lib:narrow".into())), ("creative_on", ParamValue::Bool(false)), ("vignette_on", ParamValue::Bool(false))],
++    );
++    let op = FxOp::eval(&e, &cx_proj, 4, 4).expect("narrow lut op");
++    assert!(op.gpu_ok());
++    let lfx = LayerFx { size: (4, 4), decimation: 1, turns: 0, ops: vec![op] };
++
++    let black = [0.0, 0.0, 0.0, 1.0].repeat(16);
++    let frame = VideoFrame::rgba_f32(4, 4, black);
++    let cpu = filmcraft_render::plan::effect_image(&frame, &lfx);
++    let mut c = GpuCompositor::new(&dev, &q);
++    let (_, _, gpu) = c.effect_image(&frame, &lfx).expect("gpu narrow lut");
++    let (worst, flips) = compare(&cpu.px, &gpu);
++    assert!(worst <= EXACT && flips == 0.0, "narrow domain LUT diverged: worst={worst} flips={flips}");
++}
++
+ /// Layers with effect chains in a composited plan — YUV and RGBA sources, a decimated working
+ /// image, rotated / scaled placement, partial opacity and alpha, blend modes — match the CPU plan
+ /// executor.
+diff --git a/crates/render/src/adjustment_tests.rs b/crates/render/src/adjustment_tests.rs
+index 1efae5ff5..56fdc9494 100644
+--- a/crates/render/src/adjustment_tests.rs
++++ b/crates/render/src/adjustment_tests.rs
+@@ -320,7 +320,7 @@ fn a_transition_with_an_adjustment_layer_is_not_planned_as_layers() {
+     dissolve(&mut s, 1, Some(b), Some(ac), 18);
+     let q = s.p.sequence(s.seq).unwrap();
+     // frame 20 is still on the blue clip, but the dissolve into the adjustment layer shows
+-    assert!(!crate::plan::layered_at(&s.p, q, R.tick_of(20), 1.0, crate::plan::DeviceCaps::ALL));
++    assert!(!crate::plan::layered_at(&s.p, q, R.tick_of(20), crate::RenderOptions::default(), crate::plan::DeviceCaps::ALL));
+     // halfway (frame 24): half blue, half the inverted red (cyan)
+     assert!(near(at(&s, 24), [0.0, 0.5, 1.0], 1e-3), "{:?}", at(&s, 24));
+ }
+diff --git a/crates/render/src/gpufx.rs b/crates/render/src/gpufx.rs
+index b49178e52..020de6258 100644
+--- a/crates/render/src/gpufx.rs
++++ b/crates/render/src/gpufx.rs
+@@ -9,7 +9,9 @@
+ //! op to the GPU when [`FxOp::gpu_ok`] says the shader covers it (finite numbers, no minifying
+ //! resample), otherwise the clip is rendered on the CPU as before.
+ 
+-use filmcraft_color::{hsl_to_rgb, linear_to_srgb, luma709, rgb_to_hsl};
++use std::sync::Arc;
++
++use filmcraft_color::{Lut, hsl_to_rgb, linear_to_srgb, luma709, rgb_to_hsl};
+ use filmcraft_geom::Affine;
+ use filmcraft_project::EffectInstance;
+ use rayon::prelude::*;
+@@ -217,6 +219,9 @@ pub enum FxOp {
+         vround: f32,
+         vfeather: f32,
+         aspect: f32,
++        input_lut: Option<Arc<Lut>>,
++        look_lut: Option<Arc<Lut>>,
++        look_intensity: f32,
+         gpu_capable: bool,
+     },
+ }
+@@ -292,6 +297,63 @@ impl FxOp {
+ 
+     /// Evaluate `e` at `cx.t` for a `w`×`h` working image. None for effects without a GPU
+     /// implementation (and for disabled effects).
++    /// [`FxOp::eval`] for the GPU compositor: the op when the shader covers it, or for a Color
++    /// Grading grade the shader can't run (HSL Secondary, curves, wheels, looks), the same grade
++    /// as one 3D table ([`crate::lumetri_cube::grade_cube`]) on an otherwise neutral op. With a
++    /// vignette, the table holds only what comes after it. None: the clip is rendered on the CPU.
++    ///
++    /// Only the planner calls this: the CPU render keeps the exact grade, and sampling the table
++    /// runs that CPU grade.
++    pub fn eval_gpu(e: &EffectInstance, cx: &FxCtx, w: usize, h: usize) -> Option<FxOp> {
++        let op = FxOp::eval(e, cx, w, h)?;
++        if op.gpu_ok() {
++            return Some(op);
++        }
++        let FxOp::Lumetri { st, ht, vignette_on, va, vmid, vround, vfeather, aspect, input_lut, .. } = &op else { return None };
++        // the looks, wheels, curves and HSL come after the vignette: the shader runs everything up
++        // to it as always, and only what follows becomes the table, where the look LUT would be
++        if *vignette_on && va.abs() > 1e-4 {
++            if !input_lut.as_deref().is_none_or(gpu_lut_ok) {
++                return None;
++            }
++            let after = crate::lumetri_cube::grade_cube(&crate::lumetri_cube::after_vignette(e), cx, crate::lumetri_cube::GRADE_CUBE_SIZE)?;
++            let mut op = op;
++            if let FxOp::Lumetri { look_lut, look_intensity, gpu_capable, .. } = &mut op {
++                *look_lut = Some(after);
++                *look_intensity = 1.0;
++                *gpu_capable = true;
++            }
++            return op.gpu_ok().then_some(op);
++        }
++        let lut = crate::lumetri_cube::grade_cube(e, cx, crate::lumetri_cube::GRADE_CUBE_SIZE)?;
++        let cube = FxOp::Lumetri {
++            gains: [1.0; 3],
++            exposure: 1.0,
++            contrast: 0.0,
++            hl: 0.0,
++            sh: 0.0,
++            wh: 0.0,
++            bl: 0.0,
++            sat: 1.0,
++            creative_on: false,
++            faded: 0.0,
++            vib: 0.0,
++            st: *st,
++            ht: *ht,
++            vignette_on: *vignette_on,
++            va: *va,
++            vmid: *vmid,
++            vround: *vround,
++            vfeather: *vfeather,
++            aspect: *aspect,
++            input_lut: Some(lut),
++            look_lut: None,
++            look_intensity: 0.0,
++            gpu_capable: true,
++        };
++        cube.gpu_ok().then_some(cube)
++    }
++
+     pub fn eval(e: &EffectInstance, cx: &FxCtx, w: usize, h: usize) -> Option<FxOp> {
+         if !e.enabled {
+             return None;
+@@ -590,9 +652,10 @@ impl FxOp {
+                 let (basic_on, creative_on, vignette_on) = (on(e, "basic_on"), on(e, "creative_on"), on(e, "vignette_on"));
+                 let gs = grade_space(e, cx, "hdr_white");
+                 let is_hdr = gs.is_hdr();
+-                let has_input_lut = basic_on && !text(e, "input_lut").is_empty();
+-                let has_look_lut = creative_on && !text(e, "look_lut").is_empty();
+-                let look = if creative_on && !has_look_lut { choice(e, "look") } else { 0 };
++                let input_lut = if basic_on { crate::luts::resolve(cx.project, text(e, "input_lut")) } else { None };
++                let look_lut = if creative_on { crate::luts::resolve(cx.project, text(e, "look_lut")) } else { None };
++                let look_intensity = f(e, "look_intensity", cx) / 100.0;
++                let look = if creative_on && look_lut.is_none() { choice(e, "look") } else { 0 };
+                 let sharpen = if creative_on { f(e, "sharpen", cx) / 100.0 } else { 0.0 };
+ 
+                 let curves_on = on(e, "curves_on");
+@@ -612,8 +675,9 @@ impl FxOp {
+                 };
+ 
+                 let hsl_on = b(e, "hsl_on");
++                let luts_ok = input_lut.as_deref().is_none_or(gpu_lut_ok) && look_lut.as_deref().is_none_or(gpu_lut_ok);
+ 
+-                let gpu_capable = !is_hdr && !has_input_lut && !has_look_lut && look == 0 && sharpen.abs() <= 1e-3 && !has_curves && !has_wheels && !hsl_on;
++                let gpu_capable = !is_hdr && luts_ok && look == 0 && sharpen.abs() <= 1e-3 && !has_curves && !has_wheels && !hsl_on;
+ 
+                 let bf = |id: &str| if basic_on { f(e, id, cx) } else { 0.0 };
+                 let temp = bf("temperature") / 100.0;
+@@ -656,6 +720,9 @@ impl FxOp {
+                     vround,
+                     vfeather,
+                     aspect,
++                    input_lut,
++                    look_lut,
++                    look_intensity,
+                     gpu_capable,
+                 }
+             }
+@@ -706,10 +773,31 @@ impl FxOp {
+             FxOp::AlphaAdjust { opacity, .. } => opacity.is_finite(),
+             FxOp::Vignette { amount, midpoint, roundness, feather, target } => fin(&[*amount, *midpoint, *roundness, *feather]) && fin(target),
+             FxOp::VideoLimiter { max, comp, axis, warning_color, .. } => *axis <= 3 && max.is_finite() && comp.is_finite() && fin(warning_color),
+-            FxOp::Lumetri { gains, exposure, contrast, hl, sh, wh, bl, sat, faded, vib, st, ht, va, vmid, vround, vfeather, aspect, gpu_capable, .. } => {
++            FxOp::Lumetri {
++                gains,
++                exposure,
++                contrast,
++                hl,
++                sh,
++                wh,
++                bl,
++                sat,
++                faded,
++                vib,
++                st,
++                ht,
++                va,
++                vmid,
++                vround,
++                vfeather,
++                aspect,
++                look_intensity,
++                gpu_capable,
++                ..
++            } => {
+                 *gpu_capable
+                     && fin(gains)
+-                    && fin(&[*exposure, *contrast, *hl, *sh, *wh, *bl, *sat, *faded, *vib])
++                    && fin(&[*exposure, *contrast, *hl, *sh, *wh, *bl, *sat, *faded, *vib, *look_intensity])
+                     && fin(st)
+                     && fin(ht)
+                     && fin(&[*va, *vmid, *vround, *vfeather, *aspect])
+@@ -1062,14 +1150,21 @@ impl FxOp {
+                 vround,
+                 vfeather,
+                 aspect,
++                input_lut,
++                look_lut,
++                look_intensity,
+                 ..
+             } => {
+                 let gains = *gains;
+                 let (exposure, contrast, hl, sh, wh, bl, sat) = (*exposure, *contrast, *hl, *sh, *wh, *bl, *sat);
+                 let (creative_on, faded, vib, st, ht) = (*creative_on, *faded, *vib, *st, *ht);
+-                let (vignette_on, va, vmid, vround, vfeather, aspect) = (*vignette_on, *va, *vmid, *vround, *vfeather, *aspect);
++                let (vignette_on, va, vmid, vround, vfeather, aspect, look_k) = (*vignette_on, *va, *vmid, *vround, *vfeather, *aspect, *look_intensity);
+                 let (w, h) = (img.w as f32, img.h as f32);
+                 img.map_rgb(|c, x, y| {
++                    let c = match input_lut {
++                        Some(l) => dec(l.apply(enc(c).map(|q| q.clamp(0.0, 1.0)))),
++                        None => c,
++                    };
+                     // white balance + exposure in linear light
+                     let lin = [c[0] * gains[0] * exposure, c[1] * gains[1] * exposure, c[2] * gains[2] * exposure];
+                     let mut v = enc(lin);
+@@ -1120,13 +1215,36 @@ impl FxOp {
+                         let k = 1.0 + va * 0.2 * e2;
+                         v = v.map(|q| if va < 0.0 { q * k.max(0.0) } else { q + (1.0 - q) * (k - 1.0) });
+                     }
+-                    dec(v)
++                    let out = dec(v);
++                    match look_lut {
++                        Some(l) => {
++                            let ve = enc(out);
++                            let lk = l.apply(ve.map(|q| q.clamp(0.0, 1.0)));
++                            dec([ve[0] + (lk[0] - ve[0]) * look_k, ve[1] + (lk[1] - ve[1]) * look_k, ve[2] + (lk[2] - ve[2]) * look_k])
++                        }
++                        None => out,
++                    }
+                 });
+             }
+         }
+     }
+ }
+ 
++/// Whether `lut` is a pure 3D cube with valid positive finite domain widths (2 ≤ N ≤ 129;
++/// tiled 2D layout is at most 1548 × 1419, fitting inside wgpu's 2048 texture dimension floor).
++fn gpu_lut_ok(lut: &Lut) -> bool {
++    lut.shaper.is_none()
++        && lut.cube.as_ref().is_some_and(|c| {
++            (2..=129).contains(&c.size)
++                && c.data.len() == c.size * c.size * c.size
++                && c.domain_min.iter().chain(&c.domain_max).all(|v| v.is_finite())
++                && (0..3).all(|k| {
++                    let w = c.domain_max[k] - c.domain_min[k];
++                    w > 0.0 && (1.0 / w).is_finite()
++                })
++        })
++}
++
+ /// Horizontal scale of the Color Grading vignette's coordinates for a Roundness of `vround`
+ /// (−1 … 1) on a frame `aspect` wide. At 0 the vignette is an ellipse that follows the
+ /// frame; positive values move it towards a circle (1 = a true circle), negative values
+@@ -1300,4 +1418,126 @@ mod tests {
+         e.params.get_mut("shutter_angle").unwrap().value = ParamValue::Float(360.0);
+         assert!(on_gpu(&e), "the angle counts only with the override");
+     }
++
++    fn grade_cx() -> FxCtx<'static> {
++        FxCtx {
++            t: Tick::ZERO,
++            px_scale: 1.0,
++            mask_scale: 1.0,
++            seconds: 0.0,
++            timecode: "",
++            clip_name: "",
++            project: None,
++            env: None,
++            frame_rate: 25.0,
++            working: filmcraft_color::WorkingSpace::Rec709,
++        }
++    }
++
++    fn graded(params: &[(&str, ParamValue)]) -> EffectInstance {
++        let mut e = find_effect("lumetri").unwrap().instance();
++        for (k, v) in params {
++            e.params.get_mut(*k).unwrap_or_else(|| panic!("no param {k}")).value = v.clone();
++        }
++        e
++    }
++
++    /// A frame of every hue, saturation and level (skin tones included), in linear light.
++    fn swatch(w: usize, h: usize) -> Image {
++        let mut px = Vec::with_capacity(w * h * 4);
++        for y in 0..h {
++            for x in 0..w {
++                let hue = x as f32 / w as f32;
++                let (sat, lum) = ((y % 6) as f32 / 5.0, 0.08 + 0.84 * (y / 6) as f32 / ((h / 6).max(2) - 1) as f32);
++                let c = hsl_to_rgb(hue, sat, lum);
++                let l = dec(c);
++                px.extend_from_slice(&[l[0], l[1], l[2], 1.0]);
++            }
++        }
++        Image { w, h, px }
++    }
++
++    /// The grades the shader can't run reach the GPU as one table, and the table renders what the
++    /// CPU grade renders: HSL Secondary (the Sangeet skin-tone boost), basic corrections, the
++    /// vignette kept as its own step.
++    #[test]
++    fn a_grade_the_shader_cannot_run_goes_to_the_gpu_as_a_table() {
++        let cx = grade_cx();
++        let e = graded(&[
++            ("exposure", ParamValue::Float(0.08)),
++            ("contrast", ParamValue::Float(12.0)),
++            ("saturation", ParamValue::Float(101.4)),
++            ("hsl_on", ParamValue::Bool(true)),
++            ("hsl_hue", ParamValue::Float(25.0)),
++            ("hsl_hue_range", ParamValue::Float(30.0)),
++            ("hsl_sat", ParamValue::Float(66.4)),
++            ("hsl_hue_shift", ParamValue::Float(-8.5)),
++            ("vignette_amount", ParamValue::Float(-1.5)),
++        ]);
++        let (w, h) = (96, 60);
++        assert!(!FxOp::eval(&e, &cx, w, h).is_some_and(|op| op.gpu_ok()), "HSL Secondary is not in the shader");
++        let op = FxOp::eval_gpu(&e, &cx, w, h).expect("the grade as a table");
++        assert!(op.gpu_ok());
++        let mut cpu = swatch(w, h);
++        crate::effects::apply(&mut cpu, &e, &cx);
++        let mut gpu = swatch(w, h);
++        op.apply(&mut gpu);
++        let (mut sum, mut worst) = (0.0f32, 0.0f32);
++        for (a, b) in cpu.px.as_chunks::<4>().0.iter().zip(gpu.px.as_chunks::<4>().0) {
++            let (ea, eb) = (enc([a[0], a[1], a[2]]), enc([b[0], b[1], b[2]]));
++            for k in 0..3 {
++                let d = (ea[k] - eb[k]).abs() * 255.0;
++                sum += d;
++                worst = worst.max(d);
++            }
++        }
++        let mean = sum / (w * h * 3) as f32;
++        assert!(mean < 0.5 && worst < 4.0, "table vs CPU grade: mean {mean:.3}, worst {worst:.2} (8-bit levels)");
++    }
++
++    /// The vignette comes before looks, wheels, curves and HSL. A black corner that the wheels lift
++    /// must stay lifted.
++    #[test]
++    fn what_follows_the_vignette_is_drawn_after_it() {
++        let cx = grade_cx();
++        let strong = ("vignette_amount", ParamValue::Float(-5.0));
++        let curve = ParamValue::Curve(vec![[0.0, 0.1], [0.5, 0.42], [1.0, 0.9]]);
++        for grade in [
++            vec![("wheel_shadows_l", ParamValue::Float(100.0)), ("exposure", ParamValue::Float(0.2))],
++            vec![("curve_luma", curve), ("saturation", ParamValue::Float(70.0))],
++            vec![("look", ParamValue::Choice(4)), ("faded_film", ParamValue::Float(30.0))],
++            vec![("look_lut", ParamValue::Text("builtin:look-teal-orange".into())), ("hsl_on", ParamValue::Bool(true)), ("hsl_hue_shift", ParamValue::Float(20.0))],
++        ] {
++            let e = graded(&[grade.clone(), vec![strong.clone()]].concat());
++            let (w, h) = (96, 60);
++            let op = FxOp::eval_gpu(&e, &cx, w, h).expect("drawn on the GPU");
++            let (mut cpu, mut gpu) = (swatch(w, h), swatch(w, h));
++            crate::effects::apply(&mut cpu, &e, &cx);
++            op.apply(&mut gpu);
++            let mut gaps: Vec<f32> = cpu.px.iter().zip(&gpu.px).map(|(a, b)| (linear_to_srgb(a.clamp(0.0, 1.0)) - linear_to_srgb(b.clamp(0.0, 1.0))).abs() * 255.0).collect();
++            gaps.sort_by(f32::total_cmp);
++            let (mean, most) = (gaps.iter().sum::<f32>() / gaps.len() as f32, gaps[gaps.len() * 99 / 100]);
++            assert!(mean < 0.5 && most < 4.0, "{:?}: mean {mean:.2}, 99 % within {most:.2}", grade[0].0);
++        }
++    }
++
++    /// What a table can't hold stays on the CPU: sharpen and blur need neighbours.
++    #[test]
++    fn a_grade_a_table_cannot_hold_stays_on_the_cpu() {
++        let cx = grade_cx();
++        let sharp = graded(&[("hsl_on", ParamValue::Bool(true)), ("sharpen", ParamValue::Float(40.0))]);
++        assert!(FxOp::eval_gpu(&sharp, &cx, 8, 8).is_none());
++        let blur = graded(&[("hsl_on", ParamValue::Bool(true)), ("hsl_blur", ParamValue::Float(20.0))]);
++        assert!(FxOp::eval_gpu(&blur, &cx, 8, 8).is_none());
++    }
++
++    /// The same grade is sampled once: later frames reuse the table.
++    #[test]
++    fn a_grade_table_is_sampled_once() {
++        let cx = grade_cx();
++        let e = graded(&[("hsl_on", ParamValue::Bool(true)), ("hsl_sat", ParamValue::Float(41.0))]);
++        let a = crate::lumetri_cube::grade_cube(&e, &cx, 9).expect("table");
++        let b = crate::lumetri_cube::grade_cube(&e.clone(), &cx, 9).expect("table");
++        assert!(Arc::ptr_eq(&a, &b));
++    }
+ }
+diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
+index da1239bcd..a766bce0d 100644
+--- a/crates/render/src/lib.rs
++++ b/crates/render/src/lib.rs
+@@ -83,11 +83,15 @@ pub struct RenderOptions {
+     /// Return the image in the sequence's working space (HDR exports, scopes) instead of
+     /// converting it for an SDR monitor. Only matters for HDR / wide-gamut sequences.
+     pub working_output: bool,
++    /// Let the GPU draw a Color Grading grade its shader has no code for (curves, wheels, HSL,
++    /// built-in looks) from a 65³ table of that grade. Close, not exact: for monitors. Off, such a
++    /// grade is drawn on the CPU, which is what an export must do.
++    pub sampled_grades: bool,
+ }
+ 
+ impl Default for RenderOptions {
+     fn default() -> Self {
+-        Self { scale: 1.0, effects: true, depth: 0, captions: false, working_output: false }
++        Self { scale: 1.0, effects: true, depth: 0, captions: false, working_output: false, sampled_grades: false }
+     }
+ }
+ 
+@@ -780,7 +784,7 @@ pub(crate) fn base_layer(
+             media_image(project, seq, item, t, MediaFrame { src: &src, frame: &frame, n }, want)
+         }
+         ItemKind::Sequence(nested) => {
+-            let sub = RenderOptions { scale: want, effects: opts.effects, depth: opts.depth + 1, captions: false, working_output: true };
++            let sub = RenderOptions { scale: want, effects: opts.effects, depth: opts.depth + 1, captions: false, working_output: true, sampled_grades: opts.sampled_grades };
+             match item.multicam_angle(nested) {
+                 // a multi-camera clip shows its angle's track only (nothing for an audio-only angle)
+                 Some(angle) => match nested.angle_video_track_index(angle) {
+diff --git a/crates/render/src/lumetri_cube.rs b/crates/render/src/lumetri_cube.rs
+index 440c24992..2e6f40200 100644
+--- a/crates/render/src/lumetri_cube.rs
++++ b/crates/render/src/lumetri_cube.rs
+@@ -6,7 +6,12 @@
+ //! and sharpen, which depend on the pixel's place or its neighbours, and the HSL Secondary
+ //! denoise and blur) is switched off for the sampling and named in the result.
+ 
+-use filmcraft_color::{ColorPipeline, Lut3d};
++use std::collections::HashMap;
++use std::collections::hash_map::DefaultHasher;
++use std::hash::{Hash, Hasher};
++use std::sync::{Arc, Mutex, OnceLock};
++
++use filmcraft_color::{ColorPipeline, Lut, Lut3d};
+ use filmcraft_project::{EffectInstance, Param, ParamValue, Project};
+ use filmcraft_time::Tick;
+ 
+@@ -117,6 +122,119 @@ pub fn sample_lumetri(
+     Ok(CubeSample { lut: Lut3d { title: title.to_string(), size, domain_min: [0.0; 3], domain_max: [1.0; 3], data }, left_out })
+ }
+ 
++/// The part of a Color Grading effect that runs after its vignette (looks, wheels, curves, HSL
++/// Secondary, sharpen), as an effect of its own.
++pub(crate) fn after_vignette(e: &EffectInstance) -> EffectInstance {
++    let mut e = e.clone();
++    for id in ["basic_on", "vignette_on"] {
++        set(&mut e, id, ParamValue::Bool(false));
++    }
++    for (id, neutral) in [("creative_sat", 100.0), ("vibrance", 0.0), ("faded_film", 0.0)] {
++        set(&mut e, id, ParamValue::Float(neutral));
++    }
++    for id in ["shadow_tint", "highlight_tint"] {
++        set(&mut e, id, ParamValue::Color([0.5, 0.5, 0.5, 1.0]));
++    }
++    e
++}
++
++/// Lattice edge of the tables [`grade_cube`] samples for the GPU compositor. A new grade is sampled
++/// within a frame, also while a control is dragged; 65 would take eight times as long.
++pub const GRADE_CUBE_SIZE: usize = 33;
++
++/// Cached tables, keyed by the grade's evaluated identity (see [`grade_cube`]). Each entry keeps
++/// the LUTs the grade read alive, so their addresses in the key can't be reused while it is here.
++type GradeCache = Mutex<HashMap<u64, (Arc<Lut>, Vec<Arc<Lut>>)>>;
++const GRADE_CACHE_MAX: usize = 512;
++
++fn grade_cache() -> &'static GradeCache {
++    static C: OnceLock<GradeCache> = OnceLock::new();
++    C.get_or_init(Default::default)
++}
++
++/// A Color Grading effect's whole per-pixel grade at `cx.t` as one `size`³ table, for the GPU
++/// compositor (`FxOp::eval_gpu`): the grades the GPU shader can't run (HSL Secondary, curves,
++/// wheels, looks) become a 3D LUT the shader can. The table is the grade's own CPU effect sampled
++/// as in [`sample_lumetri`], so it matches the CPU render within the table's interpolation.
++///
++/// None when a table can't hold the grade: an HDR or wide signal, sharpen, HSL denoise or blur,
++/// or masks. The vignette is left out of the table: the caller keeps it as a separate step.
++pub(crate) fn grade_cube(e: &EffectInstance, cx: &FxCtx, size: usize) -> Option<Arc<Lut>> {
++    if e.effect != "lumetri" || !e.enabled || !e.masks.is_empty() || cx.working.is_hdr() || !(MIN_SIZE..=MAX_SIZE).contains(&size) {
++        return None;
++    }
++    let mut left_out = Vec::new();
++    let flat = tabulable(e, cx.t, &mut left_out);
++    if left_out.iter().any(|n| *n != "Vignette") {
++        return None;
++    }
++    if crate::effects::grade_space(e, cx, "hdr_white").is_hdr() {
++        return None;
++    }
++    // what the grade reads: its parameters (at `t` when any is animated), the LUTs it resolves,
++    // the working space and the table size
++    let on = |id: &str| e.param(id).and_then(|p| p.value.as_bool()).unwrap_or(true);
++    let luts: Vec<Arc<Lut>> = [("basic_on", "input_lut"), ("creative_on", "look_lut")]
++        .iter()
++        .filter(|(sw, _)| on(sw))
++        .filter_map(|(_, id)| crate::luts::resolve(cx.project, crate::effects::text(e, id)))
++        .collect();
++    let mut hs = DefaultHasher::new();
++    format!("{:?}", flat.params).hash(&mut hs);
++    if flat.params.values().any(|p| !p.keyframes.is_empty()) {
++        cx.t.hash(&mut hs);
++    }
++    for l in &luts {
++        (Arc::as_ptr(l) as usize).hash(&mut hs);
++    }
++    format!("{:?}", cx.working).hash(&mut hs);
++    size.hash(&mut hs);
++    let key = hs.finish();
++    if let Some((l, _)) = grade_cache().lock().ok()?.get(&key) {
++        return Some(l.clone());
++    }
++
++    let mut img = Image::new(size, size * size);
++    let n = (size - 1) as f32;
++    for (i, px) in img.px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
++        let (r, g, b) = (i % size, (i / size) % size, i / (size * size));
++        let lin = dec([r as f32 / n, g as f32 / n, b as f32 / n]);
++        px.copy_from_slice(&[lin[0], lin[1], lin[2], 1.0]);
++    }
++    let sx = FxCtx {
++        t: cx.t,
++        px_scale: 1.0,
++        mask_scale: 1.0,
++        seconds: cx.seconds,
++        timecode: "",
++        clip_name: "",
++        project: cx.project,
++        env: None,
++        frame_rate: cx.frame_rate,
++        working: cx.working,
++    };
++    effects::apply(&mut img, &flat, &sx);
++    let mut data = Vec::with_capacity(size * size * size);
++    for p in img.px.as_chunks::<4>().0 {
++        if !p.iter().all(|v| v.is_finite()) {
++            return None;
++        }
++        data.push(enc([p[0], p[1], p[2]]).map(|v| v.clamp(0.0, 1.0)));
++    }
++    let lut = Arc::new(Lut {
++        title: "grade".into(),
++        shaper: None,
++        cube: Some(Lut3d { title: "grade".into(), size, domain_min: [0.0; 3], domain_max: [1.0; 3], data }),
++    });
++    if let Ok(mut c) = grade_cache().lock() {
++        if c.len() >= GRADE_CACHE_MAX {
++            c.clear();
++        }
++        c.insert(key, (lut.clone(), luts));
++    }
++    Some(lut)
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/render/src/plan.rs b/crates/render/src/plan.rs
+index 64130b77b..fc188bb89 100644
+--- a/crates/render/src/plan.rs
++++ b/crates/render/src/plan.rs
+@@ -268,7 +268,7 @@ fn gpu_chain<'a>(project: &Project, item: &'a TrackItem, opts: RenderOptions) ->
+     }
+     let mut chain = Vec::new();
+     for e in item.effects.iter().filter(|e| e.def().is_some_and(|d| !d.intrinsic) && !filmcraft_project::graphic::is_layer(e)) {
+-        if !e.enabled {
++        if !e.enabled || idle_stabilizer(e) {
+             continue;
+         }
+         let masked = e.masks.iter().any(|m| m.mode != filmcraft_project::MaskMode::None);
+@@ -280,11 +280,24 @@ fn gpu_chain<'a>(project: &Project, item: &'a TrackItem, opts: RenderOptions) ->
+     Some(chain)
+ }
+ 
++/// The op that draws `e` on the GPU. With `sampled`, a grade the shader has no code for becomes a
++/// table of itself ([`FxOp::eval_gpu`]); without, it is left to the CPU.
++fn gpu_op(e: &filmcraft_project::EffectInstance, cx: &crate::effects::FxCtx, w: usize, h: usize, sampled: bool) -> Option<FxOp> {
++    if sampled { FxOp::eval_gpu(e, cx, w, h) } else { FxOp::eval(e, cx, w, h).filter(FxOp::gpu_ok) }
++}
++
++/// A Warp Stabilizer that renders the clip unchanged: not stabilised (the button was never pressed,
++/// or a parameter change cleared it) or holding no analysis. Rendering only ever uses a stored
++/// analysis (`vfx::temporal::warp_stabilizer`), so the GPU path can leave such an effect out.
++fn idle_stabilizer(e: &filmcraft_project::EffectInstance) -> bool {
++    e.effect == "warp_stabilizer" && (e.analysis.is_none() || !e.param("stabilize").and_then(|p| p.value.as_bool()).unwrap_or(false))
++}
++
+ /// Plan the frame at timeline `t` for a device that runs `caps`.
+ pub fn plan_frame(project: &Project, seq_id: ItemId, t: Tick, opts: RenderOptions, caps: DeviceCaps, sources: &dyn SourceProvider) -> FramePlan {
+     let Some(seq) = project.sequence(seq_id) else { return FramePlan::Image(crate::Image::new(1, 1)) };
+     let (w, h) = output_size(seq, opts.scale);
+-    if whole_frame_on_cpu(project, seq, t, opts.scale, caps) {
++    if whole_frame_on_cpu(project, seq, t, opts, caps) {
+         return FramePlan::Image(crate::render_sequence(project, seq_id, t, opts, sources));
+     }
+     let mut layers = PlanStack::default();
+@@ -312,14 +325,14 @@ pub fn plan_frame(project: &Project, seq_id: ItemId, t: Tick, opts: RenderOption
+ /// a device that runs `caps`. A GPU renderer gains nothing on such a frame, so a caller with only a
+ /// few of them (the export's pool) can render it on the CPU without taking one.
+ pub fn is_cpu_frame(project: &Project, seq_id: ItemId, t: Tick, opts: RenderOptions, caps: DeviceCaps) -> bool {
+-    project.sequence(seq_id).is_none_or(|seq| whole_frame_on_cpu(project, seq, t, opts.scale, caps))
++    project.sequence(seq_id).is_none_or(|seq| whole_frame_on_cpu(project, seq, t, opts, caps))
+ }
+ 
+ /// The frames [`plan_frame`] does not plan: an HDR / wide-gamut sequence composites and converts
+ /// on the CPU, and so does a frame with an adjustment layer the device (`caps`) can't run or a
+ /// complex transition anywhere at `t` (whole-frame fallback).
+-fn whole_frame_on_cpu(project: &Project, seq: &Sequence, t: Tick, scale: f32, caps: DeviceCaps) -> bool {
+-    !seq.settings.color.is_plain() || !layered_at(project, seq, t, scale, caps)
++fn whole_frame_on_cpu(project: &Project, seq: &Sequence, t: Tick, opts: RenderOptions, caps: DeviceCaps) -> bool {
++    !seq.settings.color.is_plain() || !layered_at(project, seq, t, opts, caps)
+ }
+ 
+ fn is_adjustment(project: &Project, it: &TrackItem) -> bool {
+@@ -332,7 +345,8 @@ fn is_adjustment(project: &Project, it: &TrackItem) -> bool {
+ /// evaluating to an op the GPU runs (at the frame's size, as `adjustment_layer` applies them on the
+ /// CPU). None sends the frame to the CPU. [`layered_at`] and [`push_adjustment`] both ask this, so
+ /// [`is_cpu_frame`] knows which frames plan as one CPU image.
+-fn adjustment_ops(project: &Project, seq: &Sequence, it: &TrackItem, t: Tick, scale: f32, caps: DeviceCaps) -> Option<Vec<FxOp>> {
++fn adjustment_ops(project: &Project, seq: &Sequence, it: &TrackItem, t: Tick, opts: RenderOptions, caps: DeviceCaps) -> Option<Vec<FxOp>> {
++    let RenderOptions { scale, sampled_grades: sampled, .. } = opts;
+     let mt = it.effect_time_at(t);
+     let (op, bl) = crate::opacity_blend(it, mt);
+     let (w, h) = output_size(seq, scale);
+@@ -361,7 +375,7 @@ fn adjustment_ops(project: &Project, seq: &Sequence, it: &TrackItem, t: Tick, sc
+         .filter(|e| e.enabled && e.def().is_some_and(|d| !d.intrinsic))
+         .map(|e| {
+             let gpu = e.masks.iter().all(|m| m.mode == filmcraft_project::MaskMode::None) && crate::gpufx::GPU_EFFECTS.contains(&e.effect.as_str());
+-            if gpu { FxOp::eval(e, &cx, w, h).filter(FxOp::gpu_ok) } else { None }
++            if gpu { gpu_op(e, &cx, w, h, sampled) } else { None }
+         })
+         .collect()
+ }
+@@ -370,7 +384,7 @@ fn adjustment_ops(project: &Project, seq: &Sequence, it: &TrackItem, t: Tick, sc
+ /// runs `caps`: no adjustment layer it can't run ([`adjustment_ops`]) and no transition the
+ /// compositor cannot mix itself is showing (a transition into or out of an adjustment layer counts,
+ /// also on the side of the cut where the other clip is).
+-pub(crate) fn layered_at(project: &Project, seq: &Sequence, t: Tick, scale: f32, caps: DeviceCaps) -> bool {
++pub(crate) fn layered_at(project: &Project, seq: &Sequence, t: Tick, opts: RenderOptions, caps: DeviceCaps) -> bool {
+     let adjustment = |it: &TrackItem| is_adjustment(project, it);
+     for tr in &seq.video_tracks {
+         if !tr.enabled {
+@@ -387,7 +401,7 @@ pub(crate) fn layered_at(project: &Project, seq: &Sequence, t: Tick, scale: f32,
+         if let Some(it) = tr.item_at(t)
+             && it.enabled
+             && adjustment(it)
+-            && adjustment_ops(project, seq, it, t, scale, caps).is_none()
++            && adjustment_ops(project, seq, it, t, opts, caps).is_none()
+         {
+             return false;
+         }
+@@ -399,7 +413,7 @@ pub(crate) fn layered_at(project: &Project, seq: &Sequence, t: Tick, scale: f32,
+ /// [`adjustment_ops`] declines sends the frame to the CPU ([`layered_at`] has declined the frame
+ /// already then).
+ fn push_adjustment(sc: Scene, item: &TrackItem, out: &mut PlanStack) {
+-    match adjustment_ops(sc.project, sc.seq, item, sc.t, sc.opts.scale, sc.caps) {
++    match adjustment_ops(sc.project, sc.seq, item, sc.t, sc.opts, sc.caps) {
+         Some(ops) => out.push_adjust(ops),
+         None => out.cpu_only = true,
+     }
+@@ -496,10 +510,10 @@ fn push_tracks(sc: Scene, layers: &mut PlanStack) {
+ /// they all blend Normal, and the frame must be one that plans as layers in the same colour
+ /// pipeline. An adjustment layer inside it would adjust the outer tracks below too, so it keeps
+ /// the nested sequence on the CPU.
+-fn nest_is_plain(project: &Project, seq: &Sequence, nested: &Sequence, ft: Tick, scale: f32, caps: DeviceCaps) -> bool {
++fn nest_is_plain(project: &Project, seq: &Sequence, nested: &Sequence, ft: Tick, opts: RenderOptions, caps: DeviceCaps) -> bool {
+     nested.settings.color == seq.settings.color
+         && (nested.settings.width, nested.settings.height) == (seq.settings.width, seq.settings.height)
+-        && layered_at(project, nested, ft, scale, caps)
++        && layered_at(project, nested, ft, opts, caps)
+         && !nested.video_tracks.iter().any(|tr| tr.enabled && tr.item_at(ft).is_some_and(|i| i.enabled && is_adjustment(project, i)))
+         && !nested.video_tracks.iter().any(|tr| tr.enabled && tr.transitions.iter().any(|t| t.range().contains(ft) && !simple_transition(&t.effect.effect)))
+         && nested.video_tracks.iter().filter(|tr| tr.enabled).all(|tr| {
+@@ -565,7 +579,7 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
+         && bl == Blend::Normal
+         && extra_opacity * op >= 1.0 - 1e-6
+         && near_identity(&motion_matrix(seq, item, (nested.settings.width, nested.settings.height), Some(nested.settings.par), mt))
+-        && nest_is_plain(project, seq, nested, ft, opts.scale, caps)
++        && nest_is_plain(project, seq, nested, ft, opts, caps)
+     {
+         push_tracks(Scene { seq: nested, t: ft, nest: nest + 1, ..sc }, out);
+         if out.exhausted {
+@@ -638,7 +652,7 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
+                 frame_rate: seq.settings.frame_rate.as_f64(),
+                 working: seq.settings.color.working,
+             };
+-            let ops: Option<Vec<FxOp>> = chain.iter().map(|e| FxOp::eval(e, &cx, lw, lh).filter(FxOp::gpu_ok)).collect();
++            let ops: Option<Vec<FxOp>> = chain.iter().map(|e| gpu_op(e, &cx, lw, lh, opts.sampled_grades)).collect();
+             if let Some(ops) = ops {
+                 let m = Affine::scale(opts.scale as f64, opts.scale as f64)
+                     .then_apply(&motion)
+@@ -817,6 +831,88 @@ fn execute_layers(canvas: &mut crate::Image, layers: &[PlanLayer]) {
+ mod tests {
+     use super::*;
+ 
++    /// A grade the shader has no code for is a table only where the caller allows it: an export
++    /// must keep the exact grade. What the shader runs exactly stays on the GPU either way.
++    #[test]
++    fn a_sampled_grade_is_only_drawn_when_asked_for() {
++        let cx = crate::effects::FxCtx {
++            t: Tick::ZERO,
++            px_scale: 1.0,
++            mask_scale: 1.0,
++            seconds: 0.0,
++            timecode: "",
++            clip_name: "",
++            project: None,
++            env: None,
++            frame_rate: 25.0,
++            working: filmcraft_color::WorkingSpace::Rec709,
++        };
++        let graded = |id: &str, v: filmcraft_project::ParamValue| {
++            let mut e = filmcraft_project::find_effect("lumetri").expect("lumetri").instance();
++            e.params.get_mut(id).expect("param").value = v;
++            e
++        };
++        let wheels = graded("wheel_shadows_l", filmcraft_project::ParamValue::Float(20.0));
++        assert!(gpu_op(&wheels, &cx, 8, 8, false).is_none(), "the exact grade is left to the CPU");
++        assert!(gpu_op(&wheels, &cx, 8, 8, true).is_some(), "a monitor may use the table");
++        let lut = graded("look_lut", filmcraft_project::ParamValue::Text("builtin:look-teal-orange".into()));
++        assert!(gpu_op(&lut, &cx, 8, 8, false).is_some(), "a 3D LUT is exact on the GPU");
++        assert!(!RenderOptions::default().sampled_grades);
++    }
++
++    /// A Warp Stabilizer that renders the clip unchanged doesn't keep the clip off the GPU; one
++    /// with an analysis to apply does.
++    #[test]
++    fn only_an_idle_warp_stabilizer_is_left_out_of_the_gpu_chain() {
++        use filmcraft_media::MediaSource;
++        let g = filmcraft_media::generators::GeneratorSource::new(
++            filmcraft_media::Generator::ColorMatte { color: [0.5, 0.5, 0.5, 1.0] },
++            64,
++            36,
++            filmcraft_time::FrameRate::FPS_24,
++            Tick(filmcraft_time::TICKS_PER_SECOND),
++        );
++        let mut p = Project::new("p");
++        let media = filmcraft_project::MediaClip {
++            media: filmcraft_project::MediaRef::Generator(g.generator.clone()),
++            info: g.info().clone(),
++            interpret: Default::default(),
++            mark_in: None,
++            mark_out: None,
++            markers: vec![],
++            offline: false,
++            proxy: None,
++            proxy_made_from: None,
++            identity: None,
++            last_read: None,
++        };
++        let id = p.add_item("m", filmcraft_project::Label::Iris, ItemKind::Media(Box::new(media)), None);
++        let rate = filmcraft_time::FrameRate::FPS_24;
++        let mut item = p
++            .make_track_item(id, filmcraft_project::TrackKind::Video, Tick::ZERO, filmcraft_time::TimeRange::new(Tick::ZERO, rate.tick_of(24)), rate)
++            .expect("track item");
++        item.effects.push(filmcraft_project::find_effect("warp_stabilizer").expect("warp_stabilizer").instance());
++        item.effects.push(filmcraft_project::find_effect("tint").expect("tint").instance());
++        let opts = RenderOptions::default();
++        let names = |item: &TrackItem| gpu_chain(&p, item, opts).map(|c| c.iter().map(|e| e.effect.clone()).collect::<Vec<_>>());
++        assert_eq!(names(&item), Some(vec!["tint".to_string()]), "never stabilised");
++        let stab = item.effects.iter_mut().find(|e| e.effect == "warp_stabilizer").expect("stabilizer");
++        stab.params.get_mut("stabilize").expect("stabilize").value = filmcraft_project::ParamValue::Bool(true);
++        assert_eq!(names(&item), Some(vec!["tint".to_string()]), "flag set, no analysis stored");
++        let stab = item.effects.iter_mut().find(|e| e.effect == "warp_stabilizer").expect("stabilizer");
++        stab.analysis = Some(filmcraft_project::effect::StabilizerAnalysis {
++            clip: 1,
++            fps: 24.0,
++            width: 64,
++            height: 36,
++            method: filmcraft_project::TrackMethod::PositionScaleRotation,
++            detailed: false,
++            steps: String::new(),
++            identity: 0,
++        });
++        assert_eq!(names(&item), None, "a stabiliser with an analysis to apply keeps the clip on the CPU");
++    }
++
+     #[test]
+     fn quarter_turns_place_a_frame_as_rotated_turns_it() {
+         // 3×2 frame, every pixel distinct

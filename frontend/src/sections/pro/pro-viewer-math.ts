@@ -5,7 +5,7 @@ import type { Sequence } from './engine-types';
 export type Show = 'picture' | 'alpha' | 'red' | 'green' | 'blue';
 export type Quality = 'auto' | 'full' | 'half' | 'quarter' | 'eighth' | 'sixteenth';
 export type Grid = 'none' | 'thirds' | 'cross' | 'golden' | 'diagonals';
-export type Compare = 'off' | 'side' | 'vertical' | 'horizontal';
+export type Compare = 'off' | 'side' | 'vertical' | 'horizontal' | 'grade';
 export type Guide = { axis: 'x' | 'y'; at: number };
 export type Settings = {
   /** 'fit', or shown pixels for each pixel of the sequence. */
@@ -58,6 +58,7 @@ export const COMPARES: [Compare, string][] = [
   ['side', 'Side by side'],
   ['vertical', 'Split left and right'],
   ['horizontal', 'Split top and bottom'],
+  ['grade', 'Before and after the grade'],
 ];
 
 export const DEFAULTS: Settings = {

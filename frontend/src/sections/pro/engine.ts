@@ -168,6 +168,18 @@ export async function run<T = Input>(command: string, input: Input = {}): Promis
     return undefined;
   }
 }
+/** A request of Cutline's own that changes the edit. A refusal is shown to the user. */
+export async function change<T = Input>(method: string, params: Input): Promise<T | undefined> {
+  try {
+    const { result, state } = await ask<{ result: T; state: State }>(method, params);
+    put({ state });
+    await refresh();
+    return result;
+  } catch (e) {
+    notify(plain(errorText(e)), true);
+    return undefined;
+  }
+}
 /** Run several commands as one undo step. If one is refused, none of them happen. */
 export async function group(label: string, steps: { command: string; input?: Input }[]) {
   try {
@@ -234,6 +246,11 @@ export async function seek(time: number) {
     await ask('frame', { seconds: next, scale }).catch(() => {});
   }
   seeking = false;
+}
+/** Show the edit without its grades on the first side of the monitor, up to `at` of 0 to 1. */
+export async function showBefore(at?: number) {
+  await ask('before', { at }).catch(() => {});
+  if (!snapshot.playing) await seek(playhead);
 }
 /** The size to draw while playing, when it is not the size of the still picture. */
 let playScale: number | undefined;

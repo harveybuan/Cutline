@@ -3,9 +3,15 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-/// What a picture was drawn from: the revision, sequence, moment, scale, and whether it leaves
-/// YouTube videos out and is a draft.
-pub type Key = (u64, u64, i64, u32, (bool, bool));
+/// What a picture was drawn from: the revision, sequence, moment, scale, whether it leaves YouTube
+/// videos out, is a draft and has its grades from a table, and where it is split from the edit without its grades.
+pub type Key = (u64, u64, i64, u32, (bool, bool, bool, Option<Split>));
+/// Ten-thousandths from the left, or from the top when `across` is false.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Split {
+    pub at: u16,
+    pub across: bool,
+}
 #[derive(Clone)]
 pub struct Picture {
     pub width: usize,
@@ -64,7 +70,7 @@ mod tests {
     use super::*;
 
     fn key(revision: u64, at: i64) -> Key {
-        (revision, 1, at, 0, (false, false))
+        (revision, 1, at, 0, (false, false, false, None))
     }
     fn picture() -> Picture {
         Picture {

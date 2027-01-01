@@ -158,7 +158,7 @@ pub fn still(view: &View, at: Tick, width: usize) -> Result<Value, String> {
         .settings
         .width;
     let scale = (width as f32 / full.max(1) as f32).clamp(0.05, 1.);
-    let (w, h, rgba) = crate::screen::draw(None, view, at, scale, &sources_of(view));
+    let (w, h, rgba) = crate::screen::draw(None, view, at, scale, false, &sources_of(view));
     jpeg(
         w,
         h,
@@ -167,7 +167,7 @@ pub fn still(view: &View, at: Tick, width: usize) -> Result<Value, String> {
             .collect(),
     )
 }
-fn jpeg(w: usize, h: usize, rgb: Vec<u8>) -> Result<Value, String> {
+pub fn jpeg(w: usize, h: usize, rgb: Vec<u8>) -> Result<Value, String> {
     let picture =
         RgbImage::from_raw(w as u32, h as u32, rgb).ok_or("The picture is incomplete.")?;
     let mut file = std::io::Cursor::new(Vec::new());
@@ -179,7 +179,7 @@ fn jpeg(w: usize, h: usize, rgb: Vec<u8>) -> Result<Value, String> {
     let data = base64::engine::general_purpose::STANDARD.encode(file.into_inner());
     Ok(json!({"width": w, "height": h, "url": format!("data:image/jpeg;base64,{data}")}))
 }
-fn srgb(x: f32) -> u8 {
+pub fn srgb(x: f32) -> u8 {
     let x = x.clamp(0., 1.);
     let y = if x <= 0.003_130_8 {
         12.92 * x

@@ -8,6 +8,11 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 - **Updates from inside the app**: Cutline looks for a newer version about once a day and says so. **Update** downloads it, checks its signature, replaces the app and starts it again, and waits while anything could be lost. It can be switched off in Settings. Copies built without the release key only point to Releases.
 - Version tags make a signed draft release on GitHub, and `scripts/version.sh --check` keeps the version numbers in step.
+- **Look library** in the Colour panel: LUTs from Premiere Pro, Final Cut Pro, DaVinci Resolve and your own folders, twelve looks of Cutline's own, camera conversions and grades you saved, each shown on the picture under the playhead. One click puts a look on every chosen clip. Reads `.cube`, `.3dl`, Adobe's `.look`, and CDL files.
+- **Before and after the grade**: a line across the monitor that you can drag, also while playing.
+- **Saved grades** go with you to every project, LUTs included.
+- **Log footage is noticed**, with the camera conversions one click away.
+- **Agents can grade with your looks**: two new tools, `list_looks` and `apply_look`.
 - **Live clips**: watch Twitch or a YouTube live stream on the stage, record it, and cut clips while it goes on. A small model on your Mac recognises laughter, cheering, shouting and more; Cutline marks those moments and jumps in sound or chat, cuts in a pause or on the beat, and can save strong ones by itself over the whole stream. It goes on when a stream breaks off. Needs Streamlink.
 - **Know what is said in a live stream**: turn on speech to text and every moment quotes the words at its peak. Agents can read what was said, to choose, cut and name clips better. It runs on your Mac with a Whisper model that you download once.
 - **An agent that watches live**: one click starts Claude Code, Codex or OpenCode on the recording, with seven new tools to wait for moments, listen, look, read chat and speech, and save clips. A part in which nothing happens is not saved.
@@ -17,6 +22,7 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ### Changed
 
+- **Graded clips play smoothly.** LUTs, curves, wheels and HSL are drawn by the graphics chip: on an M4, 1080p with two LUTs takes about 16 ms a picture instead of 94. Exports are the same as before.
 - On a Mac whose video hardware can encode HEVC, live recordings are compressed while they are recorded; a 1080p60 stream took less than half the room. Past 20 GB, or half of the free space, the oldest part is dropped, down to the last two minutes. Saved clips are encoded with a ceiling on their bit rate.
 - Agents may ask a few seconds past what is recorded: the range is shortened instead of refused.
 - The panels on the right stay open beside the terminal when the window has room for them.

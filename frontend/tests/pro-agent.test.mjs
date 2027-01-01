@@ -68,3 +68,18 @@ test('a search ranks commands that match every word first', () => {
     []
   );
 });
+
+test('the tools for looks are on the list, and agents get no other way into the library', () => {
+  const tools = JSON.parse(readFileSync('../src-tauri/src/modules/agents/tools.json', 'utf8'));
+  const named = (name) => tools.find((t) => t.name === name)?.inputSchema;
+  assert.deepEqual(named('apply_look').required, ['look', 'clips']);
+  assert.ok(named('list_looks'));
+  // A tool takes the id of a look and never a file or a folder.
+  const given = Object.keys({
+    ...named('apply_look').properties,
+    ...named('list_looks').properties,
+  });
+  assert.deepEqual(given.sort(), ['clips', 'look', 'slot', 'strength', 'words']);
+  for (const id of ['library.folder', 'library.apply', 'grade.save', 'grade.remove', 'lut.import'])
+    assert.ok(refusal(id), id);
+});

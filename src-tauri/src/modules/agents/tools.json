@@ -240,7 +240,16 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["funny", "joke", "hype", "fail", "shock", "rage", "sweet", "story"],
+          "enum": [
+            "funny",
+            "joke",
+            "hype",
+            "fail",
+            "shock",
+            "rage",
+            "sweet",
+            "story"
+          ],
           "description": "What kind of moment it is."
         },
         "why": {
@@ -948,6 +957,67 @@
       },
       "required": [
         "time"
+      ]
+    }
+  },
+  {
+    "name": "list_looks",
+    "description": "The looks the user can put on clips in the full editor: LUTs from their other programs and folders, Cutline's own looks, camera conversions and grades they saved. Pass words to search, for example 'teal', 'film', 'black and white' or 'night'. slot camera lists the tables that turn log footage into a normal picture; use one of those first when footage is grey and flat.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "string",
+          "description": "All of them must be in the name or folder. With words, both kinds are searched."
+        },
+        "slot": {
+          "type": "string",
+          "enum": [
+            "look",
+            "camera"
+          ],
+          "description": "Default look"
+        }
+      }
+    }
+  },
+  {
+    "name": "apply_look",
+    "description": "Put a look from list_looks on clips, as one undo step. It replaces the look they have and keeps the rest of the grade; a grade the user saved replaces all colour work. Check the result with look_at_edit, and lower strength when it is too much. Fine work such as curves and wheels is done with run_commands on the effect lumetri.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "look": {
+          "type": "string",
+          "description": "The id from list_looks"
+        },
+        "clips": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "integer"
+          },
+          "description": "Ids of clips with a picture, from get_full_edit"
+        },
+        "strength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "Per cent, default 100. Only for looks."
+        },
+        "slot": {
+          "type": "string",
+          "enum": [
+            "look",
+            "camera"
+          ],
+          "description": "Leave out to use it as what it is"
+        }
+      },
+      "required": [
+        "look",
+        "clips"
       ]
     }
   }

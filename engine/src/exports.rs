@@ -129,6 +129,12 @@ pub fn check(s: &mut Session, command: &str, input: &Value) -> Result<(), String
             return Err("A YouTube video shares its file with another clip. Remove one of the two in the project first.".into());
         }
     }
+    if command == "lut.remove"
+        && let Some(id) = input["id"].as_str()
+        && crate::looks::in_use(&s.project, id)
+    {
+        return Err("Other clips still use this LUT.".into());
+    }
     // It would put the edit that is open away without saving it.
     if command.starts_with("file.import") && input["replace"] == true {
         return Err("Open projects from Cutline's own list.".into());

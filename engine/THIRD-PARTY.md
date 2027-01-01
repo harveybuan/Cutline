@@ -1,7 +1,8 @@
 # What the editing engine is made of
 
 Cutline's editing engine is built on [FilmCraft](https://github.com/storytold/filmcraft) by the ArtCraft Team and the
-FilmCraft contributors, used under the MIT licence in `LICENSE-FILMCRAFT`. FilmCraft's name and logos are not part of
+FilmCraft contributors, used under the MIT licence in `LICENSE-FILMCRAFT`, with the changes listed in
+[`patches`](patches/README.md). FilmCraft's name and logos are not part of
 Cutline. The fonts built into it (Inter, Noto Serif, JetBrains Mono) are under the SIL Open Font License 1.1.
 
 This list is made by `scripts/licenses.py` from the engine's lock file. 526 packages.

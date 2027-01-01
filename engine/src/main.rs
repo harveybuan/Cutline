@@ -5,6 +5,7 @@ mod adopt;
 mod exports;
 mod kept;
 mod lanes;
+mod looks;
 mod media;
 mod microphone;
 mod pack;
@@ -198,6 +199,10 @@ fn main() {
             engine.look(method, &request);
             continue;
         }
+        if looks::LOOKS.contains(&method) {
+            engine.library(method, &request);
+            continue;
+        }
         // Takes seconds and needs nothing of the edit, so it must not hold it up. One after the
         // other, as each uses every core.
         if method == "words" {
@@ -301,6 +306,7 @@ fn steady(method: &str, params: &Value) -> bool {
             .any(|c| Some(c.id) == params["command"].as_str() && !c.journal),
         _ => [
             "frame", "play", "pause", "state", "commands", "clip", "outputs", "length", "system",
+            "before",
         ]
         .contains(&method),
     }
@@ -343,6 +349,13 @@ impl Engine {
             }
             media::picture(&view, item, at, width)
         });
+        self.readers.add(Job { id, work });
+    }
+    /// Hundreds of files may have to be read for the library, so it never holds up an edit.
+    fn library(&self, method: &str, request: &Value) {
+        let view = View::of(&hold(&self.session));
+        let (method, request, id) = (method.to_owned(), request.clone(), request["id"].clone());
+        let work = Box::new(move || looks::look(&method, view.as_ref(), &request["params"]));
         self.readers.add(Job { id, work });
     }
     /// Playback and recording belong together, so whatever ends one ends the other.
@@ -537,6 +550,25 @@ impl Engine {
                 })?;
                 made["url"] = json!(format!("data:image/png;base64,{data}"));
                 Ok(made)
+            }
+            "library.apply" => {
+                let chosen = looks::choose(params)?;
+                let mut s = hold(&self.session);
+                let result = looks::apply(&mut s, &chosen)?;
+                tell(&mut s);
+                Ok(json!({"result": result, "state": summary(&s)}))
+            }
+
+            // The edit without its grades on one side of the monitor. No number turns it off.
+            "before" => {
+                let at = params["at"].as_f64().filter(|n| n.is_finite());
+                let split = at.map(|at| kept::Split {
+                    at: (at.clamp(0., 1.) * 10_000.).round() as u16,
+                    across: params["across"].as_bool().unwrap_or(true),
+                });
+                let mut before = self.screen.before.lock();
+                **before.as_mut().map_err(|e| e.to_string())? = split;
+                Ok(Value::Null)
             }
             // Everything said in one file, whether the edit uses it or not.
             "transcript" => {
