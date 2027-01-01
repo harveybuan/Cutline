@@ -194,8 +194,9 @@ export function ClipMenu({
   const into: [string, () => unknown][] = [
     ['Make shapes…', () => turnInto('shapes')],
     ['Rasterize…', () => turnInto('film')],
+    ['Upscale…', () => turnInto('larger')],
     ...(kept !== undefined && kept === pictured
-      ? [['Bring back editable version', () => turnInto('back')] as [string, () => unknown]]
+      ? [['Bring back original', () => turnInto('back')] as [string, () => unknown]]
       : []),
   ];
   const items: ([string, () => unknown] | null)[] = [

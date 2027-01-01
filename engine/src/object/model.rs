@@ -71,15 +71,26 @@ macro_rules! part {
         ]
     };
 }
-const PARTS: [(&str, [(&str, &[u8]); 3]); 5] = [
+const PARTS: [(&str, [(&str, &[u8]); 3]); 6] = [
     ("see", part!("edgetam", "see")),
     ("mark", part!("edgetam", "mark")),
     ("remember", part!("edgetam", "remember")),
     ("recall", part!("edgetam", "recall")),
     ("subjects", part!("yolox", "subjects")),
+    ("large", part!("span", "large")),
 ];
+/// A side of the square tile that is made twice as large at once.
+pub const TILE: usize = 512;
 
 unsafe extern "C" {
+    fn cutline_large_open(path: *const c_char, why: *mut c_char, room: usize) -> *mut c_void;
+    fn cutline_large_make(
+        model: *mut c_void,
+        tile: *const u16,
+        large: *mut u16,
+        why: *mut c_char,
+        room: usize,
+    ) -> c_int;
     fn cutline_subjects_open(path: *const c_char, why: *mut c_char, room: usize) -> *mut c_void;
     fn cutline_subjects_find(
         model: *mut c_void,
@@ -393,6 +404,31 @@ impl Open {
         Ok(Step { grid, there })
     }
 }
+/// Makes tiles twice as large.
+struct Larger(*mut c_void);
+impl Larger {
+    fn at(folder: &Path) -> Result<Self, String> {
+        let [path] = Open::ready(folder, ["large"])?;
+        // SAFETY: a path that ends in zero and lives through the call.
+        let model = told(|why, room| unsafe {
+            let model = cutline_large_open(path.as_ptr(), why, room);
+            (!model.is_null()).then_some(model)
+        })?;
+        Ok(Self(model))
+    }
+    fn make(&mut self, tile: &[u16]) -> Result<Vec<u16>, String> {
+        if tile.len() != 3 * TILE * TILE {
+            return Err("The picture has another size.".into());
+        }
+        let mut large = vec![0u16; 3 * 4 * TILE * TILE];
+        // SAFETY: the model is open, and both lengths are those the other side reads and writes.
+        told(|why, room| unsafe {
+            let (from, to) = (tile.as_ptr(), large.as_mut_ptr());
+            (cutline_large_make(self.0, from, to, why, room) != 0).then_some(())
+        })?;
+        Ok(large)
+    }
+}
 /// The detector, which is opened by itself: it is there before anything was clicked.
 struct Finder(*mut c_void);
 impl Finder {
@@ -492,8 +528,8 @@ fn receive(from: &mut impl BufRead) -> Option<(Value, Vec<u8>)> {
     }
     let head: Value = serde_json::from_str(&line).ok()?;
     let size = head["bytes"].as_u64().unwrap_or(0) as usize;
-    // A picture is the largest thing that is sent.
-    if size > SIDE * SIDE * 4 + CELLS * 4 {
+    // A large tile is the largest thing that is sent.
+    if size > 3 * 4 * TILE * TILE * 2 {
         return None;
     }
     let mut bytes = vec![0; size];
@@ -508,10 +544,21 @@ fn to_numbers(bytes: &[u8]) -> Vec<f32> {
     four.map(|b| f32::from_le_bytes(*b)).collect()
 }
 
+fn short_bytes(numbers: &[u16]) -> Vec<u8> {
+    let mut bytes = vec![0; numbers.len() * 2];
+    let to = bytes.as_chunks_mut::<2>().0.iter_mut();
+    to.zip(numbers).for_each(|(b, n)| *b = n.to_le_bytes());
+    bytes
+}
+fn short_numbers(bytes: &[u8]) -> Vec<u16> {
+    let two = bytes.as_chunks::<2>().0.iter();
+    two.map(|b| u16::from_le_bytes(*b)).collect()
+}
+
 /// The whole life of the second program.
 pub fn serve(folder: &Path) {
     let (mut from, mut to) = (BufReader::new(std::io::stdin()), std::io::stdout());
-    let (mut model, mut finder) = (None, None);
+    let (mut model, mut finder, mut larger) = (None, None, None);
     // While something is followed the other program may pause for long, and the memories are only
     // here. It closes the pipe when it is done.
     let rest = |model: &Option<Open>| match model {
@@ -535,6 +582,14 @@ pub fn serve(folder: &Path) {
                 let found = finder.find(&bytes, part)?;
                 let found: Vec<Value> = found.iter().map(Subject::json).collect();
                 return Ok((json!({"subjects": found}), Vec::new()));
+            }
+            if head["do"] == "large" {
+                let larger = match &mut larger {
+                    Some(larger) => larger,
+                    none => none.insert(Larger::at(folder)?),
+                };
+                let large = larger.make(&short_numbers(&bytes))?;
+                return Ok((json!({}), short_bytes(&large)));
             }
             let model = match &mut model {
                 Some(model) => model,
@@ -725,6 +780,18 @@ impl Model {
     /// The people and things in a picture that fills these parts of a square of `subjects::SIDE`.
     pub fn subjects(&mut self, picture: &[u8], part: [f32; 2]) -> Result<Vec<Subject>, String> {
         self.twice(|running| running.subjects(picture, part))
+    }
+    /// A tile of red, green and blue one after the other, twice as large.
+    pub fn large(&mut self, tile: &[u16]) -> Result<Vec<u16>, String> {
+        let bytes = short_bytes(tile);
+        self.twice(|running| {
+            let (_, large) = running.ask(json!({"do": "large"}), &bytes)?;
+            let large = short_numbers(&large);
+            match large.len() == 3 * 4 * TILE * TILE {
+                true => Ok(large),
+                false => Err(Failed::Gone),
+            }
+        })
     }
     /// Begins to follow what the mask covers in this picture, 0 to 1 for each cell of the grid.
     pub fn start(&mut self, picture: &[u8], mask: &[f32]) -> Result<(), String> {

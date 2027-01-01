@@ -18,6 +18,7 @@ mod screen;
 mod shapes;
 mod shuttle;
 mod speech;
+mod upscale;
 mod versions;
 mod wire;
 mod youtube;
@@ -272,6 +273,10 @@ fn main() {
             let _ = shape.send((method.to_owned(), id, params));
             continue;
         }
+        if method == "upscale.look" {
+            engine.larger(&request);
+            continue;
+        }
         if looks::LOOKS.contains(&method) {
             engine.library(method, &request);
             continue;
@@ -294,7 +299,29 @@ fn main() {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .abandon();
+    stop_jobs(&engine.session);
     hold(&engine.session).shutdown();
+}
+/// Films that are not finished take their files away when they are stopped. The app waits two
+/// seconds for the engine to leave.
+fn stop_jobs(session: &Mutex<Session>) {
+    let running: Vec<_> = hold(session)
+        .jobs
+        .iter()
+        .map(|job| job.progress.clone())
+        .filter(|job| !job.finished.load(Ordering::Acquire))
+        .collect();
+    for job in &running {
+        job.cancel.store(true, Ordering::Release);
+    }
+    let begun = std::time::Instant::now();
+    while begun.elapsed() < Duration::from_millis(1500)
+        && running
+            .iter()
+            .any(|job| !job.finished.load(Ordering::Acquire))
+    {
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 fn reply(id: &Value, result: Result<Value, String>) {
@@ -317,6 +344,7 @@ fn background(
             std::thread::sleep(Duration::from_millis(120));
             media::tidy();
             object::tidy();
+            upscale::tidy();
             let mut s = hold(&session);
             s.poll_persistence();
             // Whatever stopped playback, the microphone must not go on listening. A take that
@@ -351,6 +379,7 @@ fn background(
     });
 }
 fn tell(session: &mut Session) {
+    upscale::keep_sizes(session);
     for event in session.drain_events() {
         if let Event::Toast { message, error } = event {
             wire::json(&json!({"event": "notice", "error": error, "message": message}));
@@ -432,6 +461,16 @@ impl Engine {
         let work = Box::new(move || looks::look(&method, view.as_ref(), &request["params"]));
         self.readers.add(Job { id, work });
     }
+    /// The model takes up to some seconds for a picture.
+    fn larger(&self, request: &Value) {
+        let view = View::of(&hold(&self.session));
+        let (request, id) = (request.clone(), request["id"].clone());
+        let work = Box::new(move || {
+            let view = view.ok_or("There is no sequence yet.")?;
+            upscale::look(&view, &request["params"])
+        });
+        self.readers.add(Job { id, work });
+    }
     /// Playback and recording belong together, so whatever ends one ends the other.
     fn halt(&mut self) {
         self.player.stop();
@@ -455,7 +494,15 @@ impl Engine {
                 }
                 let mut s = hold(&self.session);
                 exports::check(&mut s, id, &input)?;
-                let result = s.execute(id, input).map_err(|e| e.to_string())?;
+                let result = if upscale::links(&s, id) {
+                    s.edit_group("Link Media", |s| {
+                        let result = s.execute(id, input)?;
+                        upscale::linked(s).map(|()| result)
+                    })
+                } else {
+                    s.execute(id, input)
+                };
+                let result = result.map_err(|e| e.to_string())?;
                 tell(&mut s);
                 Ok(json!({"result": result, "state": summary(&s)}))
             }
@@ -486,7 +533,11 @@ impl Engine {
                                 // sequence. A refusal takes back what the steps before it did.
                                 exports::check(s, id, input)
                                     .map_err(filmcraft_engine::EngineError::Other)?;
-                                s.execute(id, input.clone())
+                                let done = s.execute(id, input.clone())?;
+                                if upscale::links(s, id) {
+                                    upscale::linked(s)?;
+                                }
+                                Ok(done)
                             })
                             .collect::<Result<Vec<_>, _>>()
                     })
@@ -536,7 +587,8 @@ impl Engine {
                 let size =
                     size.map(|(w, h)| json!({"width": w, "height": h, "par": wide.unwrap_or(1.)}));
                 let kept = s.project.item(item.item);
-                let kept = kept.is_some_and(|i| i.metadata.contains_key(kept_clip::ORIGINAL));
+                let kept = kept.is_some_and(|i| i.metadata.contains_key(kept_clip::ORIGINAL))
+                    || upscale::is_larger(&s, item.id);
                 Ok(
                     json!({"track": track.0, "clip": item, "now": now, "mediaTime": time.0, "kept": kept, "size": size}),
                 )
@@ -652,9 +704,17 @@ impl Engine {
             }
 
             "raster.start" => rasterize::start(&self.session, params),
+            "upscale.start" => upscale::start(&self.session, params),
+            "upscale.pause" => upscale::pause(params),
             "clip.restore" => {
                 let mut s = hold(&self.session);
-                let result = kept_clip::restore(&mut s, params)?;
+                let clip = params["clip"].as_u64().ok_or("clip is required.")?;
+                let clip = filmcraft_project::ClipId(clip);
+                let result = if upscale::is_larger(&s, clip) {
+                    upscale::restore(&mut s, clip)?
+                } else {
+                    kept_clip::restore(&mut s, params)?
+                };
                 tell(&mut s);
                 Ok(json!({"result": result, "state": summary(&s)}))
             }

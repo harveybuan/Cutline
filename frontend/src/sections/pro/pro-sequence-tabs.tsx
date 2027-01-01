@@ -11,6 +11,7 @@ import MenuItem from '@mui/material/MenuItem';
 
 import { entriesOf } from './pro-tree';
 import { useEngine } from './engine';
+import { RunningJob } from './pro-running';
 import { Tool } from '../editor/editor-controls';
 import { send, useQuery, perform } from './pro-fields';
 
@@ -91,6 +92,7 @@ export function SequenceTabs() {
           onClick={() => setAnchor(holder.current!)}
         />
       </span>
+      <RunningJob />
       {anchor && (
         <Menu open anchorEl={anchor} onClose={() => setAnchor(undefined)}>
           <MenuItem

@@ -33,6 +33,7 @@ craft-asr = { git = "https://github.com/storytold/craft-libs", rev = "52b9746cbc
 # Turns pictures into shapes.
 craft-trace = { path = "craft-trace" }
 kurbo = "0.13"
+rayon = "1"
 filmcraft-color = { path = "filmcraft/crates/color" }
 filmcraft-geom = { path = "filmcraft/crates/geom" }
 filmcraft-time = { path = "filmcraft/crates/time" }

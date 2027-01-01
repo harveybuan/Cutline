@@ -243,6 +243,7 @@ fn marks_video(input: &Value) -> bool {
         crate::youtube::VIDEO,
         crate::youtube::SHIFT,
         "Cutline Source",
+        crate::upscale::MARKS[0],
     ];
     let named = input["field"].as_str().into_iter();
     let fields = input["fields"].as_object().into_iter().flatten();

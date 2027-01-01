@@ -58,8 +58,9 @@ def host(cmd, a):
         act = a['action']
         if act == 'list': return [{'Id': k, 'Name': v['Name'], 'Updated': 0} for k, v in state['projects'].items()]
         if act == 'save': state['projects'][a['id']] = a['doc']; return None
-        if act == 'open': return {'Project': state['projects'][a['id']], 'Paths': state.get('paths', {})}
+        if act == 'open': return state['projects'][a['id']]
         return []
+    if cmd == 'check_originals': return {'Paths': state.get('paths', {}), 'Previews': {}}
     # What the check wants the file windows to answer, and which project is there at the start.
     if cmd == 'test_setup': state.update(a); return None
     return None

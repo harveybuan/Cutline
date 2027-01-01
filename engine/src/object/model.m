@@ -238,6 +238,65 @@ int cutline_object_recall(void *handle, const float *memories, const float *poin
 }
 
 /// The detector of people and things. It is exact on the graphics chip, and a little off on the Neural Engine.
+/// The network that makes a tile of LARGE_TILE points twice as large.
+enum { LARGE_TILE = 512 };
+void *cutline_large_open(const char *path, char *why, size_t room) {
+    @autoreleasepool {
+        NSError *error = nil;
+        MLModelConfiguration *how = [MLModelConfiguration new];
+        // Three times as fast on the Neural Engine, and right there to a quarter of a step of 255.
+        how.computeUnits = MLComputeUnitsAll;
+        MLModel *model = [MLModel modelWithContentsOfURL:[NSURL fileURLWithPath:@(path)] configuration:how error:&error];
+        if (model) return (void *)CFBridgingRetain(model);
+        say(error, @"The model could not be opened.", why, room);
+        return NULL;
+    }
+}
+/// Red, green and blue one after the other, 65535 for all there is, in and out.
+int cutline_large_make(void *handle, const uint16_t *tile, uint16_t *large, char *why, size_t room) {
+    @autoreleasepool {
+        MLModel *model = (__bridge MLModel *)handle;
+        NSError *error = nil;
+        MLMultiArray *in = [[MLMultiArray alloc] initWithShape:@[@1, @3, @(LARGE_TILE), @(LARGE_TILE)] dataType:MLMultiArrayDataTypeFloat16 error:&error];
+        if (!in) {
+            say(error, @"There is no memory for the picture.", why, room);
+            return 0;
+        }
+        [in getMutableBytesWithHandler:^(void *bytes, NSInteger size, NSArray<NSNumber *> *strides) {
+            for (size_t c = 0; c < 3; c++) for (size_t y = 0; y < LARGE_TILE; y++) {
+                const uint16_t *from = tile + (c * LARGE_TILE + y) * LARGE_TILE;
+                __fp16 *to = (__fp16 *)bytes + c * strides[1].unsignedIntegerValue + y * strides[2].unsignedIntegerValue;
+                for (size_t x = 0; x < LARGE_TILE; x++) to[x] = (__fp16)(from[x] / 65535.f);
+            }
+        }];
+        id<MLFeatureProvider> asked = [[MLDictionaryFeatureProvider alloc] initWithDictionary:@{@"picture": [MLFeatureValue featureValueWithMultiArray:in]} error:&error];
+        MLMultiArray *out = asked ? [[model predictionFromFeatures:asked error:&error] featureValueForName:@"large"].multiArrayValue : nil;
+        enum { WIDE = LARGE_TILE * 2 };
+        if (!out || out.dataType != MLMultiArrayDataTypeFloat16 || out.count != 3 * WIDE * WIDE || out.strides[3].integerValue != 1) {
+            say(error, @"The model gave no answer.", why, room);
+            return 0;
+        }
+        __block BOOL sound = YES;
+        NSArray<NSNumber *> *strides = out.strides;
+        [out getBytesWithHandler:^(const void *bytes, NSInteger size) {
+            for (size_t c = 0; c < 3; c++) for (size_t y = 0; y < WIDE; y++) {
+                const __fp16 *from = (const __fp16 *)bytes + c * strides[1].unsignedIntegerValue + y * strides[2].unsignedIntegerValue;
+                uint16_t *to = large + (c * WIDE + y) * WIDE;
+                float all = 0;
+                for (size_t x = 0; x < WIDE; x++) {
+                    float v = from[x];
+                    all += v;
+                    to[x] = (uint16_t)(fminf(fmaxf(v, 0), 1) * 65535.f + .5f);
+                }
+                if (!isfinite(all)) sound = NO;
+            }
+        }];
+        if (sound) return 1;
+        say(nil, @"The model gave no answer.", why, room);
+        return 0;
+    }
+}
+
 void *cutline_subjects_open(const char *path, char *why, size_t room) {
     @autoreleasepool {
         NSError *error = nil;
