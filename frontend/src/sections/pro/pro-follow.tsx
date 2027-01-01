@@ -16,6 +16,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 
 import { Icon } from 'src/ui/icon';
 
+import { PauseJob } from './pro-job-pause';
 import { ticks } from './engine-types';
 import { Tool } from '../editor/editor-controls';
 import { errorText } from '../studio/studio-api';
@@ -54,6 +55,7 @@ export function JobRow({
         <Typography variant="caption" noWrap sx={{ flex: 1 }}>
           {job.label}
         </Typography>
+        <PauseJob job={job} />
         <Button
           size="small"
           color="inherit"

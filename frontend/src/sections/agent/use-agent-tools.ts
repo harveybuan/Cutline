@@ -165,6 +165,7 @@ const FULL = [
   'attach_to_object',
   'vectorize',
   'rasterize',
+  'upscale_clip',
   'restore_editable',
 ];
 /** Tools that do not touch the simple edit, so they work the same in both editors. */

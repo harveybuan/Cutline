@@ -69,7 +69,7 @@ The model is [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta, and
 
 ## Shapes and films
 
-Both are in the menu of a clip, under **Clip** and in the search.
+They are in the menu of a clip, under **Clip** and in the search, and so is **Upscale…** below.
 
 **Make shapes…** turns the picture of a clip into shapes that stay sharp at any size, with its effects and masks in them.
 
@@ -86,9 +86,25 @@ Both are in the menu of a clip, under **Clip** and in the search.
 - The film is a ProRes 4444 file in the folder `Rasterized` beside the edit: about 250 MB for ten seconds at 1080p. Cutline never deletes it.
 - An adjustment layer, or an effect that looks at another track, needs the clips below it. Nest them first and rasterize the nest.
 
-**Bring back editable version** undoes either of them at any later time, also for a part of the clip, and keeps place, length and cuts. If the clip was changed otherwise since, it asks first. Until then the original waits in the bin **Editable versions**. Delete it there, and it cannot come back.
+**Bring back original** undoes either of them at any later time, also for a part of the clip, and keeps place, length and cuts. If the clip was changed otherwise since, it asks first. Until then the original waits in the bin **Editable versions**. Delete it there, and it cannot come back.
 
 The shapes are made by [craft-trace](https://github.com/storytold/craft-libs), under the MIT or Apache License 2.0. It is no AI model and needs no download.
+
+## Upscaling
+
+**Upscale…** makes the picture of a video or picture 2 or 4 times as large, for zooming in or for an edit that is larger than the file.
+
+- **AI** finds detail with a small model and removes the blocks and ripples of strong compression. **Fast** only makes edges steeper, without halos. Drag the line to compare a part before and after, click the small picture for another part, and lower **Strength** when it is too much.
+- Nothing else about the clip changes. For the edit the picture is as large as before and only has more in it, so place, effects, masks and keyframes fit, also when you change them later. The sound is not touched.
+- What the clip shows is made, and a second on each side, so it can still be trimmed a little. Without effects and in the colours of the file: log and HDR footage stays what it is.
+- The window says how long it takes and how much room. On an M4 it is about 4 pictures a second from 720p to 1440p with AI and 10 without, and about 1 a second for 4 times as large. Go on editing meanwhile; **Pause** frees the Mac for a while, **Stop** leaves everything as it was.
+- The new file is ProRes 422 (4444 with transparency, PNG for a picture) in the folder `Upscaled` beside the edit: about 1 GB for 30 seconds at 1440p. Cutline never deletes it.
+- **Bring back original** lets the clip show its original file again and keeps all cuts and effects made since.
+- The largest result is 17 million pixels: 4 times 720p, or 2 times 1440p. Titles and shapes are sharp at any size already.
+- Several clips are made one after the other. A video whose frames come at uneven times, as some phones record, gets the even rate its file names; the edit shows it at that rate as well. Pictures that are brighter than white, as in EXR and HDR files, cannot be made larger yet.
+- AI can only guess what a small picture does not show. Writing, faces and fine patterns that cannot be seen in the original may come out wrong, most of all at 4 times.
+
+The model is [2xNomosUni_span_multijpg](https://github.com/Phhofm/models/releases/tag/2xNomosUni_span_multijpg) by Philip Hofmann, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), a [SPAN](https://github.com/hongyuanyu/SPAN) network. It is part of the app (0.9 MB) and runs on the Neural Engine. Cutline takes only fine detail from it, keeps the colours of the original, and carries the detail on along the movement so that it flickers less.
 
 ## Looks and LUTs
 

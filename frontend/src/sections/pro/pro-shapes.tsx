@@ -17,6 +17,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { JobRow } from './pro-follow';
+import { Upscale } from './pro-upscale';
 import { allItems } from './pro-timeline-math';
 import { Pick, useJobs } from './pro-fields';
 import { errorText } from '../studio/studio-api';
@@ -238,7 +239,7 @@ function Film({ clip, name, close }: { clip: number; name: string; close: () => 
 
 function Changed({ clip, close }: { clip: number; close: () => void }) {
   return (
-    <Sheet title="Bring back editable version" close={close}>
+    <Sheet title="Bring back original" close={close}>
       <Typography variant="body2">
         This clip was changed since. The editable version comes back without these changes.
       </Typography>
@@ -290,5 +291,6 @@ export function ClipInto() {
   const { clip, name } = open;
   if (open.what === 'shapes') return <Shapes clip={clip} name={name} close={close} />;
   if (open.what === 'film') return <Film clip={clip} name={name} close={close} />;
+  if (open.what === 'larger') return <Upscale clip={clip} name={name} close={close} />;
   return <Changed clip={clip} close={close} />;
 }

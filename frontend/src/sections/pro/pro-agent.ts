@@ -1,6 +1,7 @@
 // What an agent can do in the full editor. It gets the same commands as the user, except the ones
 // that belong to the user alone.
 import type { Traced } from './pro-shapes-model';
+import type { Look } from './pro-upscale-model';
 import type { Command, EffectInfo } from './engine-types';
 
 import type { Found, Subject } from './pro-object-model';
@@ -174,6 +175,8 @@ export async function followed(
 }
 /** Waits for a clip to become one film. */
 const filmed = (job: number) => followed(job, undefined, undefined, 'rasterize');
+/** Waits for the larger picture of a clip. */
+const enlarged = (job: number) => followed(job, undefined, undefined, 'upscale_clip');
 const clipOf = ({ clip }: Args) => {
   if (!Number.isInteger(clip)) throw Error('clip is required.');
   return clip as number;
@@ -354,6 +357,29 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
       });
       jobBegan();
       const done = await filmed(job);
+      await refresh();
+      return done;
+    }
+    case 'upscale_clip': {
+      if (args.job !== undefined) {
+        if (!Number.isInteger(args.job)) throw Error('job must be a number.');
+        return enlarged(args.job as number);
+      }
+      const how = { times: args.times, way: args.way, strength: args.strength };
+      const clip = clipOf(args);
+      if (args.preview === true) {
+        const seconds = timeOf(args);
+        const look = await ask<Look>('upscale.look', { clip, seconds, ...how });
+        const { from, to, still, frames } = look;
+        const takes = {
+          seconds: Math.round(look.seconds),
+          megabytes: Math.round(look.bytes / 1e6),
+        };
+        return { from, to, still, frames, takes, changed: false, picture: look.after.url };
+      }
+      const { job } = await ask<{ job: number }>('upscale.start', { clip, ...how });
+      jobBegan();
+      const done = await enlarged(job);
       await refresh();
       return done;
     }

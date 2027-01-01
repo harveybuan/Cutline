@@ -11,6 +11,11 @@ Core ML by `scripts/edgetam.py` and otherwise unchanged, under the Apache Licens
 People and things are found by [YOLOX-tiny](https://github.com/Megvii-BaseDetection/YOLOX) by Megvii, Inc., converted to Core ML by
 `scripts/yolox.py` and otherwise unchanged, under the Apache License 2.0 in `models/yolox/LICENSE`.
 
+Pictures are made larger by [2xNomosUni_span_multijpg](https://github.com/Phhofm/models/releases/tag/2xNomosUni_span_multijpg) by
+Philip Hofmann, under the [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/) licence. It was
+changed: `scripts/span.py` merges its layers and converts it to Core ML. Its network is [SPAN](https://github.com/hongyuanyu/SPAN) by Cheng Wan
+and others, under the Apache License 2.0. Both are in `models/span/LICENSE`.
+
 Shapes are made by [craft-trace](https://github.com/storytold/craft-libs), under the MIT licence or the Apache License 2.0. Its
 source is in `craft-trace`, unchanged and without its tests.
 

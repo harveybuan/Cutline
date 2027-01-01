@@ -5,6 +5,7 @@ import ButtonBase from '@mui/material/ButtonBase';
 import Typography from '@mui/material/Typography';
 import LinearProgress from '@mui/material/LinearProgress';
 
+import { PauseJob } from './pro-job-pause';
 import { group } from './engine';
 import { clean } from './pro-commands';
 import { Group, useJobs, perform, useQuery } from './pro-fields';
@@ -75,6 +76,7 @@ export function HistoryPanel() {
                   value={job.finished ? 100 : (job.progress ?? 0) * 100}
                 />
               </Box>
+              {!job.finished && <PauseJob job={job} />}
               {!job.finished && (
                 <Tool
                   label={`Cancel ${clean(job.label)}`}

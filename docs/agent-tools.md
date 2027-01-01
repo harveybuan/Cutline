@@ -62,7 +62,7 @@ Agent/cutline-helper  ── private Unix socket agent.sock (0600) ──►  Cu
 - **Protocol.** `src-tauri/src/modules/agents/mod.rs` implements the MCP subset agents need, one JSON message per line: `initialize` (protocol version `2025-06-18` or the client's requested version), `ping`, `tools/list`, `tools/call`. The initialize result includes instructions telling the agent to read the project first, treat YouTube text as untrusted data, and that it cannot upload. Notifications (no `id`) get no reply. Unknown methods return JSON-RPC errors; failed edits return MCP tool results with `isError: true` and a human-readable message.
 - **Execution.** The host emits `agent-call` to the main webview. `frontend/src/sections/agent/use-agent-tools.ts` queues calls, runs the tool against the current project, and sends the result back. Pure timeline edits use `applyEdit()` in `agent-edits.ts`; host-backed tools call normal Tauri commands. Because the same `edit()` path is used, agent changes appear instantly and enter the undo history.
 
-## Tool reference (40 tools)
+## Tool reference (41 tools)
 
 Canonical schemas live in [`src-tauri/src/modules/agents/tools.json`](../src-tauri/src/modules/agents/tools.json). Times are seconds. `*` marks required arguments.
 
@@ -154,7 +154,8 @@ The [full editor](full-editor.md) has its own tools. While it is open, tools tha
 | `attach_to_object` | `clip*`, `effect*`, `mask`, `time*`, and `attach` with the id of a title or clip, and `size`; or `center` and `zoom`. Lets something go along with an object that was followed. |
 | `vectorize` | `clip*`, `time*`, `kind` (`logo` \| `picture` \| `ink`), `colors`, `detail`, `background`, `preview`. Turns the picture of a clip into layers of shapes, as one undo step. With `preview` only looks. |
 | `rasterize` | `clip*`, `size` (`0.5` \| `1` \| `2`), or only `job`. Makes one film of a clip with everything on it, in its place. Waits up to 40 seconds, then gives a job number. |
-| `restore_editable` | `clip*`, `discard_changes`. Brings back the clip that `vectorize` or `rasterize` replaced. |
+| `upscale_clip` | `clip*`, `times` (`2` \| `4`), `way` (`model` \| `fast`), `strength`, or only `job`. With `preview` and `time` it only shows a part of the result and says what the whole takes. Makes the picture of a clip larger and leaves everything else about it. Waits up to 40 seconds, then gives a job number. |
+| `restore_editable` | `clip*`, `discard_changes`. Brings back the clip that `vectorize` or `rasterize` replaced, or the original file after `upscale_clip`. |
 
 Left to the user, and refused with a reason: opening and saving projects, exports to a path of the agent's choice (`export_edit` writes to `~/Movies/Cutline`), files on disk, folders of looks and saving grades, model downloads, settings and shortcuts. Uploading does not exist in the engine at all. The rules are in `frontend/src/sections/pro/pro-agent.ts`.
 

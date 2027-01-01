@@ -1596,6 +1596,7 @@ dependencies = [
  "kurbo",
  "libc",
  "log",
+ "rayon",
  "roxmltree",
  "serde_json",
  "wgpu",

@@ -1331,8 +1331,56 @@
     }
   },
   {
+    "name": "upscale_clip",
+    "description": "Make the picture of a clip 2 or 4 times as large, so that it is sharper when it is zoomed in or the edit is larger than the file. Place, size in the edit, effects and sound stay as they are, and restore_editable brings the original file back. Use preview first: it shows a part of the result and says how long all of it takes. Long clips take minutes and much disk space, so ask the user before those. After 40 seconds you get a job number; call again with only that job to go on waiting.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of a clip that shows a video or picture file, from get_full_edit"
+        },
+        "times": {
+          "type": "integer",
+          "enum": [
+            2,
+            4
+          ],
+          "description": "How many times larger. 2 when left out"
+        },
+        "way": {
+          "type": "string",
+          "enum": [
+            "model",
+            "fast"
+          ],
+          "description": "model finds detail with a small AI model on this Mac and removes the traces of compression, fast only sharpens edges. model when left out"
+        },
+        "strength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "How much of the detail found is used, in per cent. 100 when left out"
+        },
+        "preview": {
+          "type": "boolean",
+          "description": "Only look at the middle of the picture at time, and change nothing"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of the edit, for preview"
+        },
+        "job": {
+          "type": "integer",
+          "description": "Only this, to go on waiting for a clip that was begun"
+        }
+      }
+    }
+  },
+  {
     "name": "restore_editable",
-    "description": "Bring back the clip that vectorize or rasterize replaced, with its effects and text, as one undo step. Place, length and cuts made since are kept.",
+    "description": "Bring back the clip that vectorize or rasterize replaced, with its effects and text, or the original file of a clip that upscale_clip made larger, as one undo step. Place, length and cuts made since are kept.",
     "inputSchema": {
       "type": "object",
       "properties": {

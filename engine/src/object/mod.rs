@@ -69,7 +69,7 @@ struct State {
     subjects: Option<((u64, u64, i64), Vec<Subject>)>,
 }
 /// Where the prepared model is.
-fn folder() -> PathBuf {
+pub fn folder() -> PathBuf {
     let data = filmcraft_engine::autosave::data_dir_override();
     let data = data.map_or_else(std::env::temp_dir, PathBuf::from);
     data.join("Models")

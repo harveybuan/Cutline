@@ -61,7 +61,7 @@ fn shown<'a>(project: &'a Project, item: ItemId) -> Vec<&'a filmcraft_project::P
     }
     all
 }
-fn free_bytes(folder: &Path) -> Option<f64> {
+pub fn free_bytes(folder: &Path) -> Option<f64> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
     // SAFETY: a zeroed structure of numbers, and a path that ends in zero.
@@ -71,8 +71,13 @@ fn free_bytes(folder: &Path) -> Option<f64> {
             .then(|| disk.f_bavail as f64 * disk.f_frsize as f64)
     }
 }
-/// An empty file for the film of a clip, with a name that was not taken. So no other film gets it.
-fn reserve(folder: &Path, name: &str) -> Result<PathBuf, String> {
+/// Where a file is written until it is whole.
+pub fn part(path: &Path) -> PathBuf {
+    let kind = path.extension().unwrap_or_default().to_string_lossy();
+    path.with_extension(format!("part.{kind}"))
+}
+/// An empty file for what a clip becomes, with a name that was not taken. So nothing else gets it.
+pub fn reserve(folder: &Path, name: &str, kind: &str) -> Result<PathBuf, String> {
     // Most clips are called like their file.
     let ending = Path::new(name).extension().is_some_and(|e| e.len() <= 4);
     let name = match Path::new(name).file_stem() {
@@ -90,9 +95,9 @@ fn reserve(folder: &Path, name: &str) -> Result<PathBuf, String> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let name = if name.is_empty() { "Clip" } else { &name };
     for n in 1..100_000 {
-        let path = folder.join(format!("{name} {n}.mov"));
+        let path = folder.join(format!("{name} {n}.{kind}"));
         // The unfinished film has a name too, and a file that is there already is not ours.
-        let part = path.with_extension("part.mov");
+        let part = part(&path);
         let both = std::fs::File::create_new(&path).and_then(|_| {
             std::fs::File::create_new(&part).inspect_err(|_| {
                 let _ = std::fs::remove_file(&path);
@@ -113,7 +118,7 @@ fn shows_place(item: &TrackItem) -> bool {
     on.any(|e| ["timecode", "clip_name", "metadata_burnin"].contains(&e))
 }
 /// How long before and after the clip its transitions show it, as far as it has material there.
-fn beyond(project: &Project, view: &View, item: &TrackItem) -> (Tick, Tick) {
+pub fn beyond(project: &Project, view: &View, item: &TrackItem) -> (Tick, Tick) {
     let q = project.sequence(view.sequence);
     let track = q.and_then(|q| q.track(q.find_item(item.id)?.0));
     let (mut before, mut after) = (Tick::ZERO, Tick::ZERO);
@@ -195,7 +200,7 @@ impl Work {
             ));
         }
         Ok(Self {
-            to: reserve(&folder, &item.name)?,
+            to: reserve(&folder, &item.name, "mov")?,
             epoch: s.document_epoch,
             clip,
             item: item.clone(),
@@ -250,7 +255,7 @@ impl Work {
     }
     fn run(&self, job: &Progress) -> Result<Report, String> {
         // It gets its name, which is its own already, when it is whole.
-        let part = self.to.with_extension("part.mov");
+        let part = part(&self.to);
         let services = self.view.services.clone();
         let media = &self.view.media;
         let sources = media.full_res_provider(self.alone.clone(), services);
@@ -266,7 +271,10 @@ impl Work {
                 Err("A file of this clip went missing meanwhile. Nothing was replaced.".into())
             }
             Ok(report) => std::fs::rename(&part, &self.to)
-                .map(|()| report)
+                .map(|()| Report {
+                    path: self.to.to_string_lossy().into_owned(),
+                    ..report
+                })
                 .map_err(|e| format!("The film could not be written: {e}")),
             Err(e) => Err(format!("The film could not be made: {e}")),
         };
@@ -398,7 +406,7 @@ pub fn start(session: &Arc<Mutex<Session>>, params: &Value) -> Result<Value, Str
         if !matches!(done, Ok(Ok(_))) {
             // Nothing shows it.
             let _ = std::fs::remove_file(&work.to);
-            let _ = std::fs::remove_file(work.to.with_extension("part.mov"));
+            let _ = std::fs::remove_file(part(&work.to));
         }
         let done = done.unwrap_or_else(|_| Err("The film could not be made.".into()));
         let text = match &done {
@@ -428,7 +436,7 @@ mod tests {
     fn a_film_gets_a_name_of_its_own() {
         let folder = std::env::temp_dir().join(format!("cutline-names-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let name = |name: &str| reserve(&folder, name).unwrap();
+        let name = |name: &str| reserve(&folder, name, "mov").unwrap();
         assert_eq!(name("My/../title: “A”"), folder.join("My title A 1.mov"));
         assert_eq!(name("My title A"), folder.join("My title A 2.mov"));
         assert_eq!(name("///"), folder.join("Clip 1.mov"));

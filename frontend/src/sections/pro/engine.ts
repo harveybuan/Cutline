@@ -65,6 +65,7 @@ const NEW = [
   'shapes.make',
   'shapes.save',
   'raster.start',
+  'upscale.start',
   'clip.restore',
   'export',
   'record',
