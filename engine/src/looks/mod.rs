@@ -502,7 +502,7 @@ fn grading(p: &Project, view: &View, clip: ClipId) -> Option<EffectInstance> {
 }
 /// A camera's own colours, when the file of a clip is read as such, which converts them.
 fn read_as(p: &Project, clip: ClipId, q: &Sequence) -> Option<ColorSpace> {
-    let media = p.item(q.find_item(clip)?.1.item)?.as_media()?;
+    let (_, media, _) = p.resolve_media(q.find_item(clip)?.1.item)?;
     media.interpret.color_space.filter(|c| c.is_log())
 }
 /// Whether this effect converts a camera's own colours.
@@ -542,15 +542,22 @@ fn context(project: &Project, t: Tick) -> FxCtx<'_> {
         working: filmcraft_color::WorkingSpace::Rec709,
     }
 }
-/// The colour effect of a clip with this look in place of the one it has.
-fn with_look(base: &EffectInstance, ready: &Ready, slot: Slot, p: &mut Project) -> EffectInstance {
+/// The colour effect of a clip with this look in place of the one it has. `log` says that the
+/// file of the clip is converted without it.
+fn with_look(
+    base: &EffectInstance,
+    ready: &Ready,
+    slot: Slot,
+    log: bool,
+    p: &mut Project,
+) -> EffectInstance {
     let (param, section, _) = slot.place();
     let mut e = base.clone();
     let table = match ready {
         Ready::Table(read, name) => keep_table(p, name, read.format, &read.text),
         Ready::Builtin(id) => id.clone(),
         Ready::Grade(g) => {
-            g.put_on(&mut e, p);
+            g.put_on(&mut e, p, log);
             return e;
         }
     };
@@ -575,6 +582,8 @@ fn pictures(view: &View, params: &Value, at: Tick) -> Result<Value, String> {
     let base = grading(&view.project, view, clip)
         .or_else(|| Some(find_effect(GRADING)?.instance()))
         .ok_or("The colour tools are missing.")?;
+    let sequence = view.project.sequence(view.sequence);
+    let log = sequence.is_some_and(|q| read_as(&view.project, clip, q).is_some());
     let base = EffectInstance {
         masks: Vec::new(),
         enabled: true,
@@ -590,7 +599,7 @@ fn pictures(view: &View, params: &Value, at: Tick) -> Result<Value, String> {
             let mut p = Project::new("");
             p.luts = view.project.luts.clone();
             p.next_id = view.project.next_id;
-            let e = with_look(&base, &ready, asked.unwrap_or(look.slot), &mut p);
+            let e = with_look(&base, &ready, asked.unwrap_or(look.slot), log, &mut p);
             let mut image = plain.clone();
             draw_effect(&mut image, &e, &context(&p, t));
             Ok(shrink(&image, width, height))
@@ -809,7 +818,10 @@ pub fn apply(s: &mut Session, chosen: &Chosen) -> Result<Value, String> {
                     item.effects.iter().find(|e| e.effect == GRADING).cloned()
                 };
                 let base = find(p).ok_or_else(gone)?;
-                let mut e = with_look(&base, ready, slot, p);
+                let log = p
+                    .sequence(sequence)
+                    .is_some_and(|q| read_as(p, *clip, q).is_some());
+                let mut e = with_look(&base, ready, slot, log, p);
                 if let Some(strength) = strength {
                     set(&mut e, "look_intensity", ParamValue::Float(strength));
                 }

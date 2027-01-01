@@ -59,5 +59,34 @@ def away(profile):
     e.run('media.relink', item=item, path=colour, force=True); return seen()
 for profile, wanted in (('dlog', logged), ('dlogm:' + digest, halved)):
     ok(f'{profile[:5]}: an original that comes back is converted', near(away(profile), wanted, 4), (seen(), wanted))
+# A saved grade brings its colours; the conversion of the clip it goes on stays the only one.
+def grade(name): return next(l['id'] for l in e.ask('library')['looks'] if l['kind'] == 'grade' and l['name'] == name)
+def darker(clip): e.run('effects.setParam', clip=clip, effect='lumetri', param='exposure', value=-1)
+def table(clip): return next(x for x in e.ask('clip', clip=clip)['clip']['effects'] if x['effect'] == 'lumetri')['params']['input_lut']['value']['Text']
+adopt(colour, ''); e.ask('library.apply', id=camera, clips=[first()]); darker(first()); with_camera = seen(); e.ask('grade.save', clip=first(), name='With camera', seconds=.5)
+e.run('lumetri.setInputLut', clip=first(), lut=''); without = seen(); e.ask('grade.save', clip=first(), name='Without', seconds=.5)
+e.run('lumetri.setSection', clip=first(), section='basic', on=False); e.ask('grade.save', clip=first(), name='Basic off', seconds=.5)
+adopt(colour, ''); e.ask('library.apply', id=grade('With camera'), clips=[first()]); ok('a grade keeps its camera table on a source without a profile', near(seen(), with_camera, 1) and not near(with_camera, without), (seen(), with_camera, without))
+adopt(colour, 'dlog'); e.run('effects.apply', clips=[first()], effect='lumetri'); darker(first()); wanted = seen()
+for name in ('Without', 'With camera'):
+    adopt(colour, 'dlog'); e.ask('library.apply', id=grade(name), clips=[first()])
+    ok(f'D-Log is converted once under the grade "{name}"', near(seen(), wanted, 1) and not near(wanted, logged), (seen(), wanted))
+    out = export('dlog ' + name); ok('and the same in an export', near(out, wanted, 4), (out, wanted))
+adopt(colour, 'dlogm:' + digest); darker(first()); wanted = seen()
+for name, wanted in (('Without', wanted), ('With camera', wanted), ('Basic off', halved)):
+    adopt(colour, 'dlogm:' + digest); own = table(first()); e.ask('library.apply', id=grade(name), clips=[first()])
+    ok(f'D-Log M keeps its table under the grade "{name}"', table(first()) == own and near(seen(), wanted, 1), (seen(), wanted))
+    out = export('dlogm ' + name); ok('and the same in an export', near(out, wanted, 4), (out, wanted))
+# A subclip is converted as the file it is a part of.
+def subclip(profile):
+    adopt(colour, profile); item = e.run('sequence.inspect')['video'][0]['items'][0]['item']
+    for name in ('Part', 'Part of it'): item = e.run('clip.makeSubclip', item=item, name=name)['item']
+    clip = first(); e.run('timeline.place', item=item, track='V1', time=0); placed = first(); assert placed != clip; seen(); return placed
+part = subclip('dlog'); ok('a subclip of D-Log is converted', near(seen(), logged, 1), seen())
+refused('a second conversion of a subclip', 'converted already', lambda: e.ask('library.apply', id=camera, clips=[part])); ok('and its picture stays', near(seen(), logged, 1), seen())
+out = export('subclip'); ok('and the same in an export', near(out, logged, 4), out)
+part = subclip('dlog'); e.run('effects.apply', clips=[part], effect='lumetri'); darker(part); wanted = seen()
+part = subclip('dlog'); e.ask('library.apply', id=grade('With camera'), clips=[part]); ok('a grade on a subclip converts it once', near(seen(), wanted, 1), (seen(), wanted))
+part = subclip(''); e.ask('library.apply', id=camera, clips=[part]); ok('a subclip without a profile takes a camera table', table(part) != '' and not near(seen(), plain), seen())
 e.close(); shutil.rmtree(root)
 print('all profiles work' if not failed else f'{len(failed)} failed: {failed}'); sys.exit(bool(failed))
