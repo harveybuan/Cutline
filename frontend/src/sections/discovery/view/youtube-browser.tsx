@@ -26,6 +26,8 @@ export type Playback = {
   /** It is on the air now, and not a recording of a stream. */
   Live: boolean;
 };
+/** Twitch's search does not answer inside Cutline. These are the pages that can be opened instead. */
+type Search = { Term: string; Channel: string | null; Category: string | null };
 type Props = {
   clock: EditorClock;
   paused: boolean;
@@ -75,6 +77,7 @@ export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
   const [video, setVideo] = useState<Playback | null>(null);
   const [start, setStart] = useState<{ id: string; at: number }>();
   const [error, fail] = useState('');
+  const [search, setSearch] = useState<Search | null>(null);
   const { site, record: always } = useLive();
   useNativeView(box, site, fail);
 
@@ -86,9 +89,11 @@ export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
       reading = true;
       try {
         const next = await read();
+        const asked = site === 'twitch' ? await call<Search | null>('twitch_search') : null;
         if (!active) return;
         if (next?.Playing) clock.stop();
         setVideo(next);
+        setSearch(asked);
       } catch {
         // The page can be between two addresses. The next reading tries again.
       } finally {
@@ -99,6 +104,7 @@ export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
       active = false;
       clearInterval(timer);
       setVideo(null);
+      setSearch(null);
       act('pause');
     };
   }, [clock, site]);
@@ -129,6 +135,8 @@ export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
       if (start?.id === at.Id && Math.abs(at.Time - start.at) >= 0.1) onAdd(at, start.at, at.Time);
       setStart(undefined);
     });
+  const open = (to: 'channel' | 'category') =>
+    call('twitch_open', { to }).catch((e) => fail(errorText(e)));
   const live = !!video?.Live;
   // Only a YouTube video can be put on the timeline without a file.
   const ready = !!video && video.Site === 'youtube' && !live && !video.Ad && video.Duration > 0;
@@ -151,11 +159,23 @@ export function YouTubeBrowser({ clock, paused, onAdd }: Props) {
         sx={{ height: 54, px: 2, flexShrink: 0 }}
       >
         <Typography noWrap sx={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600 }}>
-          {video?.Title ||
-            (site === 'twitch'
-              ? 'Open a channel that is live, then record it here'
-              : 'Search or open a video, then clip it here')}
+          {search
+            ? "Twitch's search does not work inside Cutline"
+            : video?.Title ||
+              (site === 'twitch'
+                ? 'Open a channel that is live, then record it here'
+                : 'Search or open a video, then clip it here')}
         </Typography>
+        {search?.Channel && (
+          <Button size="small" color="inherit" onClick={() => void open('channel')}>
+            Open channel {search.Channel}
+          </Button>
+        )}
+        {search?.Category && (
+          <Button size="small" color="inherit" onClick={() => void open('category')}>
+            Open category {search.Term}
+          </Button>
+        )}
         {live && <LiveMark />}
         {video && !live && (
           <Typography

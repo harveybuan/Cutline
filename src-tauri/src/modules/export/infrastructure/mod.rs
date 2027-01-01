@@ -16,6 +16,17 @@ use std::{
     time::Duration,
 };
 
+/// One line of text as a picture, for the captions of live clips.
+pub(crate) fn draw_title(
+    path: &Path,
+    text: &str,
+    rgb: u32,
+    size: u32,
+    canvas: (u32, u32),
+    center: (f64, f64),
+) -> Result<()> {
+    title::draw(path, text, rgb, size, canvas, center)
+}
 pub(super) struct Ffmpeg;
 type Result<T> = std::result::Result<T, String>;
 fn io_error(e: std::io::Error) -> String {

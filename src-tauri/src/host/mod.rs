@@ -62,6 +62,8 @@ pub fn run() {
             browser::player_state,
             browser::skip_ad,
             browser::browser_results,
+            browser::twitch_search,
+            browser::twitch_open,
             agent::agent_reply,
             agent::agent_launch,
             agent::agent_start,

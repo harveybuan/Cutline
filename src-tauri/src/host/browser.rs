@@ -1,11 +1,11 @@
 use crate::{
     modules::{
         discovery::domain::{valid_id, video_url, youtube, Cue, Found, Playback},
-        live::domain::{page, twitch, TWITCH},
+        live::domain::{category_for, channel_for, page, search_term, twitch, TWITCH},
     },
     shared::{msg, Outcome},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -22,7 +22,8 @@ const TAB: &str = "discovery";
 /// Twitch has a view of its own, so each site stays where the user left it.
 const TWITCH_TAB: &str = "twitch";
 static ON_TWITCH: AtomicBool = AtomicBool::new(false);
-/// Twitch turns away a browser that does not name itself. This engine is Safari's.
+/// Twitch turns away a browser that does not name itself, and YouTube's live chat calls one without
+/// a version too old. This engine is Safari's.
 const SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
     (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 /// Two videos behind the edit. One plays while the other waits at the next cut.
@@ -149,7 +150,9 @@ pub async fn place_browser(app: AppHandle, bounds: Bounds, visible: bool) -> Out
             .on_navigation(|u| u.scheme() == "about" || twitch(u))
     } else {
         let home = HOME.parse().map_err(msg)?;
-        WebviewBuilder::new(TAB, WebviewUrl::External(home)).on_navigation(youtube)
+        WebviewBuilder::new(TAB, WebviewUrl::External(home))
+            .user_agent(SAFARI)
+            .on_navigation(youtube)
     }
     .incognito(true)
     .on_download(|_, _| false)
@@ -380,6 +383,52 @@ pub async fn browser_open(
 pub async fn browser_results(app: AppHandle, query: String) -> Outcome<Vec<Found>> {
     let reply = ask(view(&app)?, RESULTS.to_string()).await?;
     Found::read(query.trim(), &reply)
+}
+/// A search on Twitch, and where it can be followed up. Twitch's own search refuses to answer a
+/// browser inside an app, so the bar under the stage offers these instead.
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Search {
+    term: String,
+    channel: Option<String>,
+    category: Option<String>,
+}
+/// The search the Twitch view shows, taken from its own address.
+fn searched(app: &AppHandle) -> Outcome<Option<Search>> {
+    if !on_twitch() {
+        return Ok(None);
+    }
+    let address = view(app)?.url().map_err(msg)?;
+    Ok(search_term(address.as_str()).map(|term| Search {
+        channel: channel_for(&term),
+        category: category_for(&term),
+        term,
+    }))
+}
+#[tauri::command]
+pub async fn twitch_search(app: AppHandle) -> Outcome<Option<Search>> {
+    searched(&app)
+}
+/// Open the channel or the category of the searched name. The address is built here from checked
+/// parts, never taken from the page.
+#[tauri::command]
+pub async fn twitch_open(app: AppHandle, to: String) -> Outcome<()> {
+    let found = searched(&app)?.ok_or("Search on Twitch first.")?;
+    let mut url = Url::parse(TWITCH).map_err(msg)?;
+    let path = match to.as_str() {
+        "channel" => vec![found.channel.ok_or("No channel can have that name.")?],
+        "category" => vec![
+            "directory".into(),
+            "category".into(),
+            found.category.ok_or("No category can have that name.")?,
+        ],
+        _ => return Err("Unknown page".into()),
+    };
+    url.path_segments_mut()
+        .map_err(|_| "Unknown page")?
+        .clear()
+        .extend(path);
+    view(&app)?.navigate(url).map_err(msg)
 }
 #[tauri::command]
 pub async fn browser_action(app: AppHandle, action: String) -> Outcome<()> {

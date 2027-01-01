@@ -119,7 +119,7 @@
   },
   {
     "name": "wait_for_live_moments",
-    "description": "Wait for moments that stand out in the live recording: laughter, cheers or shouts are recognised, the sound is suddenly louder, or chat is suddenly busier. Returns at once when there are some after the given time, else after about 40 seconds with an empty list. While recording is true, call it again with after set to the time of the last moment you have seen.",
+    "description": "Wait for moments that stand out in the live recording: laughter, cheers or shouts are recognised, the sound is suddenly louder, or chat is suddenly busier. Some carry a kind and why, a guess from sounds, words and chat that you should check. When speech to text is on, a few are proposed from what was said alone (found_by speech); such a one can turn up behind the time you gave, and is told once. Returns at once when there are some, else after about 40 seconds with an empty list. While recording or still_checking is true, call it again with after set to the latest time you have seen. still_checking means the recording has ended and its words are still being written down.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -214,7 +214,7 @@
   },
   {
     "name": "save_live_clip",
-    "description": "Save a part of the live recording as a new video file in the user's Movies/Cutline/Live folder. Listen to it first with listen_to_live and use the cut it suggests, usually 15 to 60 seconds that tell the whole story. A part in which nothing stands out is refused unless you say in because what makes it worth keeping. Never overwrites.",
+    "description": "Save a part of the live recording as a new video file in the user's Movies/Cutline/Live folder. Listen to it first with listen_to_live and use the cut it suggests, usually 15 to 60 seconds that tell the whole story. A part in which nothing stands out is refused unless you say in because what makes it worth keeping. An end a few seconds past the recording is shortened. When the user has Make clips livelier on, the clip gets captions, a gentle zoom at its peak and even loudness. Never overwrites.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -237,6 +237,20 @@
         "because": {
           "type": "string",
           "description": "Only for a quiet moment: what can be seen or read there that makes it worth a clip."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["funny", "joke", "hype", "fail", "shock", "rage", "sweet", "story"],
+          "description": "What kind of moment it is."
+        },
+        "why": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "One short sentence: why it is worth a clip."
+        },
+        "lively": {
+          "type": "boolean",
+          "description": "false saves the plain cut. Default: as the user has set it."
         }
       },
       "required": [
