@@ -22,11 +22,13 @@ def fine(expression):
     any_of = [part.strip(' ()') for part in re.split(r'\s+OR\s+|/', expression)]
     return any(all(one.strip(' ()') in FINE for one in re.split(r'\s+AND\s+', part)) for part in any_of) or \
         all(w in FINE for w in re.findall(r'[A-Za-z0-9.\-]+(?: WITH [A-Za-z0-9.\-]+)?', expression) if w not in ('OR', 'AND'))
+# Packages in this repository that come from somewhere else.
+SOURCES = {'craft-trace': 'https://github.com/storytold/craft-libs'}
 rows, bad = [], []
 for p in sorted((packages[i] for i in seen if i != meta['resolve']['root']), key=lambda p: (p['name'], p['version'])):
     licence = p['license'] or ('see ' + p['license_file'] if p['license_file'] else '')
     if not p['license'] or not fine(p['license']): bad.append(f"{p['name']} {p['version']}: {licence or 'no licence'}")
-    rows.append(f"| {p['name']} | {p['version']} | {licence} | {p['repository'] or ''} |")
+    rows.append(f"| {p['name']} | {p['version']} | {licence} | {p['repository'] or SOURCES.get(p['name'], '')} |")
 text = f"""# What the editing engine is made of
 
 Cutline's editing engine is built on [FilmCraft](https://github.com/storytold/filmcraft) by the ArtCraft Team and the
@@ -36,6 +38,9 @@ Cutline. The fonts built into it (Inter, Noto Serif, JetBrains Mono) are under t
 
 Object masks are found and followed by [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta Platforms, Inc., converted to
 Core ML by `scripts/edgetam.py` and otherwise unchanged, under the Apache License 2.0 in `models/edgetam/LICENSE`.
+
+Shapes are made by [craft-trace](https://github.com/storytold/craft-libs), under the MIT licence or the Apache License 2.0. Its
+source is in `craft-trace`, unchanged and without its tests.
 
 This list is made by `scripts/licenses.py` from the engine's lock file. {len(rows)} packages.
 

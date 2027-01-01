@@ -8,7 +8,10 @@ Cutline. The fonts built into it (Inter, Noto Serif, JetBrains Mono) are under t
 Object masks are found and followed by [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta Platforms, Inc., converted to
 Core ML by `scripts/edgetam.py` and otherwise unchanged, under the Apache License 2.0 in `models/edgetam/LICENSE`.
 
-This list is made by `scripts/licenses.py` from the engine's lock file. 526 packages.
+Shapes are made by [craft-trace](https://github.com/storytold/craft-libs), under the MIT licence or the Apache License 2.0. Its
+source is in `craft-trace`, unchanged and without its tests.
+
+This list is made by `scripts/licenses.py` from the engine's lock file. 528 packages.
 
 | Package | Version | Licence | Source |
 | --- | --- | --- | --- |
@@ -104,6 +107,7 @@ This list is made by `scripts/licenses.py` from the engine's lock file. 526 pack
 | craft-font-catalog | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-fonts-build | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-frame | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
+| craft-geom | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-hdr | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-host | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-i18n | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
@@ -128,6 +132,7 @@ This list is made by `scripts/licenses.py` from the engine's lock file. 526 pack
 | craft-tiff | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-time | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-timeline | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
+| craft-trace | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-tracked | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-ui-macros | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |
 | craft-vectorcraft-format | 0.1.0 | MIT OR Apache-2.0 | https://github.com/storytold/craft-libs |

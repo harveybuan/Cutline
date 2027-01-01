@@ -1,5 +1,6 @@
 // What an agent can do in the full editor. It gets the same commands as the user, except the ones
 // that belong to the user alone.
+import type { Traced } from './pro-shapes-model';
 import type { Command, EffectInfo } from './engine-types';
 
 import type { Found } from './pro-object-model';
@@ -133,11 +134,12 @@ type Job = {
 };
 /** Seconds an agent is kept waiting before it is told to ask again. */
 const PATIENCE = 40;
-/** Waits for a job that follows an object, but not forever: agents give up on tools that are silent. */
+/** Waits for a job, but not forever: agents give up on tools that are silent. */
 export async function followed(
   job: number,
   read: () => Promise<Job[]> = () => query<Job[]>('jobs.list'),
-  pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
+  pause = (ms: number) => new Promise((done) => setTimeout(done, ms)),
+  tool = 'track_object'
 ) {
   for (let waited = 0; ; waited += 0.5) {
     const now = (await read()).find((j) => j.id === job);
@@ -148,12 +150,18 @@ export async function followed(
     }
     if (waited >= PATIENCE) {
       const left = now.etaSeconds === null ? {} : { seconds_left: Math.round(now.etaSeconds) };
-      const next = 'Call track_object again with only this job. The user can go on editing.';
+      const next = `Call ${tool} again with only this job. The user can go on editing.`;
       return { finished: false, job, frames: now.done, of: now.total, ...left, next };
     }
     await pause(500);
   }
 }
+/** Waits for a clip to become one film. */
+const filmed = (job: number) => followed(job, undefined, undefined, 'rasterize');
+const clipOf = ({ clip }: Args) => {
+  if (!Number.isInteger(clip)) throw Error('clip is required.');
+  return clip as number;
+};
 /** The mask a tool is about, as mask_object gave it. */
 function maskOf({ clip, effect, mask }: Args) {
   if (!Number.isInteger(clip)) throw Error('clip is required.');
@@ -267,7 +275,8 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
       }
       const at = { ...maskOf(args), seconds: timeOf(args) };
       const direction = args.direction ?? 'both';
-      const { job } = await ask<{ job: number }>('object.follow', { ...at, direction });
+      const { zoom } = args;
+      const { job } = await ask<{ job: number }>('object.follow', { ...at, direction, zoom });
       jobBegan();
       const done = await followed(job);
       await refresh();
@@ -284,6 +293,47 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
         ? await ask<{ result: unknown }>('object.center', { ...at, zoom })
         : await ask<{ result: unknown }>('object.attach', { ...at, to: attach, size: !!size });
       await refresh();
+      return result;
+    }
+    case 'vectorize': {
+      const { kind, colors, detail, background, preview } = args;
+      const request = {
+        ...{ clip: clipOf(args), seconds: timeOf(args), kind, colors, detail },
+        alone: background === false,
+      };
+      if (preview === true) {
+        const found = await ask<Traced>('shapes.trace', request);
+        const { width, height, shapes, layers, dropped, colors: seen, still } = found;
+        const told = { width, height, shapes, layers, dropped, colors: seen };
+        return { ...told, replaces_clip: still, changed: false };
+      }
+      type Made = { clip: number; layers: number; dropped: number; replaced: boolean };
+      const { result } = await ask<{ result: Made }>('shapes.make', request);
+      await refresh();
+      return { ...result, changed: true };
+    }
+    case 'rasterize': {
+      if (args.job !== undefined) {
+        if (!Number.isInteger(args.job)) throw Error('job must be a number.');
+        return filmed(args.job as number);
+      }
+      const { job } = await ask<{ job: number }>('raster.start', {
+        clip: clipOf(args),
+        size: args.size,
+      });
+      jobBegan();
+      const done = await filmed(job);
+      await refresh();
+      return done;
+    }
+    case 'restore_editable': {
+      const request = { clip: clipOf(args), anyway: args.discard_changes === true };
+      const { result } = await ask<{ result: { changed?: boolean } }>('clip.restore', request);
+      await refresh();
+      if (result.changed)
+        throw Error(
+          'The clip was changed since. Ask the user, then call again with discard_changes.'
+        );
       return result;
     }
     case 'look_at_edit': {

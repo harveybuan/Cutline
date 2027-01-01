@@ -26,9 +26,15 @@ type Direction = 'forward' | 'backward' | 'both';
 type At = { clip: number; effect: number; mask: number };
 
 /** Starts the job. What came of it is told by the engine when it is over. */
-export async function follow({ clip, effect, mask }: At, seconds: number, direction: Direction) {
+export async function follow(
+  { clip, effect, mask }: At,
+  seconds: number,
+  direction: Direction,
+  /** The clip itself moves, as close as this, so the object stays in the middle. */
+  zoom?: number
+) {
   try {
-    await ask('object.follow', { clip, effect, mask, seconds, direction });
+    await ask('object.follow', { clip, effect, mask, seconds, direction, zoom });
     jobBegan();
     notify('Following the object. You can go on editing. The Masks panel shows how far it is.');
   } catch (e) {

@@ -55,15 +55,39 @@ The result is an ordinary mask with a few points. Move them by hand, or change i
 Turn on **Follow it** beside the uses, and the new mask follows its object through the whole clip. Or do it later in **Masks**: backward, both ways or forward from the playhead.
 
 - The mask takes the object's shape in every frame, also when it turns, grows or is partly covered. When it goes behind something and comes back, it is found again. While it is not in the picture there is no mask, and a message says from when to when.
-- It works in the background, about a sixth of a second for each frame on an M4, and waits while the edit plays. Go on editing meanwhile. **Stop** keeps what was found so far. If the mask itself is changed or deleted before it is done, nothing is written.
+- It works in the background, about a tenth of a second for each frame on an M4, and waits while the edit plays. Go on editing meanwhile. **Stop** keeps what was found so far. If the mask itself is changed or deleted before it is done, nothing is written.
 - **Where it is wrong**, move the playhead there, correct the mask by hand and follow again in one direction. The other side stays as it is.
 - In a clip with several shots it goes on after a cut, and often finds the object again, but it can also take something else for it. The message names every cut, so you know where to look. For sure results cut the clip there first.
 - **Attach a title…** lets a title, or any other clip above, keep the place it has beside the object now. It can also grow and shrink with it. **Keep in the middle** moves the clip itself, as close as you choose and without showing an edge. Do that first and attach titles after it, as they follow the object where it is in the finished picture.
 - **Only track** makes a mask that changes nothing in the picture, just to be followed.
+- **Crop zoom** does it in one step: the object is followed, and then the clip moves along and keeps it in the middle, at 140 %. The movement is written as keyframes. **Keep in the middle** in **Masks** changes how close it is.
 
 Everything is written as ordinary keyframes, and each of these is one undo step. A mask you drew yourself can follow its object too, and takes its shape then. The arrows beside its name are the older tracker, which moves your own shape along instead. A clip of more than 20 minutes has to be cut into parts first.
 
-The model is [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta, under the Apache License 2.0. It is part of Cutline (about 35 MB), runs on your Mac and sends nothing anywhere. It works in a program of its own that starts with the first click and ends after 90 seconds without one, and following uses another that ends with it; the very first click takes a second or two, while macOS prepares it. Hair, glass and smoke get a soft edge, not single strands. `scripts/edgetam.py` shows how it was converted.
+The model is [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta, under the Apache License 2.0. It is part of Cutline (about 35 MB), runs on your Mac and sends nothing anywhere. It works in a program of its own that starts with the first click and ends after 90 seconds without one, and following uses another that ends with it; the very first click takes a second or two, while macOS prepares it. Three of its four parts run on the Neural Engine and one on the graphics chip, which is where each is fast and right. Hair, glass and smoke get a soft edge, not single strands. `scripts/edgetam.py` shows how it was converted.
+
+## Shapes and films
+
+Both are in the menu of a clip, under **Clip** and in the search.
+
+**Make shapes…** turns the picture of a clip into shapes that stay sharp at any size, with its effects and masks in them.
+
+- A picture, logo or title gives its place to them. Of a video, the frame at the playhead goes above it, for up to five seconds.
+- **Logo** is for few flat colours and gives the cleanest lines; what is transparent stays so, and so does an area one can evenly see through. Soft edges become sharp ones. **Picture** makes areas of colour of a photo, like a poster. **One colour** takes only what is dark.
+- **Without the background** leaves out the colour around the picture's edge, but not where it is enclosed.
+- Each shape is a layer under **Graphics** with its own colour, place and size. There are at most 80 layers: with more shapes, those of one colour share a layer where they can, and the smallest are left out. Curves are written as many short lines, at most a twentieth of a pixel off, so there are no curve handles to pull.
+- **Save as SVG…** writes all shapes with their curves to a file. It shows the picture as it is, not changes made to the layers later.
+
+**Rasterize…** makes one film of a clip, with its effects, masks, movement and transparency in it. It looks the same in the edit and in exports, and plays as easily as any film.
+
+- It works in the background on the processor, about 15 pictures a second at 1080p on an M4. Go on editing meanwhile. If the clip itself is changed before it is done, it is not replaced. The **History** panel shows how far it is and can stop it.
+- **Twice as large** is for zooming in later. Blend modes stay on the clip, and a dissolve at its ends goes on working.
+- The film is a ProRes 4444 file in the folder `Rasterized` beside the edit: about 250 MB for ten seconds at 1080p. Cutline never deletes it.
+- An adjustment layer, or an effect that looks at another track, needs the clips below it. Nest them first and rasterize the nest.
+
+**Bring back editable version** undoes either of them at any later time, also for a part of the clip, and keeps place, length and cuts. If the clip was changed otherwise since, it asks first. Until then the original waits in the bin **Editable versions**. Delete it there, and it cannot come back.
+
+The shapes are made by [craft-trace](https://github.com/storytold/craft-libs), under the MIT or Apache License 2.0. It is no AI model and needs no download.
 
 ## Looks and LUTs
 

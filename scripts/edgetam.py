@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns EdgeTAM into the four Core ML models in engine/models/edgetam, for masks and for following an object.
 
-    python scripts/edgetam.py <EdgeTAM checkout> [<another folder>]
+    python scripts/edgetam.py <EdgeTAM checkout> [<another folder> [<only these parts>]]
 
 EdgeTAM is by Meta, Apache-2.0: https://github.com/facebookresearch/EdgeTAM at 7711e012a30a2402c4eaab637bdb00a521302c91,
 whose checkpoints/edgetam.pt has the SHA-256 below. Needs Python 3.12 with torch 2.7.1, torchvision 0.22.1,
@@ -10,13 +10,14 @@ coremltools 9.0, timm 1.0, hydra-core, omegaconf, iopath and pillow. Nothing els
 Three things differ from the exporter in that repository. The picture is normalised the way the model was trained,
 which that one leaves out. Clicks and the mask of an earlier answer go into one model with the decoder. And the memory
 of earlier frames, which that one does not have, is here: `remember` and `recall`."""
-import hashlib, os, shutil, sys, warnings
+import hashlib, os, shutil, sys, types, warnings
 warnings.filterwarnings('ignore')
 import numpy as np, torch, coremltools as ct
 
 CHECKPOINT = 'ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df'
 SIZE, CLICKS = 1024, 16
 source = os.path.abspath(sys.argv[1]); sys.path.insert(0, source)
+only = sys.argv[3:]
 to = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'engine', 'models', 'edgetam')
 weights = os.path.join(source, 'checkpoints', 'edgetam.pt')
 assert hashlib.sha256(open(weights, 'rb').read()).hexdigest() == CHECKPOINT, 'Another checkpoint than the one that was tested.'
@@ -48,9 +49,30 @@ class See(torch.nn.Module):
         seen = self.sam.forward_image((picture - self.mean) / self.std)['backbone_fpn']
         # As it is without a memory of earlier frames.
         return seen[2] + NONE, seen[0], seen[1]
+def attend(q, k, v, mask=None):
+    near = (q / k.shape[-1] ** .5) @ k.transpose(-1, -2)
+    return torch.softmax(near if mask is None else near + mask, -1) @ v
+def among(part, q, k, v, unused=None):
+    """One of the decoder's attentions, in which nothing looks at a place that is not used."""
+    q, k, v = (part._separate_heads(to(x), part.num_heads) for to, x in ((part.q_proj, q), (part.k_proj, k), (part.v_proj, v)))
+    return part.out_proj(part._recombine_heads(attend(q, k, v, unused)))
+def both_ways(self, image_embedding, image_pe, point_embedding):
+    """TwoWayTransformer of the repository, with `among` for its attentions."""
+    keys, where = (x.flatten(2).permute(0, 2, 1) for x in (image_embedding, image_pe))
+    clicks, unused = point_embedding, self.unused
+    for i, layer in enumerate(self.layers):
+        # The first layer takes what comes back for the clicks themselves, as that is how the model was trained.
+        if layer.skip_first_layer_pe: clicks = among(layer.self_attn, clicks, clicks, clicks, unused)
+        else: clicks = clicks + among(layer.self_attn, clicks + point_embedding, clicks + point_embedding, clicks, unused)
+        clicks = layer.norm1(clicks)
+        clicks = layer.norm2(clicks + among(layer.cross_attn_token_to_image, clicks + point_embedding, keys + where, keys))
+        clicks = layer.norm3(clicks + layer.mlp(clicks))
+        keys = layer.norm4(keys + among(layer.cross_attn_image_to_token, keys + where, clicks + point_embedding, clicks, unused))
+    return self.norm_final_attn(clicks + among(self.final_attn_token_to_image, clicks + point_embedding, keys + where, keys)), keys
 class Mark(torch.nn.Module):
     """Clicks on what was seen, and an earlier answer, to four masks and how good each is. Labels: 1 belongs to the
-    object, 0 does not, 2 and 3 are the corners of a box, -1 is no click. `plain` is 1 for the frame to begin with, which
+    object, 0 does not, 2 and 3 are the corners of a box, -1 is no click, -2 a place that is not used. There are always
+    places for CLICKS, as a model whose input varies runs on the processor only. `plain` is 1 for the frame to begin with, which
     is given with its mask. The pointers say in few numbers what the object is."""
     def __init__(self):
         super().__init__(); self.prompt, self.decoder = sam.sam_prompt_encoder, sam.sam_mask_decoder
@@ -58,12 +80,16 @@ class Mark(torch.nn.Module):
         self.register_buffer('where', self.prompt.get_dense_pe())
         self.register_buffer('kinds', torch.cat([self.prompt.not_a_point_embed.weight] + [e.weight for e in self.prompt.point_embeddings]))
         self.register_buffer('none', self.prompt.no_mask_embed.weight.view(1, -1, 1, 1))
+        # What the decoder puts before the clicks: whether it is there, how good the masks are, and the masks.
+        self.own = 2 + self.decoder.num_mask_tokens
+        self.decoder.transformer.forward = types.MethodType(both_ways, self.decoder.transformer)
     def forward(self, seen, fine, finer, points, labels, earlier, has_earlier, plain):
         labels = torch.cat([labels, -torch.ones(1, 1)], 1); points = torch.cat([points, torch.zeros(1, 1, 2)], 1)
         spot = self.prompt.pe_layer.forward_with_coords(points + .5, self.prompt.input_image_size)
         kinds = torch.stack([(labels == k).float() for k in range(-1, 4)], -1)
         clicks = spot * (labels != -1).float().unsqueeze(-1) + kinds @ self.kinds
         dense = self.prompt.mask_downscaling(earlier) * has_earlier + self.none * (1 - has_earlier)
+        self.decoder.transformer.unused = torch.cat([torch.zeros(1, self.own), (labels == -2).float() * -1e4], 1).view(1, 1, 1, -1)
         masks, good, tokens, there = self.decoder.predict_masks(image_embeddings=seen - NONE * plain, image_pe=self.where, sparse_prompt_embeddings=clicks,
             dense_prompt_embeddings=dense, repeat_image=False, high_res_features=[finer, fine])
         # The frame to begin with has the object, whatever the model thinks.
@@ -82,9 +108,6 @@ def turned(x, turn):
     """Rotary positions without complex numbers, which Core ML does not have."""
     a, b = x[..., 0::2], x[..., 1::2]
     return torch.stack([a * turn[0] - b * turn[1], a * turn[1] + b * turn[0]], -1).flatten(-2)
-def attend(q, k, v, mask=None):
-    near = (q / k.shape[-1] ** .5) @ k.transpose(-1, -2)
-    return torch.softmax(near if mask is None else near + mask, -1) @ v
 class Recall(torch.nn.Module):
     """What was seen in a frame and the memories of earlier ones, to what is seen when they are in mind. `has` and
     `has_pointer` are 1 for every place that is filled. The first place is for the frame it began with."""
@@ -121,14 +144,13 @@ see, mark, remember, recall = See().eval(), Mark().eval(), Remember().eval(), Re
 with torch.no_grad():
     picture = torch.rand(1, 3, SIZE, SIZE) * 255
     seen, finer, fine = see(picture)
-    clicks = (seen, fine, finer, torch.rand(1, 3, 2) * SIZE, torch.tensor([[1., 0., 1.]]), torch.randn(1, 1, 256, 256), torch.ones(1), torch.zeros(1))
+    clicks = (seen, fine, finer, torch.rand(1, CLICKS, 2) * SIZE, torch.tensor([[1., 0., 1.] + [-2.] * (CLICKS - 3)]), torch.randn(1, 1, 256, 256), torch.ones(1), torch.zeros(1))
     held = (seen, torch.randn(1, 1, 256, 256)), (seen, torch.randn(FRAMES, 512, 64), torch.randn(POINTERS, 256), torch.ones(FRAMES), torch.ones(POINTERS))
 half = lambda name, like: ct.TensorType(name, like.shape, dtype=np.float16)
-n = ct.RangeDim(1, CLICKS, default=1)
 parts = {
     'see': (see, picture, [ct.ImageType('picture', shape=(1, 3, SIZE, SIZE), color_layout=ct.colorlayout.RGB)],
         [ct.TensorType(k, dtype=np.float16) for k in ('seen', 'finer', 'fine')]),
-    'mark': (mark, clicks, [half('seen', seen), half('fine', fine), half('finer', finer), ct.TensorType('points', (1, n, 2)), ct.TensorType('labels', (1, n)),
+    'mark': (mark, clicks, [half('seen', seen), half('fine', fine), half('finer', finer), ct.TensorType('points', (1, CLICKS, 2)), ct.TensorType('labels', (1, CLICKS)),
         ct.TensorType('earlier', (1, 1, 256, 256)), ct.TensorType('has_earlier', (1,)), ct.TensorType('plain', (1,))],
         [ct.TensorType(k, dtype=np.float32) for k in ('masks', 'good', 'there', 'pointers')]),
     'remember': (remember, held[0], [half('seen', seen), ct.TensorType('mask', (1, 1, 256, 256))], [ct.TensorType('memory', dtype=np.float32)]),
@@ -138,6 +160,7 @@ parts = {
 if __name__ == '__main__':
     os.makedirs(to, exist_ok=True)
     for name, (part, given, inputs, outputs) in parts.items():
+        if only and name not in only: continue
         with torch.no_grad(): traced = torch.jit.trace(part, given)
         model = ct.convert(traced, inputs=inputs, outputs=outputs, minimum_deployment_target=ct.target.macOS13, convert_to='mlprogram', compute_precision=ct.precision.FLOAT16)
         model.author, model.license = 'Meta (EdgeTAM), converted for Cutline', 'Apache-2.0'

@@ -4,6 +4,7 @@
 mod adopt;
 mod exports;
 mod kept;
+mod kept_clip;
 mod lanes;
 mod looks;
 mod media;
@@ -12,7 +13,9 @@ mod object;
 mod pack;
 mod play_ahead;
 mod player;
+mod rasterize;
 mod screen;
+mod shapes;
 mod shuttle;
 mod speech;
 mod versions;
@@ -221,6 +224,26 @@ fn main() {
             );
         }
     });
+    let (shape, pictured) = std::sync::mpsc::channel::<(String, Value, Value)>();
+    let shared = engine.session.clone();
+    std::thread::spawn(move || {
+        for (method, id, params) in pictured {
+            let work = || {
+                let result = shapes::ask(&method, &shared, &params)?;
+                if !shapes::changes(&method) {
+                    return Ok(result);
+                }
+                let mut s = hold(&shared);
+                tell(&mut s);
+                Ok(json!({"result": result, "state": summary(&s)}))
+            };
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+            reply(
+                &id,
+                done.unwrap_or_else(|_| Err("This picture could not be made into shapes.".into())),
+            );
+        }
+    });
     wire::json(&json!({"event": "ready", "version": env!("CARGO_PKG_VERSION")}));
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         if line.trim().is_empty() {
@@ -241,6 +264,12 @@ fn main() {
         if object::REQUESTS.contains(&method) {
             let (id, params) = (request["id"].clone(), request["params"].clone());
             let _ = object.send((method.to_owned(), id, params));
+            continue;
+        }
+        // Takes up to some seconds.
+        if shapes::REQUESTS.contains(&method) {
+            let (id, params) = (request["id"].clone(), request["params"].clone());
+            let _ = shape.send((method.to_owned(), id, params));
             continue;
         }
         if looks::LOOKS.contains(&method) {
@@ -497,7 +526,11 @@ impl Engine {
                             .into()
                     })
                     .collect();
-                Ok(json!({"track": track.0, "clip": item, "now": now, "mediaTime": time.0}))
+                let kept = s.project.item(item.item);
+                let kept = kept.is_some_and(|i| i.metadata.contains_key(kept_clip::ORIGINAL));
+                Ok(
+                    json!({"track": track.0, "clip": item, "now": now, "mediaTime": time.0, "kept": kept}),
+                )
             }
             // Rebuild an edit of the simple editor as a full project.
             "adopt" => {
@@ -604,6 +637,13 @@ impl Engine {
                 Ok(json!({"result": result, "state": summary(&s)}))
             }
 
+            "raster.start" => rasterize::start(&self.session, params),
+            "clip.restore" => {
+                let mut s = hold(&self.session);
+                let result = kept_clip::restore(&mut s, params)?;
+                tell(&mut s);
+                Ok(json!({"result": result, "state": summary(&s)}))
+            }
             // The edit without its grades on one side of the monitor. No number turns it off.
             "before" => {
                 let at = params["at"].as_f64().filter(|n| n.is_finite());

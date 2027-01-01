@@ -162,6 +162,9 @@ const FULL = [
   'mask_object',
   'track_object',
   'attach_to_object',
+  'vectorize',
+  'rasterize',
+  'restore_editable',
 ];
 /** Tools that do not touch the simple edit, so they work the same in both editors. */
 const SHARED = ['search_youtube', 'open_youtube', 'get_youtube_state', 'new_project'];

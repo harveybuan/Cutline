@@ -2,7 +2,8 @@
 #import <CoreML/CoreML.h>
 #import <CoreVideo/CoreVideo.h>
 
-enum { SIDE = 1024, GRID = 256 };
+/// There is always room for CLICKS, as Core ML runs a model whose input varies on the processor only.
+enum { SIDE = 1024, GRID = 256, CLICKS = 16 };
 /// A memory of a frame, a pointer to the object, and how many of both are looked at.
 enum { MEMORY = 512 * 64, POINTER = 256, FRAMES = 7, POINTERS = 16 };
 
@@ -47,7 +48,10 @@ void *cutline_object_open(const char *see, const char *mark, char *why, size_t r
         how.computeUnits = MLComputeUnitsAll;
         CutlineObject *model = [CutlineObject new];
         model.see = [MLModel modelWithContentsOfURL:[NSURL fileURLWithPath:@(see)] configuration:how error:&error];
-        if (model.see) model.mark = [MLModel modelWithContentsOfURL:[NSURL fileURLWithPath:@(mark)] configuration:how error:&error];
+        // The Neural Engine is the fastest for the others, but it gets this one wrong.
+        MLModelConfiguration *other = [MLModelConfiguration new];
+        other.computeUnits = MLComputeUnitsCPUAndGPU;
+        if (model.see) model.mark = [MLModel modelWithContentsOfURL:[NSURL fileURLWithPath:@(mark)] configuration:other error:&error];
         if (model.mark) return (void *)CFBridgingRetain(model);
         say(error, @"The model could not be opened.", why, room);
         return NULL;
@@ -122,8 +126,14 @@ static MLMultiArray *floats(NSArray<NSNumber *> *shape, const float *from, NSErr
 /// Copies numbers out in reading order, whatever steps Core ML keeps them in.
 static BOOL numbers(MLMultiArray *from, float *to, NSInteger count) {
     if (!from || from.count != count || from.dataType != MLMultiArrayDataTypeFloat32) return NO;
-    NSInteger dims = from.shape.count;
+    NSInteger dims = from.shape.count, next = 1;
+    BOOL plain = YES;
+    for (NSInteger d = dims - 1; d >= 0; d--) {
+        plain = plain && (from.shape[d].integerValue == 1 || from.strides[d].integerValue == next);
+        next *= from.shape[d].integerValue;
+    }
     [from getBytesWithHandler:^(const void *bytes, NSInteger size) {
+        if (plain && size >= (NSInteger)(count * sizeof(float))) { memcpy(to, bytes, count * sizeof(float)); return; }
         const float *all = bytes;
         for (NSInteger i = 0; i < count; i++) {
             NSInteger rest = i, at = 0;
@@ -149,6 +159,11 @@ int cutline_object_mark(void *handle, const float *points, const float *labels, 
         if (!model.seen) { say(nil, @"No picture was read yet.", why, room); return 0; }
         NSError *error = nil;
         float has = earlier ? 1 : 0, is_plain = plain ? 1 : 0;
+        if (count < 1 || count > CLICKS) { say(nil, @"Too many clicks.", why, room); return 0; }
+        float places[CLICKS * 2] = {0}, kinds[CLICKS];
+        // What is not used, the model does not look at.
+        for (int i = 0; i < CLICKS; i++) kinds[i] = i < count ? labels[i] : -2;
+        memcpy(places, points, (size_t)count * 2 * sizeof(float));
         NSMutableDictionary *all = [NSMutableDictionary new];
         for (NSString *name in @[@"seen", @"fine", @"finer"]) all[name] = [model.seen featureValueForName:name];
         if (recalled) {
@@ -156,8 +171,8 @@ int cutline_object_mark(void *handle, const float *points, const float *labels, 
             all[@"seen"] = model.recalled;
         }
         NSDictionary<NSString *, MLMultiArray *> *given = @{
-            @"points": floats(@[@1, @(count), @2], points, &error) ?: (id)NSNull.null,
-            @"labels": floats(@[@1, @(count)], labels, &error) ?: (id)NSNull.null,
+            @"points": floats(@[@1, @(CLICKS), @2], places, &error) ?: (id)NSNull.null,
+            @"labels": floats(@[@1, @(CLICKS)], kinds, &error) ?: (id)NSNull.null,
             @"earlier": floats(@[@1, @1, @(GRID), @(GRID)], earlier, &error) ?: (id)NSNull.null,
             @"has_earlier": floats(@[@1], &has, &error) ?: (id)NSNull.null,
             @"plain": floats(@[@1], &is_plain, &error) ?: (id)NSNull.null,

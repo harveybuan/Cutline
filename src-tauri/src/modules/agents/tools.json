@@ -1130,7 +1130,7 @@
   },
   {
     "name": "track_object",
-    "description": "Make a mask follow its object through the clip, whatever shape the object takes, as one undo step. First make the mask with mask_object, at a moment where the object is seen well, and pass the same time here. Takes about a fifth of a second for every frame; after 40 seconds you get a job number, and call again with only that job to go on waiting. When it is finished, says tells you what happened and from when to when the object was not in the picture: there is no mask then. Check a few moments with look_at_edit. Where the mask is wrong, correct it there with masks commands and follow again from that time in one direction; the other side stays as it is.",
+    "description": "Make a mask follow its object through the clip, whatever shape the object takes, as one undo step. With zoom the picture itself also moves along and keeps the object in the middle, for a crop that follows a person or thing, as a second undo step; use a mask made with use track then. First make the mask with mask_object, at a moment where the object is seen well, and pass the same time here. Takes about a tenth of a second for every frame; after 40 seconds you get a job number, and call again with only that job to go on waiting. When it is finished, says tells you what happened and from when to when the object was not in the picture: there is no mask then. Check a few moments with look_at_edit. Where the mask is wrong, correct it there with masks commands and follow again from that time in one direction; the other side stays as it is.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1165,6 +1165,12 @@
         "job": {
           "type": "integer",
           "description": "Only to go on waiting for a job from before"
+        },
+        "zoom": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "Also keep the object in the middle of the picture, this close: 1 just fills it, 1.4 is usual. Nothing is moved when left out"
         }
       }
     }
@@ -1217,6 +1223,103 @@
         "clip",
         "effect",
         "time"
+      ]
+    }
+  },
+  {
+    "name": "vectorize",
+    "description": "Turn the picture of a clip into shapes, as one undo step: layers of a graphic that stay sharp at any size and whose colour, place and size can be changed one by one. A picture, logo or title gives its place to them and comes back with restore_editable. Of a video the frame at this time becomes a graphic above it, for up to five seconds. Call with preview first to learn how many shapes and colours it finds. Check the result with look_at_edit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of a clip with a picture, from get_full_edit"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of the edit, while the clip is there"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "logo",
+            "picture",
+            "ink"
+          ],
+          "description": "logo for few flat colours, picture for a photo as areas of colour, ink for only what is dark. logo when left out"
+        },
+        "colors": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 64,
+          "description": "How many colours. A logo has as many as there are when left out, a picture 12"
+        },
+        "detail": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Higher keeps smaller shapes. 50 when left out"
+        },
+        "background": {
+          "type": "boolean",
+          "description": "false leaves the colour around the picture's edge out"
+        },
+        "preview": {
+          "type": "boolean",
+          "description": "Only look, and change nothing"
+        }
+      },
+      "required": [
+        "clip",
+        "time"
+      ]
+    }
+  },
+  {
+    "name": "rasterize",
+    "description": "Make one film of a clip with its effects, masks, movement and transparency in it, in the place of the clip and as one undo step. It looks the same and plays smoothly. Use it for a clip that plays slowly, not for every clip: the file is large. restore_editable brings the clip with its effects back. After 40 seconds you get a job number; call again with only that job to go on waiting.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of a clip with a picture, from get_full_edit"
+        },
+        "size": {
+          "type": "number",
+          "enum": [
+            0.5,
+            1,
+            2
+          ],
+          "description": "How large the film is beside the edit. 2 stays sharp when it is enlarged later. 1 when left out"
+        },
+        "job": {
+          "type": "integer",
+          "description": "Only this, to go on waiting for a film that was begun"
+        }
+      }
+    }
+  },
+  {
+    "name": "restore_editable",
+    "description": "Bring back the clip that vectorize or rasterize replaced, with its effects and text, as one undo step. Place, length and cuts made since are kept.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "type": "integer",
+          "description": "Id of the clip in its place"
+        },
+        "discard_changes": {
+          "type": "boolean",
+          "description": "Also when the clip was changed otherwise since, which is lost then. Ask the user first"
+        }
+      },
+      "required": [
+        "clip"
       ]
     }
   }

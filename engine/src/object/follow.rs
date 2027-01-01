@@ -656,6 +656,15 @@ pub fn start(
         (View::of(&s), s.document_epoch)
     };
     let work = Work::of(view.ok_or("There is no sequence yet.")?, epoch, params)?;
+    // The picture can go along with the object as soon as it is known where that is.
+    let zoom = match &params["zoom"] {
+        Value::Null => None,
+        zoom => Some(super::attach::zoom_of(zoom)?),
+    };
+    if zoom.is_some() {
+        let q = work.view.project.sequence(work.view.sequence);
+        super::attach::is_uniform(q.and_then(|q| q.find_item(work.clip)).ok_or(GONE)?.1)?;
+    }
     let turn = Turn::take()?;
     let frames = work.count();
     let (id, progress, result) = {
@@ -674,9 +683,21 @@ pub fn start(
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(all));
         let done = done.unwrap_or_else(|_| Err("This object could not be followed.".into()));
         drop(turn);
-        let text = match &done {
+        let mut text = match &done {
             Ok((text, _)) | Err(text) => text.clone(),
         };
+        // Whoever stopped it half-way does not want the rest either.
+        if let Some(zoom) = zoom
+            && done.is_ok()
+            && !progress.cancel.load(Ordering::Relaxed)
+        {
+            let at = json!({"clip": work.clip.0, "effect": work.group.effect,
+                "mask": work.group.masks[0], "zoom": zoom});
+            text += &match super::attach::center_in(&session, &at, Some(work.view.sequence)) {
+                Ok(_) => " The picture goes along with it.".to_owned(),
+                Err(why) => format!(" The picture does not go along: {why}"),
+            };
+        }
         lock(&progress.status).clone_from(&text);
         let mut s = lock(&session);
         if done.is_ok() || progress.cancel.load(Ordering::Relaxed) {

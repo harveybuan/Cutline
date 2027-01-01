@@ -79,7 +79,9 @@ async function look(choice: Choice) {
     put({ ...held, choice: held.last?.choice, found: held.last?.found, busy: false });
   }
 }
-async function use(what: Use) {
+/** How close the picture is to an object it goes along with. Changed later in Masks. */
+const CLOSE = 1.4;
+async function use(what: Use, zoom?: number) {
   const { choice, outside, busy } = held;
   if (!choice?.clicks.length || busy) return;
   turn += 1;
@@ -91,7 +93,7 @@ async function use(what: Use) {
     outside,
   });
   if (done && (following || what === 'track'))
-    void follow({ clip: choice.clip, ...done }, choice.time, 'both');
+    void follow({ clip: choice.clip, ...done }, choice.time, 'both', zoom);
   // Somebody went on to something else before it was done.
   if (mine !== turn) return;
   if (!done) put({ ...held, busy: false });
@@ -388,6 +390,17 @@ export function ObjectBar() {
               {label}
             </Button>
           ))}
+          <Button
+            size="small"
+            color="inherit"
+            disabled={busy}
+            title="The picture moves along and keeps the object in the middle"
+            startIcon={<Icon icon="material-symbols:zoom-in-map-rounded" width={16} />}
+            onClick={() => void use('track', CLOSE)}
+            sx={{ px: 1, minWidth: 0, fontSize: 12 }}
+          >
+            Crop zoom
+          </Button>
           {clip !== undefined && <OnEffect clip={clip} disabled={busy} />}
         </>
       )}

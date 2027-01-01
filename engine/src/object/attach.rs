@@ -6,7 +6,9 @@ use super::keys::{area_and_middle, few, replace};
 use crate::screen::View;
 use filmcraft_engine::{EngineError, Session};
 use filmcraft_geom::{Affine, Vec2};
-use filmcraft_project::{ClipId, Keyframe, Param, ParamValue, Sequence, TrackItem, TrackKind};
+use filmcraft_project::{
+    ClipId, ItemId, Keyframe, Param, ParamValue, Sequence, TrackItem, TrackKind,
+};
 use filmcraft_time::Tick;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -30,9 +32,15 @@ struct Asked {
     epoch: u64,
 }
 impl Asked {
-    fn of(session: &Arc<Mutex<Session>>, params: &Value) -> Result<Self, String> {
+    /// In the open sequence, or in the one that is given: another may have been opened meanwhile.
+    fn of(
+        session: &Arc<Mutex<Session>>,
+        params: &Value,
+        sequence: Option<ItemId>,
+    ) -> Result<Self, String> {
         let s = session.lock().unwrap_or_else(PoisonError::into_inner);
-        let view = View::of(&s).ok_or("There is no sequence yet.")?;
+        let mut view = View::of(&s).ok_or("There is no sequence yet.")?;
+        view.sequence = sequence.unwrap_or(view.sequence);
         let clip = ClipId(params["clip"].as_u64().ok_or("clip is required.")?);
         let q = view.project.sequence(view.sequence);
         let (_, item) = q.and_then(|q| q.find_item(clip)).ok_or(GONE)?;
@@ -189,7 +197,7 @@ fn write(
 
 /// Another clip keeps the place it has beside the object now.
 pub fn attach(session: &Arc<Mutex<Session>>, params: &Value) -> Result<Value, String> {
-    let asked = Asked::of(session, params)?;
+    let asked = Asked::of(session, params, None)?;
     let to = ClipId(params["to"].as_u64().ok_or("to is required.")?);
     if to == asked.clip {
         return Err("A clip cannot go along with itself.".into());
@@ -250,13 +258,32 @@ pub fn attach(session: &Arc<Mutex<Session>>, params: &Value) -> Result<Value, St
     Ok(json!({"clip": to.0, "keyframes": keys}))
 }
 
+/// How close to go in. At 1 the clip just fills the picture.
+pub fn zoom_of(value: &Value) -> Result<f64, String> {
+    let zoom = value.as_f64().unwrap_or(1.4);
+    let fits = (1. ..=8.).contains(&zoom);
+    fits.then_some(zoom)
+        .ok_or("zoom must be from 1 to 8.".into())
+}
+/// Two sizes at once cannot be worked with.
+pub fn is_uniform(item: &TrackItem) -> Result<(), String> {
+    let uniform = item.effect("motion").ok_or(GONE)?.param("uniform_scale");
+    if uniform.and_then(|p| p.value.as_bool()) == Some(false) {
+        return Err("Turn on uniform scale in Motion first.".into());
+    }
+    Ok(())
+}
 /// The clip moves so that its object stays in the middle.
 pub fn center(session: &Arc<Mutex<Session>>, params: &Value) -> Result<Value, String> {
-    let asked = Asked::of(session, params)?;
-    let zoom = params["zoom"].as_f64().unwrap_or(1.4);
-    if !(1. ..=8.).contains(&zoom) {
-        return Err("zoom must be from 1 to 8.".into());
-    }
+    center_in(session, params, None)
+}
+pub fn center_in(
+    session: &Arc<Mutex<Session>>,
+    params: &Value,
+    sequence: Option<ItemId>,
+) -> Result<Value, String> {
+    let asked = Asked::of(session, params, sequence)?;
+    let zoom = zoom_of(&params["zoom"])?;
     let (q, object) = (asked.sequence()?, asked.item()?);
     let frame = Vec2::new(f64::from(q.settings.width), f64::from(q.settings.height));
     let middle = frame * 0.5;
@@ -276,10 +303,7 @@ pub fn center(session: &Arc<Mutex<Session>>, params: &Value) -> Result<Value, St
         }
         still
     };
-    let uniform = object.effect("motion").ok_or(GONE)?.param("uniform_scale");
-    if uniform.and_then(|p| p.value.as_bool()) == Some(false) {
-        return Err("Turn on uniform scale in Motion first.".into());
-    }
+    is_uniform(object)?;
     let (step, count) = frames_of(&asked.view, object)?;
     let moments = (0..count).map(|i| object.start + Tick(step.0 * i as i64));
     let moments: Vec<Tick> = moments.collect();

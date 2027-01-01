@@ -88,13 +88,29 @@ pub fn plain(mut input: Value) -> Value {
     }
     input
 }
+/// The same for a single path.
+pub fn whole_path(path: &str) -> String {
+    expand_home(path).to_string()
+}
+/// Refuses a place where one of the user's originals is, or a file they did not agree to replace.
+pub fn free_to_write(s: &Session, path: &Path, agreed: &Value) -> Result<(), String> {
+    if is_original(s, path) {
+        return Err(ORIGINAL.into());
+    }
+    match mark(path) {
+        Some(m) if *agreed != format!("{m:?}") => {
+            Err("There is a file of that name already. Choose another name.".into())
+        }
+        _ => Ok(()),
+    }
+}
 /// What every command goes through before it runs, whoever asked for it. Takes `plain` input.
 pub fn check(s: &mut Session, command: &str, input: &Value) -> Result<(), String> {
     if let Some((_, why)) = RESERVED.iter().find(|(id, _)| *id == command) {
         return Err((*why).into());
     }
     if ["metadata.set", "clip.editMetadata"].contains(&command) && marks_video(input) {
-        return Err("Cutline keeps this detail itself, to know which video a clip is from.".into());
+        return Err("Cutline keeps this detail itself, to know what a clip was made from.".into());
     }
     // The new file would know nothing of the video, and nothing could play it any more.
     if command == "clip.editSubclip" && input["convertToMaster"] == true {
@@ -239,7 +255,8 @@ fn marks_video(input: &Value) -> bool {
                 Some((kind, rest)) if kind.trim().eq_ignore_ascii_case("metadata") => rest.trim(),
                 _ => name,
             };
-            own.iter().any(|o| o.eq_ignore_ascii_case(bare))
+            let kept = crate::kept_clip::DETAILS.iter();
+            own.iter().chain(kept).any(|o| o.eq_ignore_ascii_case(bare))
         })
 }
 const ORIGINAL: &str = "Choose a name that is not one of your originals.";
@@ -280,7 +297,7 @@ fn is_original(s: &Session, target: &Path) -> bool {
 }
 /// The engine draws a placeholder for footage that is not there. That must never end up in a file,
 /// least of all for a YouTube video, whose footage only the user can provide.
-fn complete(s: &Session, roots: &[ItemId]) -> Result<(), String> {
+pub fn complete(s: &Session, roots: &[ItemId]) -> Result<(), String> {
     // A clip that is switched off is neither drawn nor heard, so its file may be away. But a video
     // that still plays from YouTube keeps its sequence from being exported without exception, and
     // it is known by being without one, or by its details once the user had given it one.

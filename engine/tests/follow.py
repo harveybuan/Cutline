@@ -199,5 +199,16 @@ made = e.ask('object.mask', clip=clip, seconds=at(30), clicks=around(truth[30]),
 e.ask('object.center', clip=clip, effect=made['effect'], mask=made['mask'], zoom=1.3)
 edges = [min(alpha(i)) for i in range(0, 60, 4)]
 ok('a turned clip shows no edge either', min(edges) == 255, edges)
+
+# The same in one step, on an object that leaves nothing else in the picture changed.
+clip = sequence(film); made = mask(clip, truth, 30, 'track')
+refused('a crop that is too close', lambda: follow(clip, made, 30, 'both', zoom=20), 'zoom must be')
+_, done = follow(clip, made, 30, 'both', zoom=2)
+seen = [orange(i) for i in range(0, 60, 6)]
+ok('following and keeping it in the middle is one request', 'goes along with it' in done['status'] and all(a == 255 for _, a in seen) and all(abs(m[0] - W / 2) < 130 and abs(m[1] - H / 2) < 110 for m, _ in seen[3:8]), (done, seen))
+ok('which can be undone step by step', undo() == 'Keep object in the middle' and e.run('edit.undo') is not None and undo() == 'Follow object', undo())
+here = e.run('project.inspect')['activeSequence']; number = e.ask('object.follow', clip=clip, effect=made['effect'], mask=made['mask'], seconds=at(30), direction='both', zoom=1.5)['job']
+e.run('file.newSequence', name='Another', width=W, height=H, fps=FPS, video=1, audio=1); done = finish(number); e.run('sequence.open', item=here)
+ok('also when another sequence was opened meanwhile', 'goes along with it' in done['status'] and undo() is not None and min(min(alpha(i)) for i in (5, 55)) == 255, done)
 e.close(); shutil.rmtree(root)
 print('all fine' if not bad else f'{len(bad)} failed'); sys.exit(1 if bad else 0)

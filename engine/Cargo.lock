@@ -1038,6 +1038,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-geom"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=52b9746cbc2f5e2952f63bedda247643cd0614fa#52b9746cbc2f5e2952f63bedda247643cd0614fa"
+dependencies = [
+ "kurbo",
+ "serde",
+]
+
+[[package]]
 name = "craft-hdr"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=52b9746cbc2f5e2952f63bedda247643cd0614fa#52b9746cbc2f5e2952f63bedda247643cd0614fa"
@@ -1355,6 +1364,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-trace"
+version = "0.1.0"
+dependencies = [
+ "craft-geom",
+ "craft-image-codecs",
+ "kurbo",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-tracked"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=52b9746cbc2f5e2952f63bedda247643cd0614fa#52b9746cbc2f5e2952f63bedda247643cd0614fa"
@@ -1558,6 +1578,7 @@ dependencies = [
  "cc",
  "cpal",
  "craft-asr",
+ "craft-trace",
  "filmcraft-audio-dsp",
  "filmcraft-color",
  "filmcraft-engine",
@@ -1569,8 +1590,10 @@ dependencies = [
  "filmcraft-platform",
  "filmcraft-project",
  "filmcraft-render",
+ "filmcraft-text",
  "filmcraft-time",
  "image",
+ "kurbo",
  "libc",
  "log",
  "roxmltree",
@@ -3357,6 +3380,7 @@ dependencies = [
  "arrayvec",
  "euclid",
  "polycool",
+ "serde",
  "smallvec",
 ]
 
