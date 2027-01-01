@@ -30,7 +30,8 @@ onZoom((factor) => {
 export type Receipt = { Id: string; Path: string };
 export type Imported = { Asset: Asset; Path: string };
 export type Summary = { Id: string; Name: string; Updated: number };
-export type Loaded = { Project: Project; Paths: Record<string, string> };
+/** Originals that are where they were and did not change, and copies for those the page cannot show. */
+export type Originals = { Paths: Record<string, string>; Previews: Record<string, string> };
 /** What opening a project file led to: a project, or a newer version here to choose from. */
 export type Opened = {
   Id?: string;
@@ -49,7 +50,7 @@ export type Publish = {
   privacy: string;
   madeForKids: boolean;
 };
-export type Status = { Stage: string; Percent: number };
+export type Status = { Stage: string; Percent: number | null };
 export type Credentials = { Upload: boolean };
 export const projects = <T = void>(action: string, id = '', doc?: Project) =>
   call<T>('projects', { action, id, doc: doc ?? null });
@@ -72,5 +73,25 @@ export const importFile = (link?: string, replace?: Asset, path?: string) =>
     link: link || null,
     path: path ?? null,
     replace: replace ?? null,
+  });
+/** Whether the page really gets a picture out of a video file. What a file says about itself, or that
+ * its sound plays, does not tell. One that takes very long is better shown from a copy, too. */
+export const shows = (path: string, patience = 20000) =>
+  new Promise<boolean>((resolve) => {
+    const video = document.createElement('video');
+    const end = (good: boolean) => {
+      clearTimeout(timer);
+      video.onloadeddata = null;
+      video.onerror = null;
+      video.removeAttribute('src');
+      video.load();
+      resolve(good);
+    };
+    const timer = setTimeout(() => end(false), patience);
+    video.onloadeddata = () => end(video.videoWidth > 0);
+    video.onerror = () => end(false);
+    video.muted = true;
+    video.preload = 'auto';
+    video.src = media(path);
   });
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));

@@ -78,3 +78,24 @@ test('linking an original keeps every clip on the same moment', () => {
   // A shorter original trims a clip instead of pointing past its end.
   assert.equal(linkOriginal(p, { ...own, Duration: 35 }, 0).Clips[0].Duration, 5);
 });
+
+test('a file counts as shown only once there is a picture of it', async () => {
+  const { viewOf } = await import('../src/sections/studio/visible.ts');
+  const view = async (good, kept) => {
+    const made = [];
+    const make = async (again) => (made.push(again), again ? 'small' : 'same');
+    const shown = await viewOf('original', kept, async (p) => good.includes(p), make).catch(
+      (e) => e.message
+    );
+    return [shown, made];
+  };
+  assert.deepEqual(await view(['original']), ['original', []]);
+  // The same picture under another name is tried before it is encoded again.
+  assert.deepEqual(await view(['same', 'small']), ['same', [false]]);
+  assert.deepEqual(await view(['small']), ['small', [false, true]]);
+  assert.deepEqual(await view(['original', 'kept'], 'kept'), ['kept', []]);
+  assert.deepEqual(await view(['small'], 'kept'), ['small', [true]]);
+  const [failed, tried] = await view([]);
+  assert.match(failed, /cannot show a preview/);
+  assert.deepEqual(tried, [false, true]);
+});
