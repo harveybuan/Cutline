@@ -2,6 +2,7 @@
 //! user is watching, and the moments in it that are worth a clip.
 pub mod chat;
 pub mod domain;
+pub mod lively;
 pub mod moments;
 pub mod recording;
 pub mod sound;

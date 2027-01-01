@@ -9,10 +9,14 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 - **Live clips**: watch Twitch or a YouTube live stream on the stage, record it, and cut clips while it goes on. A small model on your Mac recognises laughter, cheering, shouting and more; Cutline marks those moments and jumps in sound or chat, cuts in a pause or on the beat, and can save strong ones by itself over the whole stream. It goes on when a stream breaks off. Needs Streamlink.
 - **Know what is said in a live stream**: turn on speech to text and every moment quotes the words at its peak. Agents can read what was said, to choose, cut and name clips better. It runs on your Mac with a Whisper model that you download once.
 - **An agent that watches live**: one click starts Claude Code, Codex or OpenCode on the recording, with seven new tools to wait for moments, listen, look, read chat and speech, and save clips. A part in which nothing happens is not saved.
+- **Livelier clips**: captions of what is said, a gentle zoom at the peak, even loudness and a soft end. On by default, under the arrow beside Record; a clip that cannot be dressed up is saved plain.
+- **What kind of moment**: cards say funny, joke, hype, fail, shock, rage, sweet or story when sound, words and chat agree, and why. With speech to text on, moments that only the words give away are proposed too.
 - **The terminal can be made wider or narrower** by dragging its left edge, or with the arrow keys once the edge has focus. The width is remembered. A double-click or Enter goes back to the usual width, and the same now works on the edges between the panels.
 
 ### Changed
 
+- On a Mac whose video hardware can encode HEVC, live recordings are compressed while they are recorded; a 1080p60 stream took less than half the room. Past 20 GB, or half of the free space, the oldest part is dropped, down to the last two minutes. Saved clips are encoded with a ceiling on their bit rate.
+- Agents may ask a few seconds past what is recorded: the range is shortened instead of refused.
 - The panels on the right stay open beside the terminal when the window has room for them.
 - All panels keep the same distance from their sides, small fields are as dense as the controls around them, and the project name is in the middle of the window.
 - The tabs of the panels use the room their scroll arrows took. The menu beside them still lists every panel.
@@ -20,6 +24,9 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ### Fixed
 
+- YouTube's live chat no longer calls the browser too old.
+- Twitch's search, which cannot work inside Cutline, now offers the channel or the category instead.
+- The terminal no longer keeps saying that macOS may be asking once the agent answers.
 - Cut-off field labels in Info and Source, lists drawn in the browser's own font, and buttons that wrapped one at a time in the mixer, in Export and above the timeline.
 
 ## [0.3.0] - 2026-12-27

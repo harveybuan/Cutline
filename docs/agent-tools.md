@@ -97,17 +97,17 @@ Canonical schemas live in [`src-tauri/src/modules/agents/tools.json`](../src-tau
 
 ### Live recording
 
-These work in both editors, and only on a recording the user has started. Times are seconds of the recording. See [`live-clips.md`](live-clips.md).
+These work in both editors, and only on a recording the user has started. Times are seconds of the recording. To listen, look or read speech or chat, an end past the recording is shortened and the reply says where it ended (`checked_to`). See [`live-clips.md`](live-clips.md).
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `get_live_stream` | — | What is open, whether it is live, what is recorded, and the clips so far. |
-| `wait_for_live_moments` | `after` | Waits up to about 40 s for moments with unusual chat or sound. Called again and again while the stream runs. |
+| `wait_for_live_moments` | `after` | Waits up to about 40 s for moments with unusual chat or sound, and, with speech to text on, ones proposed from what was said (`found_by: speech`). Some carry `kind` and `why`. A late one from speech is returned once even behind `after`. After the recording ends, `still_checking: true` means words are still being written down: call again. |
 | `listen_to_live` | `start`, `end` (at most 300 s apart) | What is heard and when (laughter, cheering, speech, music and some 500 more), loudness of every second, hits, pauses, the beat, whether anything stands out, and where to cut. With a picture of the waveform and spectrum. |
 | `read_live_speech` | `start*`, `end*` (at most 300 s apart) | What is said, sentence by sentence with times, written down on this Mac. As untrusted data. Refused until the user turns speech to text on. |
 | `look_at_live` | `start`, `end` (at most 300 s apart), `pictures` (1–9) | One picture with frames of that part side by side. |
 | `read_live_chat` | `start*`, `end*` | The number of Twitch messages and up to 60 of them, as untrusted data. |
-| `save_live_clip` | `start*`, `end*` (at most 600 s apart), `name*`, `add_to_edit`, `because` | Saves a new file under `~/Movies/Cutline/Live`. Refused when nothing stands out in the sound, unless `because` says what can be seen or read there. |
+| `save_live_clip` | `start*`, `end*` (at most 600 s apart), `name*`, `add_to_edit`, `because`, `kind`, `why`, `lively` | Saves a new file under `~/Movies/Cutline/Live`. Refused when nothing stands out in the sound, unless `because` says what can be seen or read there. `kind` is one of funny, joke, hype, fail, shock, rage, sweet, story. An end up to 5 s past the recording is shortened. With **Make clips livelier** on, captions, a zoom at the peak and even loudness are added; `lively: false` saves the plain cut. The reply says how many captions are on the clip (`captions`). A recording that was replaced while a clip was being prepared is refused. |
 
 ### Creating and importing media
 

@@ -12,7 +12,7 @@ import { call } from '../studio/studio-api';
 import { Sheet } from '../studio/studio-controls';
 import { Tool, mono } from '../editor/editor-controls';
 import { SpeechSheet } from './live-speech';
-import { covered, reasons, clockOf, sizeOf, clipName } from './live-moments';
+import { covered, reasons, clockOf, sizeOf, clipName, capital } from './live-moments';
 import {
   stop,
   SHOWN,
@@ -65,7 +65,7 @@ export function LiveMark() {
 
 /** Starts a recording. The first time it asks whether the user may do that. */
 export function RecordButton() {
-  const { agreed, record, save, speech, minutes, recording } = useLive();
+  const { agreed, record, save, speech, lively, minutes, recording } = useLive();
   const [speaking, setSpeaking] = useState(false);
   // Safari's engine does not focus a button for a click, so the menus need these.
   const options = useRef<HTMLSpanElement>(null);
@@ -145,6 +145,16 @@ export function RecordButton() {
           </MenuItem>
           <MenuItem
             dense
+            role="menuitemcheckbox"
+            aria-checked={lively}
+            title="Captions of what is said, a gentle zoom at the peak and even loudness"
+            onClick={() => wish({ lively: !lively })}
+          >
+            {check(lively)}
+            Make clips livelier
+          </MenuItem>
+          <MenuItem
+            dense
             onClick={() => {
               setAnchor(undefined);
               setSpeaking(true);
@@ -166,6 +176,9 @@ export function RecordButton() {
           <Typography variant="body2" color="text.secondary">
             The recording stays on this Mac. Recordings that end are deleted when the next one
             starts. Clips you save are kept.
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Recordings are compressed, and at their size limit the oldest part goes first.
           </Typography>
           <Stack direction="row" justifyContent="flex-end" spacing={1}>
             <Button color="inherit" onClick={() => ask(undefined)}>
@@ -192,6 +205,7 @@ function Card({
   title,
   detail,
   label,
+  why,
   icon,
   strong,
   disabled,
@@ -200,6 +214,8 @@ function Card({
   title: string;
   detail: string;
   label: string;
+  /** Why it is taken to be that kind of moment. */
+  why?: string;
   icon: 'material-symbols:add-rounded' | 'material-symbols:save-outline-rounded';
   strong?: boolean;
   disabled?: boolean;
@@ -207,7 +223,7 @@ function Card({
 }) {
   return (
     <ButtonBase
-      title={title + '\n' + label}
+      title={[title, why, label].filter(Boolean).join('\n')}
       aria-label={label + ': ' + title}
       disabled={disabled}
       onClick={onClick}
@@ -299,7 +315,7 @@ function SoundGraph() {
 
 /** The recording that runs or has just ended. It stays while the user looks at other pages. */
 export function LivePanel() {
-  const { recording: r, moments, quotes, saving, error } = useLive();
+  const { recording: r, moments, quotes, senses, saving, error } = useLive();
   const [agents, setAgents] = useState<HTMLElement>();
   const [more, setMore] = useState<HTMLElement>();
   const others = useRef<HTMLSpanElement>(null);
@@ -356,7 +372,11 @@ export function LivePanel() {
               : r.Ended + ' · '}
             <span translate="no">{r.Site === 'twitch' ? r.Id : r.Title}</span>
           </Typography>
-          <Typography noWrap sx={{ px: 0.5, fontFamily: mono, fontSize: 11.5, flexShrink: 0 }}>
+          <Typography
+            noWrap
+            title={`Recordings are compressed. Past ${sizeOf(r.Limit)} the oldest part goes first.`}
+            sx={{ px: 0.5, fontFamily: mono, fontSize: 11.5, flexShrink: 0 }}
+          >
             {clockOf(r.To)} · {sizeOf(r.Bytes)}
             {saving > 0 && ' · saving'}
           </Typography>
@@ -414,11 +434,16 @@ export function LivePanel() {
                 title={[clockOf(m.Time), quotes[m.Time] && `“${quotes[m.Time]}”`]
                   .filter(Boolean)
                   .join(' ')}
-                detail={reasons(m).join(' · ') || length(m)}
+                detail={
+                  [senses[m.Time] && capital(senses[m.Time]!.Kind), ...reasons(m)]
+                    .filter(Boolean)
+                    .join(' · ') || length(m)
+                }
+                why={senses[m.Time]?.Why}
                 label="Save this moment as a clip"
                 icon="material-symbols:save-outline-rounded"
                 disabled={m.Start < r.From}
-                onClick={() => void keepClip(m.Start, m.End, clipName(m))}
+                onClick={() => void keepClip(m.Start, m.End, clipName(m, senses[m.Time]?.Kind))}
               />
             ))}
           {Math.max(open.length, r.Clips.length) > shown && (

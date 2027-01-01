@@ -2,6 +2,7 @@
 //! dropped, and clips are cut from the rest while the recording goes on.
 use super::{
     domain::Source,
+    lively::{self, Lively},
     moments::Sound,
     sound::{self, Heard, SLICE},
     yamnet::{self, Named, Reactions},
@@ -15,13 +16,18 @@ use std::{
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard, OnceLock,
     },
     time::{Duration, Instant},
 };
 pub const LONGEST_CLIP: f64 = 600.;
 /// A recording stops before the drive is full.
 const SPARE: u64 = 5_000_000_000;
+/// The most and the least a recording is meant to take on the drive.
+const MOST: u64 = 20_000_000_000;
+const LEAST: u64 = 1_000_000_000;
+/// Seconds at the end that the limit never takes.
+const NEWEST: f64 = 120.;
 const LIST: &str = "pieces.csv";
 /// A stream that is not back after so many tries, which is about two minutes, has ended.
 const PATIENCE: u32 = 12;
@@ -33,6 +39,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 #[derive(Clone, Debug)]
 pub struct Piece {
     file: String,
+    bytes: u64,
     pub start: f64,
     pub end: f64,
     /// Loudness of every quarter second.
@@ -61,6 +68,8 @@ pub struct Listened {
     pub louder: f64,
     /// Something happens here: it is a moment, or louder than nearly everything before.
     pub stands_out: bool,
+    /// Where the listening ended, which can be before what was asked for.
+    pub end: f64,
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -69,9 +78,15 @@ pub struct Saved {
     pub name: String,
     pub start: f64,
     pub end: f64,
+    /// It has captions, zoom and even loudness, not just the cut.
+    pub lively: bool,
+    /// How many captions are on it.
+    pub captions: usize,
 }
 struct Inner {
     pieces: Vec<Piece>,
+    /// Dropped pieces whose files are still there, with their bytes.
+    stuck: Vec<(String, u64)>,
     /// When the last piece was finished.
     arrived: Instant,
     chat: Vec<Message>,
@@ -79,18 +94,89 @@ struct Inner {
     /// Why it is over. Nothing while it runs.
     end: Option<String>,
 }
+/// How a recording is written and kept within its room. Tests put their own parts in.
+pub struct Setup {
+    /// Whether this Mac can compress what it records.
+    pub compresses: fn() -> bool,
+    /// Compressing failed, so the next recording is kept as it arrives. The one after tries again.
+    pub failed: &'static AtomicBool,
+    /// The FFmpeg command that writes the pieces, compressed or as they arrive.
+    pub writer: fn(bool) -> Command,
+    /// Bytes it may take. Without one, it goes by the free room.
+    pub limit: Option<u64>,
+    pub remove: fn(&Path) -> std::io::Result<()>,
+}
+impl Default for Setup {
+    fn default() -> Self {
+        static FAILED: AtomicBool = AtomicBool::new(false);
+        Self {
+            compresses,
+            failed: &FAILED,
+            writer,
+            limit: None,
+            remove: |file| std::fs::remove_file(file),
+        }
+    }
+}
+/// Reads the stream from its input and writes it as pieces into the folder it runs in.
+pub fn writer(hevc: bool) -> Command {
+    let mut cmd = ffmpeg();
+    // A stream that comes back goes on where it was, without a hole or a step back.
+    cmd.args(["-dts_delta_threshold", "1"]);
+    if hevc {
+        cmd.args(["-hwaccel", "videotoolbox"]);
+    }
+    cmd.args(["-i", "pipe:0", "-map", "0:v:0?", "-map", "0:a:0?"]);
+    if hevc {
+        // Less than half the size. A whole picture every two seconds, which `look` counts on.
+        cmd.args(["-c:v", "hevc_videotoolbox", "-q:v", "38", "-g", "120"])
+            .args(["-force_key_frames", "expr:gte(t,n_forced*2)"])
+            .args(["-c:a", "copy"]);
+    } else {
+        cmd.args(["-c", "copy"]);
+    }
+    cmd.args(["-f", "segment", "-segment_time", "4"])
+        .args(["-segment_format", "mpegts", "-segment_list_type", "csv"])
+        .args(["-segment_list_size", "0", "-segment_list", LIST])
+        .arg("%08d.ts");
+    cmd
+}
+fn writing(mut cmd: Command, dir: &Path) -> Outcome<Child> {
+    cmd.current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(File::create(dir.join("write.log")).map_err(msg)?)
+        .spawn()
+        .map_err(|e| format!("Could not start FFmpeg: {e}"))
+}
+/// Counts recordings, so that nothing meant for one lands in another.
+static RUNS: AtomicU64 = AtomicU64::new(1);
 pub struct Recording {
     pub source: Source,
+    /// Which recording this is since the app began.
+    pub run: u64,
     dir: PathBuf,
     /// Seconds that are kept.
     keep: f64,
+    /// Bytes on the drive after which the oldest part goes.
+    pub limit: u64,
+    /// The picture is encoded as HEVC, else kept as it arrives.
+    hevc: AtomicBool,
+    setup: Setup,
+    /// The writer is gone, so nothing more is fetched for it.
+    gone: AtomicBool,
     stop: AtomicBool,
     full: AtomicBool,
     /// The stream broke off and is asked for again.
     away: AtomicBool,
-    bytes: AtomicU64,
+    /// Bytes that have come in.
+    received: AtomicU64,
     fetching: Mutex<Option<Child>>,
     inner: Mutex<Inner>,
+}
+fn taken(inner: &Inner) -> u64 {
+    let kept: u64 = inner.pieces.iter().map(|p| p.bytes).sum();
+    kept + inner.stuck.iter().map(|(_, bytes)| bytes).sum::<u64>()
 }
 type Fetch = Box<dyn FnMut() -> Option<Command> + Send>;
 /// Streamlink finds the stream behind an address and writes it out. It answers with an error for
@@ -127,6 +213,24 @@ fn begin(mut fetch: Command, dir: &Path) -> Outcome<Child> {
             _ => msg(e),
         })
 }
+/// Half of the free room above the reserve, and between one and twenty gigabytes.
+pub fn limit(free: u64) -> u64 {
+    (free.saturating_sub(SPARE) / 2).clamp(LEAST, MOST)
+}
+/// This Mac can encode HEVC in hardware. Tried once, with a moment of a generated picture.
+pub fn compresses() -> bool {
+    static WORKS: OnceLock<bool> = OnceLock::new();
+    *WORKS.get_or_init(|| {
+        // Not `ffmpeg()`, whose allowed formats leave out the generated picture.
+        Command::new(tool("ffmpeg"))
+            .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+            .args(["-f", "lavfi", "-i", "color=black:s=320x180:d=0.2"])
+            .args(["-c:v", "hevc_videotoolbox", "-q:v", "38"])
+            .args(["-f", "null", "-"])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    })
+}
 fn ffmpeg() -> Command {
     let mut cmd = Command::new(tool("ffmpeg"));
     cmd.args([
@@ -139,6 +243,33 @@ fn ffmpeg() -> Command {
         "mpegts,mov,matroska",
     ]);
     cmd
+}
+/// How a clip is encoded. The ceiling keeps a busy minute from making a huge file.
+const SAVED: [&str; 16] = [
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "12M", "-bufsize", "24M",
+    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+];
+/// The size of the picture in a piece, and whether it has sound.
+fn probe(piece: File) -> Outcome<lively::Source> {
+    let mut cmd = Command::new(tool("ffprobe"));
+    cmd.args(["-v", "error", "-protocol_whitelist", "file,pipe"])
+        .args([
+            "-show_entries",
+            "stream=codec_type,width,height",
+            "-of",
+            "json",
+        ])
+        .args(["-f", "mpegts", "-i", "pipe:0"]);
+    let found: serde_json::Value = serde_json::from_slice(&feed(cmd, vec![piece])?).map_err(msg)?;
+    let streams = found["streams"].as_array().cloned().unwrap_or_default();
+    let of = |kind: &str| streams.iter().find(|s| s["codec_type"] == kind);
+    let video = of("video").ok_or("There is no picture there.")?;
+    let size = |name: &str| video[name].as_u64().unwrap_or(0) as u32;
+    Ok(lively::Source {
+        width: size("width"),
+        height: size("height"),
+        sound: of("audio").is_some(),
+    })
 }
 /// The lines of FFmpeg's list that are complete: file, start and end.
 pub fn listed(text: &str) -> Vec<(String, f64, f64)> {
@@ -227,49 +358,53 @@ impl Recording {
         source: Source,
         dir: &Path,
         keep: f64,
+        fetch: impl FnMut() -> Option<Command> + Send + 'static,
+    ) -> Outcome<Arc<Self>> {
+        Self::start_with(source, dir, keep, Setup::default(), fetch)
+    }
+    pub fn start_with(
+        source: Source,
+        dir: &Path,
+        keep: f64,
+        setup: Setup,
         mut fetch: impl FnMut() -> Option<Command> + Send + 'static,
     ) -> Outcome<Arc<Self>> {
         if dir.exists() {
             std::fs::remove_dir_all(dir).map_err(msg)?;
         }
         std::fs::create_dir_all(dir).map_err(msg)?;
-        if spare(dir) < SPARE {
+        let free = spare(dir);
+        if free < SPARE {
             return Err("Free at least 5 GB on this Mac before recording.".into());
         }
         let mut from = begin(fetch().ok_or("There is nothing to record.")?, dir)?;
-        let writer = ffmpeg()
-            // A stream that comes back goes on where it was, without a hole or a step back.
-            .args(["-dts_delta_threshold", "1"])
-            .args(["-i", "pipe:0", "-map", "0:v:0?", "-map", "0:a:0?"])
-            .args(["-c", "copy", "-f", "segment", "-segment_time", "4"])
-            .args(["-segment_format", "mpegts", "-segment_list_type", "csv"])
-            .args(["-segment_list_size", "0", "-segment_list"])
-            .arg(dir.join(LIST))
-            .arg("%08d.ts")
-            .current_dir(dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(File::create(dir.join("write.log")).map_err(msg)?)
-            .spawn();
-        let to = match writer {
+        // Chosen once, so that one recording never mixes two kinds of picture.
+        let hevc = !setup.failed.swap(false, Ordering::Relaxed) && (setup.compresses)();
+        let to = match writing((setup.writer)(hevc), dir) {
             Ok(child) => child,
             Err(e) => {
                 let _ = from.kill();
                 let _ = from.wait();
-                return Err(format!("Could not start FFmpeg: {e}"));
+                return Err(e);
             }
         };
         let rec = Arc::new(Self {
             source,
+            run: RUNS.fetch_add(1, Ordering::Relaxed),
             dir: dir.to_path_buf(),
             keep,
+            limit: setup.limit.unwrap_or_else(|| limit(free)),
+            hevc: AtomicBool::new(hevc),
+            setup,
+            gone: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             full: AtomicBool::new(false),
             away: AtomicBool::new(false),
-            bytes: AtomicU64::new(0),
+            received: AtomicU64::new(0),
             fetching: Mutex::new(None),
             inner: Mutex::new(Inner {
                 pieces: vec![],
+                stuck: vec![],
                 arrived: Instant::now(),
                 chat: vec![],
                 clips: vec![],
@@ -281,7 +416,7 @@ impl Recording {
         Ok(rec)
     }
     /// Pass the stream on to FFmpeg, and fetch it again when it breaks off.
-    fn pump(&self, mut from: Child, mut into: ChildStdin, mut fetch: Fetch) {
+    fn pump(&self, mut from: Child, mut into: ChildStdin, fetch: &mut Fetch) {
         let mut buf = vec![0u8; 1 << 16];
         let mut misses = 0;
         loop {
@@ -290,7 +425,7 @@ impl Recording {
             let mut got = 0u64;
             let mut broken = false;
             // Asked again here, as a stop can come while the next one starts.
-            while !self.stop.load(Ordering::Relaxed) {
+            while !self.halted() {
                 let Ok(n) = out.read(&mut buf) else { break };
                 if n == 0 {
                     break;
@@ -301,18 +436,18 @@ impl Recording {
                 }
                 got += n as u64;
                 self.away.store(false, Ordering::Relaxed);
-                self.bytes.fetch_add(n as u64, Ordering::Relaxed);
+                self.received.fetch_add(n as u64, Ordering::Relaxed);
             }
             self.hang_up();
             misses = if got > 0 { 0 } else { misses + 1 };
             // What never began is not waited for.
-            if broken || self.size() == 0 || misses >= PATIENCE {
+            if broken || self.received.load(Ordering::Relaxed) == 0 || misses >= PATIENCE {
                 return;
             }
             self.away.store(true, Ordering::Relaxed);
             // The first try is quick, as most breaks are short.
             for _ in 0..if misses == 0 { 4 } else { 40 } {
-                if self.stop.load(Ordering::Relaxed) {
+                if self.halted() {
                     return;
                 }
                 std::thread::sleep(PAUSE);
@@ -322,6 +457,10 @@ impl Recording {
             };
             from = next;
         }
+    }
+    /// Nothing more is to be passed on.
+    fn halted(&self) -> bool {
+        self.stop.load(Ordering::Relaxed) || self.gone.load(Ordering::Relaxed)
     }
     fn hang_up(&self) {
         let child = self.fetching.lock().unwrap_or_else(|e| e.into_inner());
@@ -338,11 +477,86 @@ impl Recording {
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
-    fn run(self: Arc<Self>, from: Child, mut to: Child, fetch: Fetch) {
+    fn read_log(&self, name: &str) -> String {
+        std::fs::read_to_string(self.dir.join(name)).unwrap_or_default()
+    }
+    fn run(self: Arc<Self>, mut from: Child, mut to: Child, mut fetch: Fetch) {
+        let mut retried = false;
+        let written = loop {
+            let (written, back) = self.clone().feed_writer(from, to, fetch);
+            // Compressing failed before it gave anything: once more, as the stream arrives.
+            if written
+                || !self.hevc.load(Ordering::Relaxed)
+                || !self.lock().pieces.is_empty()
+                || self.stop.load(Ordering::Relaxed)
+                || self.read_log("fetch.log").contains("error:")
+            {
+                break written;
+            }
+            let Some(mut back) = back else {
+                break written;
+            };
+            let Some(Ok(mut next)) = back().map(|c| begin(c, &self.dir)) else {
+                break written;
+            };
+            let Ok(child) = writing((self.setup.writer)(false), &self.dir) else {
+                let _ = next.kill();
+                let _ = next.wait();
+                break written;
+            };
+            (from, to, fetch) = (next, child, back);
+            retried = true;
+            self.hevc.store(false, Ordering::Relaxed);
+            self.gone.store(false, Ordering::Relaxed);
+            self.received.store(0, Ordering::Relaxed);
+        };
+        let (log, trouble) = (self.read_log("fetch.log"), self.read_log("write.log"));
+        let mut inner = self.lock();
+        // The same stream worked as it arrives, so it was the compressing that failed.
+        if retried && !inner.pieces.is_empty() {
+            self.setup.failed.store(true, Ordering::Relaxed);
+        }
+        inner.end = Some(if self.full.load(Ordering::Relaxed) {
+            "Stopped, because the drive is almost full.".into()
+        } else if self.stop.load(Ordering::Relaxed) {
+            "Stopped.".into()
+        } else if !written && self.hevc.load(Ordering::Relaxed) && !inner.pieces.is_empty() {
+            self.setup.failed.store(true, Ordering::Relaxed);
+            "Compression stopped working. What is recorded is kept, and the next recording is \
+             kept as it arrives."
+                .into()
+        } else if !written && !(inner.pieces.is_empty() && log.contains("error:")) {
+            // Without a stream FFmpeg fails as well, and then Streamlink knows better why.
+            let why: String = trouble
+                .lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(300)
+                .collect();
+            format!("The recording could not be written. {why}")
+                .trim()
+                .into()
+        } else if inner.pieces.is_empty() {
+            reason(&log)
+        } else {
+            "The stream has ended.".into()
+        });
+    }
+    /// Feeds one writer until it is done. Says whether it ended well, and gives back what fetches.
+    fn feed_writer(
+        self: Arc<Self>,
+        from: Child,
+        mut to: Child,
+        mut fetch: Fetch,
+    ) -> (bool, Option<Fetch>) {
         // The stream passes through here, so both programs end when this one does.
         let into = to.stdin.take().expect("stdin was piped");
         let own = self.clone();
-        let pump = std::thread::spawn(move || own.pump(from, into, fetch));
+        let pump = std::thread::spawn(move || {
+            own.pump(from, into, &mut fetch);
+            fetch
+        });
         let mut killed = false;
         let mut seen = 0;
         let written = loop {
@@ -368,48 +582,28 @@ impl Recording {
                     .enumerate()
                     .map(|(n, l)| (start + n as f64 * yamnet::EVERY, yamnet::reactions(l)))
                     .collect();
+                let bytes = std::fs::metadata(self.dir.join(&file)).map_or(0, |m| m.len());
                 self.arrive(Piece {
                     file,
+                    bytes,
                     start,
                     end,
                     loud,
                     heard,
                 });
             }
+            self.keep_within();
             if done {
                 break matches!(status, Ok(Some(s)) if s.success());
             }
             std::thread::sleep(Duration::from_millis(250));
         };
+        self.gone.store(true, Ordering::Relaxed);
         self.hang_up();
-        let _ = pump.join();
-        let read = |name: &str| std::fs::read_to_string(self.dir.join(name)).unwrap_or_default();
-        let (log, trouble) = (read("fetch.log"), read("write.log"));
-        let mut inner = self.lock();
-        inner.end = Some(if self.full.load(Ordering::Relaxed) {
-            "Stopped, because the drive is almost full.".into()
-        } else if self.stop.load(Ordering::Relaxed) {
-            "Stopped.".into()
-        } else if !written && !(inner.pieces.is_empty() && log.contains("error:")) {
-            // Without a stream FFmpeg fails as well, and then Streamlink knows better why.
-            let why: String = trouble
-                .lines()
-                .next()
-                .unwrap_or("")
-                .chars()
-                .take(300)
-                .collect();
-            format!("The recording could not be written. {why}")
-                .trim()
-                .into()
-        } else if inner.pieces.is_empty() {
-            reason(&log)
-        } else {
-            "The stream has ended.".into()
-        });
+        (written, pump.join().ok())
     }
-    /// On a full drive the oldest five minutes go first. A recording that has no more than that
-    /// cannot give any.
+    /// On a full drive the oldest five minutes go first. A recording of under a quarter of an
+    /// hour cannot give any.
     fn make_room(&self) -> bool {
         let mut inner = self.lock();
         let Some(last) = inner.pieces.last().map(|p| p.end) else {
@@ -422,10 +616,42 @@ impl Recording {
         self.drop_before(&mut inner, start + 300.);
         true
     }
+    /// Past its limit a recording gives up its oldest pieces, but never the last two minutes.
+    fn keep_within(&self) {
+        let mut inner = self.lock();
+        // Files that stayed are tried again.
+        for (file, bytes) in std::mem::take(&mut inner.stuck) {
+            self.discard(&mut inner, file, bytes);
+        }
+        let Some(last) = inner.pieces.last().map(|p| p.end) else {
+            return;
+        };
+        let mut taken = taken(&inner);
+        let mut gone = 0;
+        for p in &inner.pieces {
+            if taken <= self.limit || p.end > last - NEWEST {
+                break;
+            }
+            taken -= p.bytes;
+            gone += 1;
+        }
+        self.drop_oldest(&mut inner, gone);
+    }
     fn drop_before(&self, inner: &mut Inner, time: f64) {
         let gone = inner.pieces.iter().take_while(|p| p.end < time).count();
-        for p in inner.pieces.drain(..gone) {
-            let _ = std::fs::remove_file(self.dir.join(p.file));
+        self.drop_oldest(inner, gone);
+    }
+    /// A file that will not go still takes its room, and is remembered.
+    fn discard(&self, inner: &mut Inner, file: String, bytes: u64) {
+        match (self.setup.remove)(&self.dir.join(&file)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => inner.stuck.push((file, bytes)),
+            _ => {}
+        }
+    }
+    fn drop_oldest(&self, inner: &mut Inner, count: usize) {
+        let gone: Vec<_> = inner.pieces.drain(..count).collect();
+        for p in gone {
+            self.discard(inner, p.file, p.bytes);
         }
         let from = inner.pieces.first().map_or(0., |p| p.start);
         let old = inner.chat.partition_point(|m| m.time < from);
@@ -470,8 +696,9 @@ impl Recording {
             _ => (0., 0.),
         }
     }
+    /// What the recording takes on the drive.
     pub fn size(&self) -> u64 {
-        self.bytes.load(Ordering::Relaxed)
+        taken(&self.lock())
     }
     pub fn clips(&self) -> Vec<Saved> {
         self.lock().clips.clone()
@@ -530,7 +757,7 @@ impl Recording {
     }
     /// Listen closely to a range. The picture shows its waveform over its spectrum.
     pub fn listen(&self, start: f64, end: f64) -> Outcome<(Listened, Vec<u8>)> {
-        self.check(start, end, 300.)?;
+        let end = self.check(start, end, 300., f64::INFINITY)?;
         let trim = |first: f64| {
             [
                 "-ss".into(),
@@ -581,7 +808,7 @@ impl Recording {
     /// The plain sound of a range for the speech model. A second more at both ends, where there is
     /// one, keeps the first and the last word whole. Also says where it begins.
     pub fn sound(&self, start: f64, end: f64) -> Outcome<(Vec<u8>, f64)> {
-        self.check(start, end, 300.)?;
+        let end = self.check(start, end, 300., f64::INFINITY)?;
         let (from, to) = self.span();
         let (start, end) = ((start - 1.).max(from), (end + 1.).min(to));
         let (files, first) = self.open(start, end)?;
@@ -637,6 +864,7 @@ impl Recording {
             stands_out: moment || rare >= 2.,
             heard,
             sounds,
+            end,
         }
     }
     /// How many messages were written in a range, and up to `most` of them spread over it.
@@ -664,35 +892,84 @@ impl Recording {
             .collect::<Outcome<_>>()?;
         Ok((files, first))
     }
-    fn check(&self, start: f64, end: f64, longest: f64) -> Outcome<()> {
+    /// The end that can be used. A stream goes on while it is asked about, so a caller is often a
+    /// little past what is recorded: an end at most `beyond` seconds past it is shortened.
+    fn check(&self, start: f64, end: f64, longest: f64, beyond: f64) -> Outcome<f64> {
         let (from, to) = self.span();
         if !start.is_finite() || !end.is_finite() || end - start < 0.5 {
             return Err("end must be after start.".into());
         }
-        if end - start > longest {
+        let used = if end > to && end <= to + beyond {
+            to
+        } else {
+            end
+        };
+        if used - start > longest {
             return Err(format!("At most {longest} seconds at once."));
         }
-        if start < from - 0.01 || end > to + 0.01 {
+        if start < from - 0.01 || used > to + 0.01 || used - start < 0.5 {
             return Err(format!(
                 "Only {from:.1} to {to:.1} seconds are recorded and still kept."
             ));
         }
-        Ok(())
+        Ok(used)
     }
     /// Cut a clip into a new file. It is encoded again, so it starts at the very frame.
     pub fn clip(&self, start: f64, end: f64, name: &str, dest: &Path) -> Outcome<Saved> {
-        self.check(start, end, LONGEST_CLIP)?;
+        let end = self.check(start, end, LONGEST_CLIP, 5.)?;
         let (files, first) = self.open(start, end)?;
         let mut cmd = ffmpeg();
         cmd.args(["-n", "-f", "mpegts", "-i", "pipe:0"])
             .args(["-ss", &format!("{:.3}", (start - first).max(0.))])
             .args(["-t", &format!("{:.3}", end - start)])
             .args(["-map", "0:v:0?", "-map", "0:a:0?"])
-            .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18"])
-            .args(["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"])
+            .args(SAVED)
             .args(["-af", "aresample=async=1:first_pts=0"]);
         self.keep_file(cmd, files, dest)?;
-        Ok(self.record(start, end, name, dest))
+        Ok(self.record(start, end, name, dest, None))
+    }
+    /// A clip with what is said on it, a zoom at its peak and even loudness. When that cannot be
+    /// made, or the clip is long, it is the plain one.
+    pub fn lively_clip(
+        &self,
+        start: f64,
+        end: f64,
+        name: &str,
+        dest: &Path,
+        lively: &Lively,
+    ) -> Outcome<Saved> {
+        let used = self.check(start, end, LONGEST_CLIP, 5.)?;
+        if used - start <= lively::LONGEST {
+            if let Ok(captions) = self.dress(start, used, dest, lively) {
+                return Ok(self.record(start, used, name, dest, Some(captions)));
+            }
+        }
+        self.clip(start, end, name, dest)
+    }
+    /// Makes the lively file and says how many captions are on it.
+    fn dress(&self, start: f64, end: f64, dest: &Path, lively: &Lively) -> Outcome<usize> {
+        let source = probe(self.open(start, end)?.0.remove(0))?;
+        let (files, first) = self.open(start, end)?;
+        let pictures = tempfile::tempdir().map_err(msg)?;
+        let duration = end - start;
+        let at = (start, (start - first).max(0.), duration);
+        let (inputs, graph) = lively::filters(lively, &source, at, pictures.path())?;
+        // Each caption is two pictures: its shadow and itself.
+        let captions = inputs.len() / 2;
+        let mut cmd = ffmpeg();
+        // A change of size on the way must not start the filters afresh.
+        cmd.args(["-n", "-reinit_filter", "0", "-f", "mpegts", "-i", "pipe:0"]);
+        for input in inputs {
+            cmd.arg("-i").arg(input);
+        }
+        cmd.args(["-filter_complex", &graph, "-map", "[v]"]);
+        if source.sound {
+            cmd.args(["-map", "[a]"]);
+        }
+        cmd.args(["-t", &format!("{duration:.3}")]);
+        cmd.args(SAVED);
+        self.keep_file(cmd, files, dest)?;
+        Ok(captions)
     }
     /// Everything that is still kept as one file, without encoding it again.
     pub fn whole(&self, name: &str, dest: &Path) -> Outcome<Saved> {
@@ -702,15 +979,28 @@ impl Recording {
         cmd.args([
             "-n", "-f", "mpegts", "-i", "pipe:0", "-map", "0", "-c", "copy",
         ]);
+        if self.hevc.load(Ordering::Relaxed) {
+            cmd.args(["-tag:v", "hvc1"]);
+        }
         self.keep_file(cmd, files, dest)?;
-        Ok(self.record(start, end, name, dest))
+        Ok(self.record(start, end, name, dest, None))
     }
-    fn record(&self, start: f64, end: f64, name: &str, dest: &Path) -> Saved {
+    /// `captions` is there for a lively clip.
+    fn record(
+        &self,
+        start: f64,
+        end: f64,
+        name: &str,
+        dest: &Path,
+        captions: Option<usize>,
+    ) -> Saved {
         let saved = Saved {
             path: dest.to_string_lossy().into(),
             name: name.into(),
             start,
             end,
+            lively: captions.is_some(),
+            captions: captions.unwrap_or(0),
         };
         self.lock().clips.push(saved.clone());
         saved
@@ -730,8 +1020,8 @@ impl Recording {
         std::fs::rename(&part, dest).map_err(msg)
     }
     /// Pictures from a range side by side, in reading order, as one JPEG.
-    pub fn look(&self, start: f64, end: f64, count: usize) -> Outcome<Vec<u8>> {
-        self.check(start, end, 300.)?;
+    pub fn look(&self, start: f64, end: f64, count: usize) -> Outcome<(Vec<u8>, f64)> {
+        let end = self.check(start, end, 300., f64::INFINITY)?;
         let (files, first) = self.open(start, end)?;
         let columns = match count {
             0 | 1 => 1,
@@ -761,7 +1051,7 @@ impl Recording {
         if !picture.starts_with(&[0xff, 0xd8]) {
             return Err("There is no picture there yet.".into());
         }
-        Ok(picture)
+        Ok((picture, end))
     }
 }
 impl Drop for Recording {

@@ -5,6 +5,7 @@ use crate::{
     modules::live::{
         chat,
         domain::{file_name, Source},
+        lively::Lively,
         recording::{fetcher, Recording},
         speech::Speech,
     },
@@ -29,6 +30,18 @@ impl Live {
     fn get(&self) -> Outcome<Arc<Recording>> {
         self.now()?.ok_or("Nothing was recorded yet.".into())
     }
+    /// The recording that times given by the page belong to.
+    fn of(&self, run: u64) -> Outcome<Arc<Recording>> {
+        let rec = self.get()?;
+        if rec.run != run {
+            return Err(
+                "That clip was meant for an earlier recording. Another one was started \
+                        since."
+                    .into(),
+            );
+        }
+        Ok(rec)
+    }
     pub fn stop(&self) {
         if let Ok(Some(rec)) = self.now() {
             rec.stop();
@@ -38,12 +51,14 @@ impl Live {
 fn describe(rec: &Recording) -> Value {
     let (from, to) = rec.span();
     json!({
+        "Run": rec.run,
         "Site": rec.source.site,
         "Id": rec.source.id,
         "Title": rec.source.title,
         "From": from,
         "To": to,
         "Bytes": rec.size(),
+        "Limit": rec.limit,
         "Chat": rec.source.site == "twitch",
         "Clips": rec.clips(),
         "Ended": rec.end(),
@@ -111,12 +126,12 @@ pub fn live_chat(state: tauri::State<Desktop>, start: f64, end: f64) -> Outcome<
     Ok(json!({"Count": count, "Messages": said}))
 }
 #[tauri::command]
-pub async fn live_look(app: AppHandle, start: f64, end: f64, count: usize) -> Outcome<String> {
+pub async fn live_look(app: AppHandle, start: f64, end: f64, count: usize) -> Outcome<Value> {
     blocking(move || {
         let rec = app.state::<Desktop>().live.get()?;
-        let picture = rec.look(start, end, count.clamp(1, 9))?;
+        let (picture, end) = rec.look(start, end, count.clamp(1, 9))?;
         let data = base64::engine::general_purpose::STANDARD.encode(picture);
-        Ok(format!("data:image/jpeg;base64,{data}"))
+        Ok(json!({"Picture": format!("data:image/jpeg;base64,{data}"), "End": end}))
     })
     .await
 }
@@ -178,13 +193,24 @@ fn unused(dir: &Path, name: &str) -> Outcome<PathBuf> {
         .find(|p| !p.exists())
         .ok_or("Clear out the folder of the clips first.".into())
 }
+/// Without `lively` the clip is the plain cut. `recording` is the one the times are from.
 #[tauri::command]
-pub async fn live_clip(app: AppHandle, start: f64, end: f64, name: String) -> Outcome<Value> {
+pub async fn live_clip(
+    app: AppHandle,
+    recording: u64,
+    start: f64,
+    end: f64,
+    name: String,
+    lively: Option<Lively>,
+) -> Outcome<Value> {
     blocking(move || {
-        let rec = app.state::<Desktop>().live.get()?;
+        let rec = app.state::<Desktop>().live.of(recording)?;
         let name = file_name(&name, "Clip");
         let path = unused(&folder(&app, &rec)?, &name)?;
-        let saved = rec.clip(start, end, &name, &path)?;
+        let saved = match lively {
+            Some(lively) => rec.lively_clip(start, end, &name, &path, &lively)?,
+            None => rec.clip(start, end, &name, &path)?,
+        };
         grant(&app, &path)?;
         Ok(json!(saved))
     })
@@ -214,12 +240,33 @@ pub fn live_reveal(app: AppHandle) -> Outcome<()> {
 }
 #[cfg(test)]
 mod tests {
-    use super::unused;
+    use super::{unused, Live, Recording, Source};
     #[test]
     fn a_clip_never_replaces_another() {
         let dir = tempfile::tempdir().unwrap();
         let first = unused(dir.path(), "Clip").unwrap();
         std::fs::write(&first, "x").unwrap();
         assert!(unused(dir.path(), "Clip").unwrap().ends_with("Clip 2.mp4"));
+    }
+    #[test]
+    fn a_clip_meant_for_an_earlier_recording_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = || {
+            let source = Source {
+                site: "twitch",
+                id: "somebody".into(),
+                title: "A stream".into(),
+            };
+            let fetch = || Some(std::process::Command::new("false"));
+            Recording::start(source, &dir.path().join("b"), 60., fetch).unwrap()
+        };
+        let live = Live::default();
+        let first = start();
+        let run = first.run;
+        *live.0.lock().unwrap() = Some(first);
+        assert!(live.of(run).is_ok());
+        *live.0.lock().unwrap() = Some(start());
+        let why = live.of(run).err().unwrap();
+        assert!(why.contains("earlier recording"), "{why}");
     }
 }

@@ -19,6 +19,8 @@ const AGENTS = [
   ['codex', 'Codex'],
   ['opencode', 'OpenCode'],
 ];
+/** Shown when an agent has printed nothing for a while, and taken back once it does. */
+const QUIET = 'Nothing yet. macOS may be asking if Cutline can open files. Look for its window.';
 type Output = { Id: number; Data: string };
 const bytes = (data: string) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
 
@@ -51,7 +53,10 @@ export function AgentPanel({
     const out = listen<Output>('agent-output', ({ payload }) => {
       heard.current = Date.now();
       if (session.current === undefined) early.current.push(payload);
-      else if (payload.Id === session.current) terminal.current?.term.write(bytes(payload.Data));
+      else if (payload.Id === session.current) {
+        terminal.current?.term.write(bytes(payload.Data));
+        fail((shown) => (shown === QUIET ? '' : shown));
+      }
     });
     const exit = listen<number>('agent-exit', ({ payload }) => {
       if (payload !== session.current) return;
@@ -151,8 +156,7 @@ export function AgentPanel({
     }
     // An agent whose settings live on another drive waits silently for that answer.
     setTimeout(() => {
-      if (heard.current < at + 1500)
-        fail('Nothing yet. macOS may be asking if Cutline can open files. Look for its window.');
+      if (heard.current < at + 1500) fail(QUIET);
     }, 8000);
   };
 
