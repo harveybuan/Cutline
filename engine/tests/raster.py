@@ -107,9 +107,10 @@ if part in ('', 'work'):
     clip = place(moving); put(clip, effect(clip, 'gaussian_blur'), blurriness=30)
     sound = [i for t in e.run('sequence.inspect')['audio'] for i in t['items']]
     was = frames(1, 2.9)
-    film(clip); now = frames(1, 2.9)
     inside = lambda: [f for d, _, fs in os.walk(root) for f in fs if f.endswith('.mov')]
-    ok('the film lies beside the edit and nothing else does', len(inside()) == 1 and not [f for d, _, fs in os.walk(root) for f in fs if 'part' in f], inside())
+    before = len(inside())
+    film(clip); now = frames(1, 2.9)
+    ok('the film lies beside the edit and nothing else does', len(inside()) == before + 1 and not [f for d, _, fs in os.walk(root) for f in fs if 'part' in f], inside())
     ok('the sound stays', [i for t in e.run('sequence.inspect')['audio'] for i in t['items']] == sound and len(sound) == 1, [(x, y) for x, y in zip(sound, [i for t in e.run('sequence.inspect')['audio'] for i in t['items']]) if x != y])
     refused('a film of a film', lambda: e.ask('raster.start', clip=clip), 'one film already')
     # Cut, trim and bring back.
