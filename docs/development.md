@@ -94,6 +94,7 @@ engine="$(bash scripts/engine.sh)"
 (cd engine && cargo test --release)
 python3 engine/tests/check.py "$engine"
 python3 engine/tests/formats.py "$engine"
+python3 engine/tests/profiles.py "$engine"
 python3 engine/tests/coverage.py "$engine"
 ```
 

@@ -8,10 +8,15 @@ use tauri::{AppHandle, Manager};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The only addresses the page can open, by name.
-const LINKS: [(&str, &str); 4] = [
+const LINKS: [(&str, &str); 6] = [
     ("code", "https://github.com/harveybuan/Cutline"),
     ("issues", "https://github.com/harveybuan/Cutline/issues"),
     ("releases", "https://github.com/harveybuan/Cutline/releases"),
+    (
+        "dji-flip",
+        "https://www.dji.com/downloads/softwares/flip-dlog-to-rec709",
+    ),
+    ("dji-tables", "https://www.dji.com/lut"),
     (
         "licences",
         "https://github.com/harveybuan/Cutline/blob/main/engine/THIRD-PARTY.md",

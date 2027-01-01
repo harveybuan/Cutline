@@ -5,7 +5,7 @@ use crate::{
         editor::application::validate,
         media::{
             infrastructure::{download, examine, read_through},
-            preview,
+            preview, profile,
             search::original,
         },
         projects::infrastructure::Store,
@@ -73,9 +73,12 @@ pub async fn check_originals(app: AppHandle, id: String) -> Outcome<Value> {
         let job = state.jobs.begin("Checking originals")?;
         let db = state.store()?;
         let (mut paths, mut previews) = (json!({}), json!({}));
-        for (id, path, digest) in unchanged(&db, &db.read(&id)?, &job.cancel, &|v| job.set(v))? {
+        let project = db.read(&id)?;
+        for (id, path, digest) in unchanged(&db, &project, &job.cancel, &|v| job.set(v))? {
             paths[&id] = json!(grant(&app, &path)?);
-            if let Some(copy) = preview::kept(&state.root, &digest) {
+            let asset = project.assets.iter().find(|a| a.id == id);
+            let name = preview::name(&digest, asset.map_or("", |a| &a.profile));
+            if let Some(copy) = preview::kept(&state.root, &name) {
                 previews[&id] = json!(grant(&app, &copy)?);
             }
         }
@@ -126,7 +129,14 @@ pub async fn make_preview(app: AppHandle, asset: Asset, again: bool) -> Outcome<
         if !path.is_file() {
             return Err("The original is not there. Connect its drive or reconnect it.".into());
         }
-        let kind = if !again && preview::relabels(&state.root, &path) {
+        let conversion = profile::conversion(&state.root, &asset, &path)?;
+        let name = preview::name(&digest, &asset.profile);
+        if conversion.is_some() && !again {
+            if let Some(copy) = preview::kept(&state.root, &name) {
+                return grant(&app, &copy);
+            }
+        }
+        let kind = if conversion.is_none() && !again && preview::relabels(&state.root, &path) {
             preview::Kind::Relabelled
         } else {
             preview::Kind::Encoded
@@ -134,13 +144,30 @@ pub async fn make_preview(app: AppHandle, asset: Asset, again: bool) -> Outcome<
         let made = preview::make(
             &state.root,
             &path,
-            &digest,
+            &name,
             kind,
+            conversion.as_ref(),
             asset.duration,
             &job.cancel,
             &|v| job.set(v),
         )?;
         grant(&app, &made)
+    })
+    .await
+}
+
+/// Let the user choose the table DJI offers for a camera's D-Log M. Answers with the profile that
+/// uses it, or nothing when none was chosen.
+#[tauri::command]
+pub async fn choose_table(app: AppHandle) -> Outcome<Option<String>> {
+    blocking(move || {
+        let chosen = rfd::FileDialog::new()
+            .set_title("Choose DJI's conversion table")
+            .add_filter("Conversion table", &["cube", "CUBE"])
+            .pick_file();
+        let state = app.state::<Desktop>();
+        let _pass = state.gate.enter("Keeping a conversion table")?;
+        chosen.map(|p| profile::keep(&state.root, &p)).transpose()
     })
     .await
 }

@@ -1,5 +1,5 @@
 use super::domain::{Axis, Encoder, Layer, Motion, Picture, Plan, Source, Span};
-use crate::shared::Project;
+use crate::{modules::media::profile::Conversion, shared::Project};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -8,10 +8,12 @@ use std::{
 
 /// Project validation happens on the snapshot before dispatch. Resolve only
 /// intersecting clips so an offline asset outside the selection cannot block it.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn export(
     encoder: impl Encoder,
     project: &Project,
     paths: &HashMap<String, PathBuf>,
+    conversions: &HashMap<String, Conversion>,
     dest: &Path,
     cancel: &AtomicBool,
     progress: &dyn Fn(f64),
@@ -96,6 +98,7 @@ pub(super) fn export(
                 picture,
                 sound,
                 still: asset.still,
+                conversion: conversions.get(&asset.id),
             }
         };
         layers.push(Layer {

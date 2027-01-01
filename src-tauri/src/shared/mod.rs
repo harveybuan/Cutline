@@ -38,6 +38,9 @@ pub struct Asset {
     /// A picture. It can be shown for any length of time.
     #[serde(default)]
     pub still: bool,
+    /// How the camera recorded the picture, if the user said so. See `media::profile`.
+    #[serde(default)]
+    pub profile: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]

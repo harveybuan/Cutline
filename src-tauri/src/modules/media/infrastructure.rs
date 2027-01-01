@@ -250,6 +250,7 @@ fn waveform(
     }
     Ok(peaks)
 }
+#[cfg(test)]
 pub fn probe(path: &Path, cancel: &AtomicBool) -> Outcome<Asset> {
     examine(path, cancel, &|_| {})
 }
@@ -307,6 +308,7 @@ pub fn examine(path: &Path, cancel: &AtomicBool, progress: &dyn Fn(f64)) -> Outc
             shift: 0.,
             linked: false,
             still: true,
+            profile: String::new(),
         });
     }
     let duration = data["format"]["duration"]
@@ -354,5 +356,6 @@ pub fn examine(path: &Path, cancel: &AtomicBool, progress: &dyn Fn(f64)) -> Outc
         shift: 0.,
         linked: false,
         still: false,
+        profile: String::new(),
     })
 }

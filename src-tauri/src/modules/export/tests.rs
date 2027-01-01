@@ -50,6 +50,7 @@ fn add(p: &mut Project, id: &str, w: u32, h: u32, audio: bool, duration: f64) ->
             shift: 0.,
             linked: false,
             still: false,
+            profile: String::new(),
         });
     }
     Clip {

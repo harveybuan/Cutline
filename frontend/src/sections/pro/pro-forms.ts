@@ -171,6 +171,7 @@ const HAND: Record<string, Line[]> = {
       [
         ['auto', 'Read it from the file'],
         ['rec709', 'Standard (Rec. 709)'],
+        ['dlog-dgamut', 'DJI D-Log'],
       ],
     ],
   ],
