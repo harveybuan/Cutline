@@ -143,6 +143,25 @@ if part in ('', 'work'):
     item, clip = new(file('long.mp4'), long=6); id = e.ask('upscale.start', clip=clip)['job']; new(file('count.mp4')); done = job(id); ok('nothing is written into another project', 'Another project' in done['status'] and len(files()) == count, done)
     # The engine is closed in the middle.
     item, clip = new(file('long.mp4'), long=6); e.ask('upscale.start', clip=clip); time.sleep(.4); e.close(); ok('closing the engine leaves no half film', len(files()) == count, files()); e = Engine(sys.argv[1], file('data'))
+if part in ('', 'meanwhile'):
+    counted(file('long.mp4'), seconds=8, sound=False); counted(file('dark.mp4'), seconds=8, sound=False, more=('-metadata', 'title=other')); start = lambda c, **m: e.ask('upscale.start', clip=c, **{'way': 'model', **m})['job']
+    # A file that somebody puts where the film goes is not ours, whether the work ends or is stopped.
+    for what, ask, end in (('a film', 'upscale.start', False), ('a stopped film', 'upscale.start', True), ('a rasterized film', 'raster.start', False), ('a stopped rasterized film', 'raster.start', True)):
+        folder = file('Upscaled' if 'upscale' in ask else 'Rasterized'); shutil.rmtree(folder, ignore_errors=True); item, clip = new(file('long.mp4'), long=6); was = shown(1); id = e.ask(ask, clip=clip)['job']; whole = next(os.path.join(folder, f) for f in os.listdir(folder) if '.part.' not in f); os.remove(whole); open(whole, 'w').write('mine')
+        if end: e.run('jobs.cancel', job=id)
+        done = job(id); left = sorted(os.listdir(folder)); ok(f'{what} leaves a file alone that took its name', os.path.exists(whole) and open(whole, 'rb').read() == b'mine' and len(left) == (1 if end else 2) and ('Stopped' in done['status']) == end, (done, left))
+        if not end: ok('and gets another name', apart(was, shown(1)) < 3 and not any('.part.' in f for f in left), (left, apart(was, shown(1))))
+    shutil.rmtree(file('Upscaled')); item, clip = new(file('long.mp4'), long=6); id = start(clip); half = next(f for f in files() if '.part.' in f); os.remove(file('Upscaled', half)); open(file('Upscaled', half), 'w').write('mine'); done = job(id)
+    ok('so does the unfinished one', 'as large now' not in done['status'] and files() == [half] and os.path.exists(file('Upscaled', half)) and open(file('Upscaled', half), 'rb').read() == b'mine' and detail(clip)['item'] == item, (done, files())); shutil.rmtree(file('Upscaled'))
+    # Another program writes the footage again.
+    shutil.copy(file('long.mp4'), file('again.mp4')); item, clip = new(file('again.mp4'), long=6); id = start(clip); time.sleep(.3); shutil.copy(file('dark.mp4'), file('next.mp4')); os.replace(file('next.mp4'), file('again.mp4')); done = job(id); ok('footage that was written again is not replaced by the old one', 'changed meanwhile' in done['status'] and detail(clip)['item'] == item and files() == [], (done, files()))
+    # A transition shows more of the clip than there is in the film by now.
+    item, clip = new(file('long.mp4'), at=2, source=3, long=3); place(item, at=0, source=1, long=2); id = start(clip); e.run('sequence.applyVideoTransition', clip=clip, effect='cross_dissolve', edge='in', frames=90); done = job(id)
+    ok('a transition that needs more than was made is not cut short', 'something else now' in done['status'] and detail(clip)['item'] == item, done)
+    # Effects that look at other times of the clip find them.
+    for effect, values in (('echo', {'time': -.75, 'count': 2}), ('echo', {'time': .75, 'count': 2}), ('posterize_time', {'rate': .25})):
+        item, clip = new(file('long.mp4'), source=3, long=2); e.run('effects.apply', clips=[clip], effect=effect); put(clip, effect, **values); was = [shown(t) for t in (.1, 1, 1.8)]; larger(clip, strength=0); far = max(apart(a, shown(t)) for a, t in zip(was, (.1, 1, 1.8))); ok(f'{effect} {values} looks the same', far < 2.5, far)
+    item, clip = new(file('long.mp4'), source=4, long=2); id = start(clip); e.run('effects.apply', clips=[clip], effect='echo'); put(clip, 'echo', time=-1.5, count=2); done = job(id); ok('one that was given meanwhile and looks further is not cut short', 'something else now' in done['status'] and detail(clip)['item'] == item, done)
 if part in ('', 'model'):
     item, clip = new(file('count.mp4'), long=1); look = e.ask('upscale.look', clip=clip, seconds=.5); pictures = [base64.b64decode(look[k]['url'].split(',')[1]) for k in ('before', 'after')]
     ok('a part is shown before and after', look['to'] == {'width': 640, 'height': 360} and pictures[0] != pictures[1] and look['before']['width'] == look['after']['width'] == 640, {k: v for k, v in look.items() if k not in ('before', 'after', 'whole')}); ok('with the time and room it takes', look['frames'] == 90 and 0 < look['seconds'] < 60 and 1e6 < look['bytes'] < 1e8, look['seconds'])

@@ -6,7 +6,7 @@ pub mod picture;
 pub mod steady;
 
 use crate::object::model::Model;
-use crate::rasterize::{beyond, free_bytes, part, reserve};
+use crate::rasterize::{Reserved, beyond, free_bytes, reserve};
 use crate::screen::View;
 use film::{Brake, Film, How, Read, Shown, finish, raw, tiles};
 use filmcraft_color::ColorSpace;
@@ -15,15 +15,16 @@ use filmcraft_export::{ExportSettings, Format, Progress, Report};
 use filmcraft_frame::PixelData;
 use filmcraft_media::{FrameRequest, MediaKind, SharedSource};
 use filmcraft_project::{
-    BinEntry, ClipId, ItemId, ItemKind, MediaClip, MediaRef, ParamValue, Project, SequenceSettings,
-    TrackItem, TrackKind,
+    BinEntry, ClipId, EffectInstance, FileStamp, ItemId, ItemKind, MediaClip, MediaRef, ParamValue,
+    Project, SequenceSettings, TrackItem, TrackKind,
 };
 use filmcraft_render::SourceProvider;
 use filmcraft_render::vfx::clip_key;
 use filmcraft_time::{Tick, TimeRange};
 use picture::Picture;
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::io::Write;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
@@ -142,23 +143,13 @@ impl Subject {
         if self.still {
             return (0, 1);
         }
-        let item = &self.item;
         let rate = self.source.info().frame_rate();
-        let (before, after) = beyond(&view.project, view, item);
-        let of_file = |t: Tick| Tick((t.0 as f64 * item.speed.abs()).round() as i64);
-        let spare = Tick::from_seconds_f64(SPARE);
-        let (from, to) = match item.frame_hold {
-            Some(held) => (held, held + Tick(1)),
+        let (from, to) = needed(view, &self.item);
+        let (from, to) = match self.item.frame_hold {
+            Some(_) => (from, to),
             None => {
-                let (early, late) = if item.reverse {
-                    (after, before)
-                } else {
-                    (before, after)
-                };
-                (
-                    item.source_in - of_file(early) - spare,
-                    item.source_out() + of_file(late) + spare,
-                )
+                let spare = Tick::from_seconds_f64(SPARE);
+                (from - spare, to + spare)
             }
         };
         let last = rate.frame_at(self.source.info().duration - Tick(1)).max(0);
@@ -180,6 +171,63 @@ impl Subject {
         }
         Err("A part of this file cannot be read.".into())
     }
+}
+/// From when to when a clip shows its file, with its transitions and with effects that look at other
+/// times. Neither ends where the file does.
+fn needed(view: &View, item: &TrackItem) -> (Tick, Tick) {
+    if let Some(held) = item.frame_hold {
+        return (held, held + Tick(1));
+    }
+    let (before, after) = beyond(&view.project, view, item);
+    let (back, on) = reach(&item.effects, before > Tick::ZERO);
+    let (before, after) = (before + back, after + on);
+    let (early, late) = if item.reverse {
+        (after, before)
+    } else {
+        (before, after)
+    };
+    let of_file = |t: Tick| Tick((t.0 as f64 * item.speed.abs()).round() as i64);
+    (
+        item.source_in - of_file(early),
+        item.source_out() + of_file(late),
+    )
+}
+/// How far back and ahead of the picture that is shown effects look for others.
+fn reach(effects: &[EffectInstance], transition: bool) -> (Tick, Tick) {
+    let (mut back, mut on) = (0f64, 0f64);
+    for e in effects.iter().filter(|e| e.enabled) {
+        // The lowest and the highest value of a setting.
+        let ends = |name: &str| {
+            let param = e.params.get(name);
+            let all = param.into_iter().flat_map(|p| {
+                let keys = p.keyframes.iter().map(|k| &k.value);
+                std::iter::once(&p.value).chain(keys)
+            });
+            let all = all.filter_map(ParamValue::as_f64);
+            all.fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)))
+        };
+        match e.effect.as_str() {
+            "echo" => {
+                let ((first, last), (_, count)) = (ends("time"), ends("count"));
+                let count = count.clamp(0., 30.);
+                back = back.max(-first * count);
+                on = on.max(last * count);
+            }
+            // It holds a picture for this long, counted from where the clip begins. Only a
+            // transition shows what is before that.
+            "posterize_time" if transition => back = back.max(1. / ends("rate").0.max(0.01)),
+            _ => {}
+        }
+    }
+    (Tick::from_seconds_f64(back), Tick::from_seconds_f64(on))
+}
+/// The size of the file and when it was written, to see whether somebody writes it again.
+fn written_at(media: &MediaClip) -> Option<FileStamp> {
+    let MediaRef::File { path } = &media.media else {
+        return None;
+    };
+    let now = std::fs::metadata(path).ok()?;
+    Some(FileStamp::new(now.len(), now.modified().ok()?))
 }
 /// Pictures that keep light itself can be brighter than white, which the larger file cannot hold.
 /// The others are drawn as sRGB, whatever they were.
@@ -344,13 +392,16 @@ struct Work {
     clear: bool,
     /// What the file says of its colours, before anybody chose another reading.
     space: ColorSpace,
-    to: PathBuf,
+    /// Of the file, when this was begun.
+    stamp: Option<FileStamp>,
+    to: Reserved,
 }
 impl Work {
     fn of(s: &Session, params: &Value) -> Result<Self, String> {
         let view = View::of(s).ok_or("There is no sequence yet.")?;
         let how = how(params)?;
         let subject = Subject::of(&view, params)?;
+        let stamp = written_at(&subject.media);
         let seen = params["item"].as_u64();
         if seen.is_some_and(|id| id != subject.item.item.0) {
             return Err("The clip shows something else now. Look at it again first.".into());
@@ -409,31 +460,27 @@ impl Work {
             size,
             clear,
             space,
+            stamp,
             view,
         })
     }
     fn run(&self, job: &Arc<Progress>, pause: &AtomicBool) -> Result<Report, String> {
         let mut model = Model::new(crate::object::folder());
-        let to = part(&self.to);
         let done = if self.subject.still {
-            self.picture(&mut model, &to, job)
+            self.picture(&mut model, job)
         } else {
-            self.film(&mut model, &to, job, pause)
+            self.film(&mut model, job, pause)
         };
-        let done = match done {
+        match done {
             _ if job.cancel.load(Ordering::Relaxed) => Err(STOPPED.into()),
-            Ok(report) => std::fs::rename(&to, &self.to)
-                .map(|()| Report {
-                    path: self.to.to_string_lossy().into_owned(),
-                    ..report
-                })
-                .map_err(|e| format!("The film could not be written: {e}")),
+            Ok(report) => self.to.finish().map(|()| Report {
+                path: self.to.path().to_string_lossy().into_owned(),
+                ..report
+            }),
             Err(why) => Err(why),
-        };
-        let _ = std::fs::remove_file(&to);
-        done
+        }
     }
-    fn picture(&self, model: &mut Model, to: &Path, job: &Progress) -> Result<Report, String> {
+    fn picture(&self, model: &mut Model, job: &Progress) -> Result<Report, String> {
         job.total.store(1, Ordering::Relaxed);
         let frame = self.subject.first_frame(Tick::ZERO)?;
         let stop = || job.cancel.load(Ordering::Relaxed);
@@ -446,7 +493,9 @@ impl Work {
             (0..made.w * made.h).flat_map(|i| [byte(r[i]), byte(g[i]), byte(b[i]), clear(i)]);
         let file = filmcraft_export::encode_png(rgba.collect(), made.w as u32, made.h as u32);
         let file = file.map_err(|e| format!("The picture could not be made: {e}"))?;
-        std::fs::write(to, &file).map_err(|e| format!("The picture could not be written: {e}"))?;
+        (&*self.to.film())
+            .write_all(&file)
+            .map_err(|e| format!("The picture could not be written: {e}"))?;
         job.done.store(1, Ordering::Relaxed);
         Ok(Report {
             frames: 1,
@@ -514,7 +563,6 @@ impl Work {
     fn film(
         &self,
         model: &mut Model,
-        to: &Path,
         job: &Arc<Progress>,
         pause: &AtomicBool,
     ) -> Result<Report, String> {
@@ -531,7 +579,8 @@ impl Work {
             format: Format::ProRes,
             prores_profile: if self.clear { "4444" } else { "standard" }.into(),
             alpha: self.clear,
-            path: to.to_string_lossy().into_owned(),
+            path: self.to.part().to_string_lossy().into_owned(),
+            output_file: Some(self.to.film()),
             range: Some(range),
             include_audio: false,
             // The frames come one after the other, and are large.
@@ -591,11 +640,11 @@ impl Work {
             rate.tick_of(self.first + self.count),
         );
         // It may have been moved, cut or given effects, which the larger picture does not mind.
+        // A transition or an effect may show more of the file by now.
+        let (first, last) = needed(&now, item);
+        let whole = self.subject.source.info().duration;
         let inside = self.subject.still
-            || match item.frame_hold {
-                Some(held) => from <= held && held < end,
-                None => from <= item.source_in && item.source_out() <= end,
-            };
+            || (from <= first.max(Tick::ZERO).min(whole) && last.min(whole) <= end);
         let same = item.item == self.subject.item.item
             && now.project.resolve_media(item.item).is_some_and(|m| {
                 let (now, was) = (m.1, &self.subject.media);
@@ -604,7 +653,18 @@ impl Work {
         if !same || !inside {
             return Err("The clip shows something else now, so it was not replaced.".into());
         }
-        let path = self.to.to_string_lossy().into_owned();
+        // A file that is away for now is the same one still.
+        let written = |was: Option<FileStamp>, now: Option<FileStamp>| {
+            was.zip(now).is_some_and(|(was, now)| was != now)
+        };
+        let read = |m: &MediaClip| m.last_read.as_ref().and_then(|r| r.stamp);
+        let media = now.project.resolve_media(item.item).map(|m| m.1);
+        if media.is_some_and(|m| {
+            written(self.stamp, written_at(m)) || written(read(&self.subject.media), read(m))
+        }) {
+            return Err("The file of this clip was changed meanwhile, so it was not replaced. Make it larger again.".into());
+        }
+        let path = self.to.path().to_string_lossy().into_owned();
         let done = s.edit_group("Upscale", |s| {
             let made = commands::import_streamed(s, &path, None)?;
             s.edit("Upscale", |project, state| {
@@ -737,8 +797,7 @@ pub fn start(session: &Arc<Mutex<Session>>, params: &Value) -> Result<Value, Str
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(all));
         if !matches!(done, Ok(Ok(_))) {
             // Nothing shows it.
-            let _ = std::fs::remove_file(&work.to);
-            let _ = std::fs::remove_file(part(&work.to));
+            work.to.discard();
         }
         drop(turn);
         lock(&MAKING).retain(|m| m.job != id);

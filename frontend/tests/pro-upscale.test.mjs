@@ -7,6 +7,7 @@ import {
   timeText,
   sizeText,
   isUpscale,
+  isAwaited,
   requestOf,
   startWishes,
 } from '../src/sections/pro/pro-upscale-model.ts';
@@ -54,4 +55,11 @@ test('agents can ask for what the window offers', () => {
     WAYS.map(([id]) => id)
   );
   assert.deepEqual(times.enum, [2, 4]);
+});
+
+test('only jobs somebody began are shown above the timeline', () => {
+  for (const label of ['Upscale a.mp4', 'Rasterize a.mp4', 'Track Person'])
+    assert.ok(isAwaited({ label }));
+  for (const label of ['Peaks a.mp4', 'Analyze Upscale', 'Upscaled.mov'])
+    assert.ok(!isAwaited({ label }));
 });

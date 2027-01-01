@@ -8,9 +8,10 @@ use filmcraft_export::{ExportSettings, Format, GpuRendering, Progress, Report};
 use filmcraft_project::{ClipId, ItemId, ItemKind, ParamValue, Project, TrackItem, TrackKind};
 use filmcraft_time::{Tick, TimeRange};
 use serde_json::{Value, json};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
 const GONE: &str = "That clip is gone.";
@@ -37,7 +38,7 @@ struct Work {
     range: TimeRange,
     /// The edit with nothing but this clip.
     alone: Arc<Project>,
-    to: PathBuf,
+    to: Reserved,
 }
 /// Whatever the clip shows, down to its files.
 fn shown<'a>(project: &'a Project, item: ItemId) -> Vec<&'a filmcraft_project::ProjectItem> {
@@ -71,13 +72,71 @@ pub fn free_bytes(folder: &Path) -> Option<f64> {
             .then(|| disk.f_bavail as f64 * disk.f_frsize as f64)
     }
 }
-/// Where a file is written until it is whole.
-pub fn part(path: &Path) -> PathBuf {
+/// The names a new film has on the disk, and the files behind them. A long job must neither write
+/// over a file that somebody put under one of its names meanwhile, nor remove it.
+pub struct Reserved {
+    folder: PathBuf,
+    name: String,
+    kind: String,
+    path: PathBuf,
+    /// Keeps the name until the film is whole.
+    empty: File,
+    /// What the film is written into.
+    film: Arc<File>,
+    done: OnceLock<PathBuf>,
+}
+impl Reserved {
+    /// Where the film is, or will be.
+    pub fn path(&self) -> &Path {
+        self.done.get().unwrap_or(&self.path)
+    }
+    /// Where it is written until it is whole.
+    pub fn part(&self) -> PathBuf {
+        part(&self.path)
+    }
+    pub fn film(&self) -> Arc<File> {
+        self.film.clone()
+    }
+    /// Gives the whole film its name, or another one if that was taken from it.
+    pub fn finish(&self) -> Result<(), String> {
+        let told = |e: std::io::Error| format!("The film could not be written: {e}");
+        let part = self.part();
+        if !is(&part, &self.film) {
+            return Err(
+                "The unfinished film was moved or replaced, so nothing was changed.".into(),
+            );
+        }
+        let free = is(&self.path, &self.empty) || !self.path.exists();
+        let path = if free {
+            self.path.clone()
+        } else {
+            let other = reserve(&self.folder, &self.name, &self.kind)?;
+            let _ = std::fs::remove_file(other.part());
+            other.path
+        };
+        std::fs::rename(&part, &path).map_err(told)?;
+        let _ = self.done.set(path);
+        Ok(())
+    }
+    /// For when nothing shows the film. Files of others stay.
+    pub fn discard(&self) {
+        for path in [&self.part(), &self.path, self.path()] {
+            if is(path, &self.empty) || is(path, &self.film) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+}
+fn is(path: &Path, file: &File) -> bool {
+    filmcraft_export::path_is_file(&path.to_string_lossy(), file)
+}
+fn part(path: &Path) -> PathBuf {
     let kind = path.extension().unwrap_or_default().to_string_lossy();
     path.with_extension(format!("part.{kind}"))
 }
 /// An empty file for what a clip becomes, with a name that was not taken. So nothing else gets it.
-pub fn reserve(folder: &Path, name: &str, kind: &str) -> Result<PathBuf, String> {
+pub fn reserve(folder: &Path, name: &str, kind: &str) -> Result<Reserved, String> {
+    let asked = name.to_owned();
     // Most clips are called like their file.
     let ending = Path::new(name).extension().is_some_and(|e| e.len() <= 4);
     let name = match Path::new(name).file_stem() {
@@ -97,14 +156,24 @@ pub fn reserve(folder: &Path, name: &str, kind: &str) -> Result<PathBuf, String>
     for n in 1..100_000 {
         let path = folder.join(format!("{name} {n}.{kind}"));
         // The unfinished film has a name too, and a file that is there already is not ours.
-        let part = part(&path);
-        let both = std::fs::File::create_new(&path).and_then(|_| {
-            std::fs::File::create_new(&part).inspect_err(|_| {
+        let both = File::create_new(&path).and_then(|empty| {
+            let film = File::create_new(part(&path)).inspect_err(|_| {
                 let _ = std::fs::remove_file(&path);
-            })
+            })?;
+            Ok((empty, Arc::new(film)))
         });
         match both {
-            Ok(_) => return Ok(path),
+            Ok((empty, film)) => {
+                return Ok(Reserved {
+                    folder: folder.to_owned(),
+                    name: asked,
+                    kind: kind.to_owned(),
+                    path,
+                    empty,
+                    film,
+                    done: OnceLock::new(),
+                });
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(format!("The film could not be written: {e}")),
         }
@@ -239,12 +308,13 @@ impl Work {
         let range = TimeRange::from_bounds(first, placed.end());
         Ok((range, project))
     }
-    fn settings(&self, path: &Path) -> ExportSettings {
+    fn settings(&self) -> ExportSettings {
         ExportSettings {
             format: Format::ProRes,
             prores_profile: "4444".into(),
             alpha: true,
-            path: path.to_string_lossy().into_owned(),
+            path: self.to.part().to_string_lossy().into_owned(),
+            output_file: Some(self.to.film()),
             range: Some(self.range),
             scale: self.size as f32,
             include_audio: false,
@@ -254,32 +324,26 @@ impl Work {
         }
     }
     fn run(&self, job: &Progress) -> Result<Report, String> {
-        // It gets its name, which is its own already, when it is whole.
-        let part = part(&self.to);
         let services = self.view.services.clone();
         let media = &self.view.media;
         let sources = media.full_res_provider(self.alone.clone(), services);
         let sources = sources.own_sources().recording();
-        let settings = self.settings(&part);
+        let settings = self.settings();
         let film =
             || filmcraft_export::export(&self.alone, self.view.sequence, &settings, &sources, job);
         let done = filmcraft_export::on_own_threads(0, film);
         let stopped = job.cancel.load(Ordering::Relaxed);
-        let done = match done {
+        match done {
             _ if stopped => Err(STOPPED.into()),
             Ok(_) if !sources.offline_used().is_empty() => {
                 Err("A file of this clip went missing meanwhile. Nothing was replaced.".into())
             }
-            Ok(report) => std::fs::rename(&part, &self.to)
-                .map(|()| Report {
-                    path: self.to.to_string_lossy().into_owned(),
-                    ..report
-                })
-                .map_err(|e| format!("The film could not be written: {e}")),
+            Ok(report) => self.to.finish().map(|()| Report {
+                path: self.to.path().to_string_lossy().into_owned(),
+                ..report
+            }),
             Err(e) => Err(format!("The film could not be made: {e}")),
-        };
-        let _ = std::fs::remove_file(&part);
-        done
+        }
     }
     /// Puts the film in the place of the clip, as one undo step.
     fn take(&self, s: &mut Session, job: &Progress) -> Result<(), String> {
@@ -318,7 +382,7 @@ impl Work {
         if !same {
             return Err("The clip was changed meanwhile, so it was not replaced.".into());
         }
-        let path = self.to.to_string_lossy().into_owned();
+        let path = self.to.path().to_string_lossy().into_owned();
         let done = s.edit_group("Rasterize", |s| {
             // The ordinary import would also make the copies the user wants of new footage.
             let made = commands::import_streamed(s, &path, None)?;
@@ -405,8 +469,7 @@ pub fn start(session: &Arc<Mutex<Session>>, params: &Value) -> Result<Value, Str
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(all));
         if !matches!(done, Ok(Ok(_))) {
             // Nothing shows it.
-            let _ = std::fs::remove_file(&work.to);
-            let _ = std::fs::remove_file(part(&work.to));
+            work.to.discard();
         }
         let done = done.unwrap_or_else(|_| Err("The film could not be made.".into()));
         let text = match &done {
@@ -436,7 +499,7 @@ mod tests {
     fn a_film_gets_a_name_of_its_own() {
         let folder = std::env::temp_dir().join(format!("cutline-names-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let name = |name: &str| reserve(&folder, name, "mov").unwrap();
+        let name = |name: &str| reserve(&folder, name, "mov").unwrap().path().to_owned();
         assert_eq!(name("My/../title: “A”"), folder.join("My title A 1.mov"));
         assert_eq!(name("My title A"), folder.join("My title A 2.mov"));
         assert_eq!(name("///"), folder.join("Clip 1.mov"));
@@ -448,6 +511,45 @@ mod tests {
         assert_eq!(mine, b"mine");
         assert_eq!(name("Holiday 2.5.mp4"), folder.join("Holiday 2 5 1.mov"));
         assert!(free_bytes(&folder).unwrap() > 0.);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+    #[test]
+    fn a_film_neither_takes_nor_removes_the_files_of_others() {
+        use std::io::Write;
+        let folder = std::env::temp_dir().join(format!("cutline-taken-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let read = |path: &Path| String::from_utf8(std::fs::read(path).unwrap()).unwrap();
+        let taken = |path: &Path| {
+            std::fs::remove_file(path).unwrap();
+            std::fs::write(path, "mine").unwrap();
+        };
+        let all = || std::fs::read_dir(&folder).unwrap().count();
+        let film = || {
+            let made = reserve(&folder, "Beach", "mov").unwrap();
+            (&*made.film()).write_all(b"film").unwrap();
+            made
+        };
+        let plain = film();
+        plain.finish().unwrap();
+        assert_eq!((read(plain.path()), all()), ("film".into(), 1));
+        plain.discard();
+        assert_eq!(all(), 0);
+        // Somebody else has its name when it is whole.
+        let made = film();
+        taken(&made.path);
+        made.finish().unwrap();
+        assert_eq!(
+            (read(&made.path), read(made.path())),
+            ("mine".into(), "film".into())
+        );
+        made.discard();
+        assert_eq!((read(&made.path), all()), ("mine".into(), 1));
+        // Or that of the unfinished one.
+        let made = film();
+        taken(&made.part());
+        assert!(made.finish().is_err());
+        made.discard();
+        assert_eq!((read(&made.part()), all()), ("mine".into(), 2));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

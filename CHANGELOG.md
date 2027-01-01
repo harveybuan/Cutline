@@ -33,6 +33,7 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ### Changed
 
+- How far upscaling, rasterizing and following an object are stays in sight above the timeline, with a button to stop them.
 - **Graded clips play smoothly.** LUTs, curves, wheels and HSL are drawn by the graphics chip: on an M4, 1080p with two LUTs takes about 16 ms a picture instead of 94. Exports are the same as before.
 - On a Mac whose video hardware can encode HEVC, live recordings are compressed while they are recorded; a 1080p60 stream took less than half the room. Past 20 GB, or half of the free space, the oldest part is dropped, down to the last two minutes. Saved clips are encoded with a ceiling on their bit rate.
 - Agents may ask a few seconds past what is recorded: the range is shortened instead of refused.
@@ -43,6 +44,8 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ### Fixed
 
+- **History** goes back or forward several steps with one click again.
+- A file that somebody puts where a clip is being rasterized to stays, and the film gets another name.
 - An import or another long job no longer stops halfway while the window is hidden or the display sleeps. This needs macOS 14 or later.
 - Importing shows nothing while you choose a file, and then what it is doing and how far it really is, instead of 80 % at once. It can be cancelled at any time, and a video whose picture cannot be read is refused.
 - HEVC videos that macOS cannot play because of how they are labelled had a black preview. Cutline now makes a preview of them, also in projects from before. Exports still use the original.

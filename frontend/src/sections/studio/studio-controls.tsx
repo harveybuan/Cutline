@@ -10,6 +10,7 @@ import {
   IconButton,
   DialogTitle,
   DialogContent,
+  DialogActions,
 } from '@mui/material';
 
 import { Icon } from 'src/ui/icon';
@@ -45,11 +46,14 @@ export function Sheet({
   title,
   close,
   children,
+  actions,
   wide = false,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
+  /** Buttons that stay in sight when the rest is taller than the window. */
+  actions?: ReactNode;
   wide?: boolean;
 }) {
   return (
@@ -65,6 +69,7 @@ export function Sheet({
           {children}
         </Stack>
       </DialogContent>
+      {actions && <DialogActions sx={{ px: 3, py: 2 }}>{actions}</DialogActions>}
     </Dialog>
   );
 }

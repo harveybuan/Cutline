@@ -40,3 +40,5 @@ export const sizeText = (bytes: number) =>
   bytes < 1e9 ? `${Math.max(Math.round(bytes / 1e6), 1)} MB` : `${round(bytes / 1e9)} GB`;
 export const pixels = ({ width, height }: Size) => `${width} × ${height}`;
 export const isUpscale = (job: Pick<Job, 'label'>) => job.label.startsWith('Upscale ');
+/** Jobs somebody began and waits for, unlike those the engine does on its own. */
+export const isAwaited = (job: Pick<Job, 'label'>) => /^(Upscale|Rasterize|Track) /.test(job.label);

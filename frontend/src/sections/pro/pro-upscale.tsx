@@ -201,7 +201,25 @@ export function Upscale({ clip, name, close }: { clip: number; name: string; clo
     setBusy(false);
   };
   return (
-    <Sheet title="Upscale" close={close} wide>
+    <Sheet
+      wide
+      title="Upscale"
+      close={close}
+      actions={
+        <>
+          <Button color="inherit" onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            disabled={busy || !!wrong || !look}
+            onClick={() => void start()}
+          >
+            Upscale
+          </Button>
+        </>
+      }
+    >
       <Compared look={wrong ? undefined : look} />
       <Box sx={{ height: 4, mt: '0 !important' }}>
         {busy && <LinearProgress aria-label="Looking at the picture" />}
@@ -285,18 +303,6 @@ export function Upscale({ clip, name, close }: { clip: number; name: string; clo
       {running.map((job) => (
         <JobRow key={job.id} job={job} />
       ))}
-      <Stack direction="row" spacing={1} justifyContent="flex-end">
-        <Button color="inherit" onClick={close}>
-          Cancel
-        </Button>
-        <Button
-          variant="contained"
-          disabled={busy || !!wrong || !look}
-          onClick={() => void start()}
-        >
-          Upscale
-        </Button>
-      </Stack>
     </Sheet>
   );
 }
