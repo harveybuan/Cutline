@@ -225,7 +225,10 @@ export async function performLive(
     if (!said)
       return {
         still_writing: true,
-        note: 'This takes longer. Call read_live_speech again with the same start and end.',
+        // Not rounded: another range would be written down afresh.
+        start,
+        end,
+        note: 'This takes longer. Call read_live_speech again with exactly this start and end.',
       };
     return {
       checked_to: round(end),

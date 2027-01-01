@@ -221,3 +221,28 @@ test('an agent hears how many captions a clip got', async () => {
   const reply = await tool('save_live_clip', { start: 1, end: 9, name: 'x' });
   assert.equal(reply.captions, 0);
 });
+
+test('asking again for speech goes on with the same work while the recording grows', async (t) => {
+  live.wish({ speech: 'model' });
+  const words = later();
+  await begin({ Ended: null }, { live_words: () => words.promise });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const first = tool('read_live_speech', { start: 0, end: 240 });
+  let answer;
+  void first.then((a) => (answer = a));
+  for (let n = 0; n < 200 && !answer; n += 1) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(250);
+  }
+  assert.ok(answer.still_writing);
+  assert.deepEqual([answer.start, answer.end], [0, 45]);
+  host.recording.To = 120;
+  const jobs = () => asked('live_words').filter((a) => a.start === 0 && a.end >= 45).length;
+  const before = jobs();
+  const again = tool('read_live_speech', { start: answer.start, end: answer.end });
+  words.done({ Language: 'en', Lines: [] });
+  assert.equal((await again).checked_to, 45);
+  assert.equal(jobs(), before);
+  // Or the page follows it for ever.
+  host.recording.Ended = 'Stopped.';
+});
