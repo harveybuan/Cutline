@@ -1,3 +1,4 @@
+use crate::modules::media::profile::Conversion;
 use std::{path::Path, sync::atomic::AtomicBool};
 
 pub trait Encoder {
@@ -46,6 +47,8 @@ pub enum Source<'a> {
         picture: Option<Picture>,
         sound: bool,
         still: bool,
+        /// What turns a camera's recording into a normal picture.
+        conversion: Option<&'a Conversion>,
     },
     Title {
         text: &'a str,

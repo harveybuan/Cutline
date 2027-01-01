@@ -28,6 +28,8 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 - **What kind of moment**: cards say funny, joke, hype, fail, shock, rage, sweet or story when sound, words and chat agree, and why. With speech to text on, moments that only the words give away are proposed too.
 - **The terminal can be made wider or narrower** by dragging its left edge, or with the arrow keys once the edge has focus. The width is remembered. A double-click or Enter goes back to the usual width, and the same now works on the edges between the panels.
 
+- **Recorded as**: say that a source is DJI D-Log, D-Log M or D-Cinelike, in the Inspector. D-Log is converted by Cutline, D-Log M with the table you download from DJI, in the preview and in exports, once. The original is never changed, and the full editor takes it over.
+
 ### Changed
 
 - **Graded clips play smoothly.** LUTs, curves, wheels and HSL are drawn by the graphics chip: on an M4, 1080p with two LUTs takes about 16 ms a picture instead of 94. Exports are the same as before.
@@ -40,6 +42,9 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ### Fixed
 
+- Importing shows nothing while you choose a file, and then what it is doing and how far it really is, instead of 80 % at once. It can be cancelled at any time, and a video whose picture cannot be read is refused.
+- HEVC videos that macOS cannot play because of how they are labelled had a black preview. Cutline now makes a preview of them, also in projects from before. Exports still use the original.
+- A project with large originals is shown at once when it is opened, while they are checked. The window stayed empty until then.
 - A minute of a live stream whose words could not be written down is tried again instead of being lost.
 - A check of the translations failed in a folder with a space in its name.
 - YouTube's live chat no longer calls the browser too old.

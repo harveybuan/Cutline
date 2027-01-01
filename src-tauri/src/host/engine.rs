@@ -3,7 +3,7 @@
 //! told and the next request starts it again.
 use super::{blocking, library::grant, update::Edit, Desktop};
 use crate::{
-    modules::media::infrastructure::fingerprint,
+    modules::media::{infrastructure::fingerprint, profile},
     shared::{msg, Outcome},
 };
 use serde_json::{json, Value};
@@ -268,7 +268,11 @@ fn counted(exports: &AtomicI64, method: &str, ask: impl FnOnce() -> Reply) -> Re
 }
 
 #[tauri::command]
-pub async fn engine(app: AppHandle, method: String, params: Value) -> Reply {
+pub async fn engine(app: AppHandle, method: String, mut params: Value) -> Reply {
+    if method == "adopt" {
+        // Where the user's conversion tables are. The page does not know and does not choose.
+        params["tables"] = json!(profile::tables(&app.state::<Desktop>().root));
+    }
     blocking(move || app.state::<Desktop>().engine.ask(&app, &method, params)).await
 }
 #[tauri::command]

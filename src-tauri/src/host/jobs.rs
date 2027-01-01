@@ -6,7 +6,10 @@ use super::{
 };
 use crate::{
     modules::{
-        editor::application::validate, export, media::infrastructure::fingerprint, publishing,
+        editor::application::validate,
+        export,
+        media::{infrastructure::fingerprint, profile},
+        publishing,
     },
     shared::{msg, Outcome, Project, Sources},
 };
@@ -139,6 +142,7 @@ pub async fn export_media(
         let job = state.jobs.begin("Rendering")?;
         let db = state.store()?;
         let mut paths = Sources::new();
+        let mut conversions = std::collections::HashMap::new();
         for clip in &project.clips {
             if clip.start + clip.duration <= project.start
                 || (project.end > 0. && clip.start >= project.end)
@@ -151,6 +155,15 @@ pub async fn export_media(
                     return Err(
                         "A source changed or is missing. Reconnect the original file first.".into(),
                     );
+                }
+                let asset = project.assets.iter().find(|a| a.id == clip.asset_id);
+                if let Some(c) = asset
+                    .filter(|_| format == "mp4")
+                    .map(|a| profile::conversion(&state.root, a, &p))
+                    .transpose()?
+                    .flatten()
+                {
+                    conversions.insert(clip.asset_id.clone(), c);
                 }
                 paths.insert(clip.asset_id.clone(), p);
             }
@@ -183,7 +196,9 @@ pub async fn export_media(
         let temp =
             tempfile::tempdir_in(path.parent().ok_or("Choose a destination")?).map_err(msg)?;
         let output = temp.path().join(format!("cut.{format}"));
-        export::render(&project, &paths, &output, &job.cancel, |v| job.set(v))?;
+        export::render_converted(&project, &paths, &conversions, &output, &job.cancel, |v| {
+            job.set(v)
+        })?;
         let digest = fingerprint(&output)?;
         if job.cancel.load(Ordering::Relaxed) {
             return Err("Cancelled".into());

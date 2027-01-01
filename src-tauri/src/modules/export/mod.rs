@@ -5,7 +5,9 @@ mod domain;
 mod infrastructure;
 mod presentation;
 pub(crate) use infrastructure::draw_title;
-pub use presentation::render;
+#[cfg(test)]
+use presentation::render;
+pub use presentation::render_converted;
 
 #[cfg(test)]
 mod tests;

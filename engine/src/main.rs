@@ -545,7 +545,12 @@ impl Engine {
             "adopt" => {
                 self.halt();
                 let mut s = hold(&self.session);
-                let result = adopt::adopt(&mut s, &params["project"], &params["paths"])?;
+                let result = adopt::adopt(
+                    &mut s,
+                    &params["project"],
+                    &params["paths"],
+                    &params["tables"],
+                )?;
                 tell(&mut s);
                 Ok(json!({"result": result, "state": summary(&s)}))
             }

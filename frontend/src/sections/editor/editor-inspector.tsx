@@ -1,7 +1,7 @@
 // Inspect project output or edit one clip. Gestures preview continuously and save once on release.
 import type { ReactNode } from 'react';
 import type { EditorClock } from './editor-clock';
-import type { Clip, Project } from '../studio/types';
+import type { Clip, Asset, Project } from '../studio/types';
 
 import { z } from 'zod';
 import { useRef, useEffect } from 'react';
@@ -22,6 +22,7 @@ import Typography from '@mui/material/Typography';
 import { Icon } from 'src/ui/icon';
 import { Form, FormField } from 'src/ui/form';
 
+import { call } from '../studio/studio-api';
 import { DRIFTS, ARRIVALS } from './editor-motion';
 import { sounds, unlink, partners, pictured, swapLinked, dissolveLinked } from './editor-links';
 import { Tool, mono, Value, PanelBar } from './editor-controls';
@@ -48,6 +49,7 @@ type Props = {
   onMute: (clip: Clip) => void;
   mediaUrl: (assetId: string) => string;
   onLink?: (assetId: string) => void;
+  onProfile?: (assetId: string, profile: string) => void;
   onWatch: (video: string, time: number) => void;
 };
 
@@ -333,6 +335,58 @@ function Choice({
   );
 }
 
+const PROFILES = [
+  ['', 'Normal, as the file says'],
+  ['dcinelike', 'DJI D-Cinelike'],
+  ['dlog', 'DJI D-Log'],
+  ['dlogm', 'DJI D-Log M…'],
+] as const;
+/** How the camera recorded a source. It is about the whole file, so every clip of it changes. */
+function Recording({ asset, onPick }: { asset: Asset; onPick: (profile: string) => void }) {
+  const profile = asset.Profile ?? '';
+  const table = profile.startsWith('dlogm:');
+  return (
+    <Group title="Recorded as">
+      <Choice
+        label="Camera profile"
+        value={table ? 'dlogm' : profile}
+        options={PROFILES}
+        onPick={onPick}
+      />
+      {table && (
+        <Button size="small" variant="outlined" color="inherit" onClick={() => onPick('dlogm')}>
+          Choose another table
+        </Button>
+      )}
+      <Typography variant="caption" color="text.secondary">
+        {profile === 'dcinelike'
+          ? 'D-Cinelike is shown and exported as it was recorded.'
+          : 'D-Log M needs DJI’s own conversion table for your drone, a .cube file. Get it from DJI first. The original is never changed.'}
+      </Typography>
+      {profile !== 'dcinelike' && (
+        <Stack direction="row" spacing={1}>
+          {(
+            [
+              ['dji-flip', 'Table for DJI Flip'],
+              ['dji-tables', 'Other DJI tables'],
+            ] as const
+          ).map(([link, name]) => (
+            <Button
+              key={link}
+              size="small"
+              color="inherit"
+              onClick={() => void call('open_link', { name: link }).catch(() => {})}
+              sx={{ fontSize: 11 }}
+            >
+              {name}
+            </Button>
+          ))}
+        </Stack>
+      )}
+    </Group>
+  );
+}
+
 function ClipSettings({
   project,
   clip,
@@ -342,6 +396,7 @@ function ClipSettings({
   onMute,
   mediaUrl,
   onLink,
+  onProfile,
   onWatch,
 }: Omit<Props, 'selected' | 'onClear'> & { clip: Clip }) {
   const asset = project.Assets.find((a) => a.Id === clip.AssetId);
@@ -626,6 +681,12 @@ function ClipSettings({
           <Divider />
         </>
       )}
+      {asset && !asset.Still && !!asset.Width && onProfile && mediaUrl(asset.Id) && (
+        <>
+          <Recording asset={asset} onPick={(profile) => onProfile(asset.Id, profile)} />
+          <Divider />
+        </>
+      )}
       {sounds(clip, asset) && (
         <>
           <Group
@@ -732,6 +793,7 @@ export function Inspector({
   onMute,
   mediaUrl,
   onLink,
+  onProfile,
   onWatch,
 }: Props) {
   return (
@@ -760,6 +822,7 @@ export function Inspector({
             onMute={onMute}
             mediaUrl={mediaUrl}
             onLink={onLink}
+            onProfile={onProfile}
             onWatch={onWatch}
           />
         ) : (
