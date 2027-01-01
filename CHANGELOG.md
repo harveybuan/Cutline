@@ -42,6 +42,7 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 
 ### Fixed
 
+- An import or another long job no longer stops halfway while the window is hidden or the display sleeps. This needs macOS 14 or later.
 - Importing shows nothing while you choose a file, and then what it is doing and how far it really is, instead of 80 % at once. It can be cancelled at any time, and a video whose picture cannot be read is refused.
 - HEVC videos that macOS cannot play because of how they are labelled had a black preview. Cutline now makes a preview of them, also in projects from before. Exports still use the original.
 - A project with large originals is shown at once when it is opened, while they are checked. The window stayed empty until then.
