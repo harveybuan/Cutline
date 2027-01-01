@@ -551,7 +551,7 @@ fn set(e: &mut EffectInstance, name: &str, value: ParamValue) {
         .insert(name.into(), filmcraft_project::Param::new(value));
 }
 
-/// A clip's own frame, small, with the time in it.
+/// A clip's own frame, small and without its effects, with the time in it.
 fn small(view: &View, clip: ClipId, at: Tick, width: usize) -> Result<(Image, Tick), String> {
     let sequence = view.project.sequence(view.sequence);
     let found = sequence.and_then(|q| q.find_item(clip));
@@ -560,9 +560,11 @@ fn small(view: &View, clip: ClipId, at: Tick, width: usize) -> Result<(Image, Ti
     let (file, time) = crate::media::moment_of(view, clip, at)?;
     let frame = crate::media::frame_of(view, file, time)?;
     let less = (frame.width as usize / width.max(1)).max(1);
-    let (w, h, px) = frame.to_linear_f32_decimated(less);
+    // As the monitor shows it, with the colours of a camera converted.
+    let pipe = filmcraft_color::ColorPipeline::REC709;
+    let image = filmcraft_render::colorman::decode(&view.project, file, &frame, less, &pipe);
     // A held frame stays, and what is animated on it may go on.
-    Ok((Image { w, h, px }, item.effect_time_at(at)))
+    Ok((image, item.effect_time_at(at)))
 }
 fn context(project: &Project, t: Tick) -> FxCtx<'_> {
     FxCtx {
@@ -632,10 +634,14 @@ fn pictures(view: &View, params: &Value, at: Tick) -> Result<Value, String> {
     for id in ids(&params["ids"]) {
         let cell = find(id).and_then(|look| {
             let ready = look.ready()?;
+            let slot = asked.unwrap_or(look.slot);
+            if slot == Slot::Camera && !matches!(ready, Ready::Grade(_)) {
+                sequence.map_or(Ok(()), |q| convert_once(&view.project, clip, q))?;
+            }
             let mut p = Project::new("");
             p.luts = view.project.luts.clone();
             p.next_id = view.project.next_id;
-            let e = with_look(&base, &ready, asked.unwrap_or(look.slot), log, &mut p);
+            let e = with_look(&base, &ready, slot, log, &mut p);
             let mut image = plain.clone();
             draw_effect(&mut image, &e, &context(&p, t));
             Ok(shrink(&image, width, height))

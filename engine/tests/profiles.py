@@ -1,7 +1,7 @@
 """Sources a camera recorded in a profile of its own: python3 engine/tests/profiles.py <engine>
 They are converted once, the same after the edit is opened again and in an export, and grades stay free.
 Needs ffmpeg."""
-import os, shutil, subprocess, sys, tempfile
+import base64, os, shutil, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from client import Engine
 
@@ -105,5 +105,21 @@ for what, make in (('D-Log', lambda: (adopt(colour, 'dlog'), first())[1]), ('a s
 for profile, make in (('', lambda: (adopt(colour, ''), first())[1]), ('', lambda: subclip('')), ('dcinelike', lambda: (adopt(colour, 'dcinelike'), first())[1]), ('dlogm', lambda: (adopt(colour, 'dlogm:' + digest), first())[1])):
     clip = make(); e.run('lumetri.setInputLut', clip=clip, lut=manual); changed = seen(); e.run('lumetri.setInputLut', clip=clip, lut='')
     ok(f'a table by hand goes on and off a source with profile "{profile}"', not near(changed, plain) and not near(changed, halved) and near(seen(), plain, 1), (changed, seen()))
+# The library shows a look on the picture the monitor shows.
+def cell(look, clip, **more):
+    sheet = e.ask('library.pictures', ids=[look], clip=clip, seconds=.5, **more); assert sheet['drawn'] == [look], sheet
+    path = os.path.join(root, 'sheet.jpg'); open(path, 'wb').write(base64.b64decode(sheet['url'].split(',')[1]))
+    return list(subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-vf', 'format=rgb24,crop=2:2:40:24', '-f', 'rawvideo', '-'], capture_output=True, check=True).stdout[:3])
+adopt(colour, ''); e.run('effects.apply', clips=[first()], effect='lumetri'); e.ask('grade.save', clip=first(), name='Neutral', seconds=.5)
+style = next(l['id'] for l in e.ask('library')['looks'] if l['kind'] == 'own' and l['slot'] == 'look')
+for what, make, base in (('no profile', lambda: (adopt(colour, ''), first())[1], plain), ('D-Cinelike', lambda: (adopt(colour, 'dcinelike'), first())[1], plain), ('D-Log', lambda: (adopt(colour, 'dlog'), first())[1], logged),
+        ('a subclip of D-Log', lambda: subclip('dlog'), logged), ('D-Log M', lambda: (adopt(colour, 'dlogm:' + digest), first())[1], halved)):
+    for name, look in (('Neutral', grade('Neutral')), ('With camera', grade('With camera')), ('a look', style)):
+        if name == 'With camera' and base == plain: continue
+        clip = make(); drawn = cell(look, clip); e.ask('library.apply', id=look, clips=[clip]); shown = seen()
+        ok(f'the library shows "{name}" on {what} as the monitor does', near(drawn, shown, 5) and (name != 'Neutral' or near(shown, base, 1)), (drawn, shown))
+        if name != 'With camera': out = export(f'library {name} {what}'); ok('and the same in an export', near(out, shown, 4), (out, shown))
+adopt(colour, 'dlog'); sheet = e.ask('library.pictures', ids=[camera], clip=first(), seconds=.5); ok('and says which looks D-Log does not take', not sheet['drawn'] and 'converted already' in sheet['failed'][camera], sheet['failed'])
+adopt(colour, 'dlogm:' + digest); ok('a camera look on D-Log M is shown instead of its table', near(cell(camera, first()), (e.ask('library.apply', id=camera, clips=[first()]), seen())[1], 5), seen())
 e.close(); shutil.rmtree(root)
 print('all profiles work' if not failed else f'{len(failed)} failed: {failed}'); sys.exit(bool(failed))
