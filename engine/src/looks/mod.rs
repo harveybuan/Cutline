@@ -505,6 +505,42 @@ fn read_as(p: &Project, clip: ClipId, q: &Sequence) -> Option<ColorSpace> {
     let (_, media, _) = p.resolve_media(q.find_item(clip)?.1.item)?;
     media.interpret.color_space.filter(|c| c.is_log())
 }
+/// Refuses a camera's table on a clip whose file is converted without one.
+fn convert_once(p: &Project, clip: ClipId, q: &Sequence) -> Result<(), String> {
+    read_as(p, clip, q).map_or(Ok(()), |space| {
+        Err(format!(
+            "This clip is converted already: its file is read as {}. Set its colour space to “Read it from the file” first.",
+            space.label()
+        ))
+    })
+}
+/// The same for a table chosen by hand. Taking one away is always allowed.
+pub fn check_table(s: &Session, input: &Value) -> Result<(), String> {
+    let table = input["lut"].as_str().is_some_and(|t| !t.is_empty());
+    let Some(q) = s
+        .active_sequence()
+        .filter(|_| table || input["path"].is_string())
+    else {
+        return Ok(());
+    };
+    // Without a clip it is the first that is selected, and one with colour work before the others.
+    let chosen = || {
+        let selected = s.state.selection.iter().copied();
+        let seen = selected.filter(|c| {
+            let track = q.find_item(*c).and_then(|(t, _)| q.track(t));
+            track.is_some_and(|t| t.kind == filmcraft_project::TrackKind::Video)
+        });
+        let seen: Vec<ClipId> = seen.collect();
+        let graded = |c: &ClipId| {
+            let item = q.find_item(*c);
+            item.is_some_and(|(_, i)| i.effects.iter().any(|e| e.effect == GRADING))
+        };
+        seen.iter().copied().find(graded).or(seen.first().copied())
+    };
+    let clip = input["clip"].as_f64().map(|n| ClipId(n as u64));
+    clip.or_else(chosen)
+        .map_or(Ok(()), |clip| convert_once(&s.project, clip, q))
+}
 /// Whether this effect converts a camera's own colours.
 pub fn converts(e: &EffectInstance) -> bool {
     let table = e.param("input_lut").map(|p| &p.value);
@@ -786,12 +822,7 @@ pub fn apply(s: &mut Session, chosen: &Chosen) -> Result<Value, String> {
             return Err(format!("{} is locked.", track.name));
         }
         if slot == Slot::Camera && !matches!(ready, Ready::Grade(_)) {
-            if let Some(space) = read_as(&s.project, *clip, q) {
-                return Err(format!(
-                    "This clip is converted already: its file is read as {}. Set its colour space to “Read it from the file” first.",
-                    space.label()
-                ));
-            }
+            convert_once(&s.project, *clip, q)?;
         }
     }
     let label = match ready {

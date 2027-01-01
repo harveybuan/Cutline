@@ -23,7 +23,10 @@ with open(os.path.join(tables, digest + '.cube'), 'w') as f:
 grey, colour = patch('grey', 408, 512, 512), patch('colour', 600, 460, 570)
 e = Engine(sys.argv[1], os.path.join(root, 'data'))
 def seen():
-    _, w, h, _, _, rgba = e.frame(0.5, 1); i = (h // 2 * w + w // 2) * 4; return list(rgba[i:i + 3])
+    # A picture of the edit before this one may still be on its way.
+    now = e.ask('run', command='sequence.inspect')['state']['revision']; _, w, h, _, made, rgba = e.frame(0.5, 1)
+    while made != now: _, w, h, _, made, rgba = e.frames.get(timeout=20)
+    i = (h // 2 * w + w // 2) * 4; return list(rgba[i:i + 3])
 def adopt(path, profile, folder=tables):
     project = {'Id': 'p', 'Name': 'Edit', 'Width': W, 'Height': H, 'In': 0, 'Out': 0, 'Assets': [{'Id': 'a', 'Name': 'Drone', 'Duration': 2, 'Width': W, 'Height': H, 'HasAudio': False, 'Peaks': [], 'Profile': profile}],
         'Clips': [{'Id': f'c{n}', 'AssetId': 'a', 'Track': 1, 'Start': n, 'Offset': 0, 'Duration': 1, 'Volume': 1, 'FadeIn': 0, 'FadeOut': 0, 'X': .5, 'Y': .5, 'Scale': 1, 'Text': '', 'Color': '#ffffff', 'FontSize': 72} for n in (0, 1)]}
@@ -81,12 +84,26 @@ for name, wanted in (('Without', wanted), ('With camera', wanted), ('Basic off',
 def subclip(profile):
     adopt(colour, profile); item = e.run('sequence.inspect')['video'][0]['items'][0]['item']
     for name in ('Part', 'Part of it'): item = e.run('clip.makeSubclip', item=item, name=name)['item']
-    clip = first(); e.run('timeline.place', item=item, track='V1', time=0); placed = first(); assert placed != clip; seen(); return placed
+    clip = first(); e.run('timeline.place', item=item, track='V1', time=0); placed = first(); assert placed != clip; return placed
 part = subclip('dlog'); ok('a subclip of D-Log is converted', near(seen(), logged, 1), seen())
 refused('a second conversion of a subclip', 'converted already', lambda: e.ask('library.apply', id=camera, clips=[part])); ok('and its picture stays', near(seen(), logged, 1), seen())
 out = export('subclip'); ok('and the same in an export', near(out, logged, 4), out)
 part = subclip('dlog'); e.run('effects.apply', clips=[part], effect='lumetri'); darker(part); wanted = seen()
 part = subclip('dlog'); e.ask('library.apply', id=grade('With camera'), clips=[part]); ok('a grade on a subclip converts it once', near(seen(), wanted, 1), (seen(), wanted))
 part = subclip(''); e.ask('library.apply', id=camera, clips=[part]); ok('a subclip without a profile takes a camera table', table(part) != '' and not near(seen(), plain), seen())
+# Nor does a table chosen by hand convert it again. Every other source takes one, and gives it back.
+manual = next(l['ref'] for l in e.run('lut.list')['builtin'] if l['input']); cube = os.path.join(tables, digest + '.cube')
+for what, make in (('D-Log', lambda: (adopt(colour, 'dlog'), first())[1]), ('a subclip of D-Log', lambda: subclip('dlog'))):
+    clip = make(); kept = len(e.run('lut.list')['library'])
+    for how, given in (('a table', {'lut': manual}), ('a table file', {'path': cube})):
+        refused(f'{how} by hand on {what}', 'converted already', lambda: e.run('lumetri.setInputLut', clip=clip, **given))
+    e.run('timeline.select', clips=[clip]); refused(f'also when {what} is only selected', 'converted already', lambda: e.run('lumetri.setInputLut', lut=manual))
+    refused('and in a group', 'converted already', lambda: e.ask('group', steps=[{'command': 'lumetri.setInputLut', 'input': {'clip': clip, 'lut': manual}}]))
+    ok('and the picture stays', near(seen(), logged, 1) and len(e.run('lut.list')['library']) == kept, seen())
+    out = export('by hand on ' + what); ok('and the same in an export', near(out, logged, 4), out)
+    e.run('lumetri.setInputLut', clip=clip, lut=''); ok('taking a table away is allowed', table(clip) == '' and near(seen(), logged, 1), seen())
+for profile, make in (('', lambda: (adopt(colour, ''), first())[1]), ('', lambda: subclip('')), ('dcinelike', lambda: (adopt(colour, 'dcinelike'), first())[1]), ('dlogm', lambda: (adopt(colour, 'dlogm:' + digest), first())[1])):
+    clip = make(); e.run('lumetri.setInputLut', clip=clip, lut=manual); changed = seen(); e.run('lumetri.setInputLut', clip=clip, lut='')
+    ok(f'a table by hand goes on and off a source with profile "{profile}"', not near(changed, plain) and not near(changed, halved) and near(seen(), plain, 1), (changed, seen()))
 e.close(); shutil.rmtree(root)
 print('all profiles work' if not failed else f'{len(failed)} failed: {failed}'); sys.exit(bool(failed))

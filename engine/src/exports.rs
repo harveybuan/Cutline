@@ -151,6 +151,9 @@ pub fn check(s: &mut Session, command: &str, input: &Value) -> Result<(), String
     {
         return Err("Other clips still use this LUT.".into());
     }
+    if command == "lumetri.setInputLut" {
+        crate::looks::check_table(s, input)?;
+    }
     // It would put the edit that is open away without saving it.
     if command.starts_with("file.import") && input["replace"] == true {
         return Err("Open projects from Cutline's own list.".into());
