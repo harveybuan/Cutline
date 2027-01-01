@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
+/// Where the effect keeps the table of a camera.
+const CAMERA: &str = "input_lut";
+
 struct Table {
     name: String,
     format: String,
@@ -91,12 +94,24 @@ pub fn read(path: &Path) -> Result<Grade, String> {
     })
 }
 impl Grade {
-    /// Masks stay, because they belong to the picture and not to its colours.
-    pub fn put_on(&self, e: &mut EffectInstance, p: &mut Project) {
-        if let Some(fresh) = find_effect(super::GRADING) {
+    /// Masks stay, because they belong to the picture and not to its colours. So does the camera
+    /// conversion of the clip: its own table, or none when its file is `read_as_log` already.
+    pub fn put_on(&self, e: &mut EffectInstance, p: &mut Project, read_as_log: bool) {
+        let on = |v: Option<&ParamValue>| v != Some(&ParamValue::Bool(false));
+        let works = super::converts(e) && on(e.param("basic_on").map(|v| &v.value));
+        let own = e.params.get(CAMERA).filter(|_| works).cloned();
+        let known = find_effect(super::GRADING);
+        if let Some(fresh) = &known {
             e.params = fresh.instance().params;
         }
+        // The table only works while its section is on. One the grade has off then does nothing else.
+        let idle = own.is_some() && !on(self.values.get("basic_on"));
+        let group = |id: &str| known.as_ref()?.param(id)?.group;
         for (id, value) in &self.values {
+            let stays = id == CAMERA && (read_as_log || own.is_some());
+            if stays || idle && group(id) == group(CAMERA) {
+                continue;
+            }
             let value =
                 match value {
                     ParamValue::Text(t) if t.starts_with("lib:") => {
@@ -109,6 +124,9 @@ impl Grade {
                     other => other.clone(),
                 };
             set(e, id, value);
+        }
+        if let Some(own) = own.filter(|_| !read_as_log) {
+            e.params.insert(CAMERA.into(), own);
         }
     }
 }
