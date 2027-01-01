@@ -16,8 +16,8 @@ use crate::{
 };
 use std::path::PathBuf;
 use tauri::{
-    webview::WebviewBuilder, window::WindowBuilder, AppHandle, LogicalPosition, Manager,
-    WebviewUrl, WindowEvent,
+    utils::config::BackgroundThrottlingPolicy, webview::WebviewBuilder, window::WindowBuilder,
+    AppHandle, LogicalPosition, Manager, WebviewUrl, WindowEvent,
 };
 pub struct Desktop {
     pub root: PathBuf,
@@ -162,6 +162,9 @@ pub fn run() {
             let handle = app.handle().clone();
             let main = WebviewBuilder::new("main", WebviewUrl::App("index.html".into()))
                 .auto_resize()
+                // The page carries on a job when one part of it ends. macOS would suspend it while
+                // the window is hidden or the display sleeps, and the job would stop halfway.
+                .background_throttling(BackgroundThrottlingPolicy::Disabled)
                 .on_new_window(move |url, features| floats::open(&handle, &url, features))
                 .on_navigation(|u| {
                     u.scheme() == "tauri" && u.host_str() == Some("localhost")
