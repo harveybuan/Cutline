@@ -121,5 +121,40 @@ for what, make, base in (('no profile', lambda: (adopt(colour, ''), first())[1],
         if name != 'With camera': out = export(f'library {name} {what}'); ok('and the same in an export', near(out, shown, 4), (out, shown))
 adopt(colour, 'dlog'); sheet = e.ask('library.pictures', ids=[camera], clip=first(), seconds=.5); ok('and says which looks D-Log does not take', not sheet['drawn'] and 'converted already' in sheet['failed'][camera], sheet['failed'])
 adopt(colour, 'dlogm:' + digest); ok('a camera look on D-Log M is shown instead of its table', near(cell(camera, first()), (e.ask('library.apply', id=camera, clips=[first()]), seen())[1], 5), seen())
+# The same the other way round: a source with a table on one of its clips is not read as D-Log on top of it.
+def space(item): return e.run('media.colorInfo', item=item)['override']
+def held(clip): return next((x['params'] for x in e.ask('clip', clip=clip)['clip']['effects'] if x['effect'] == 'lumetri'), None)
+def source(): return next(i for i in e.run('sequence.inspect')['video'][0]['items'])['item']
+def whole(): adopt(colour, ''); return first(), source()
+def part():
+    adopt(colour, ''); item = source(); clip = e.run('clip.makeSubclip', item=item, name='Part')['item']; e.run('timeline.place', item=clip, track='V1', time=0); return first(), item
+def elsewhere():
+    clip, item = whole(); e.run('lumetri.setInputLut', clip=clip, lut=manual); e.run('file.newSequence', name='Other', width=W, height=H, fps=30, video=2, audio=2); return None, item
+for what, make in (('a clip', whole), ('a subclip', part)):
+    clip, item = make(); e.run('lumetri.setInputLut', clip=clip, lut=manual); darker(clip); before, params = seen(), held(clip)
+    for how, do in (('by item', lambda: e.run('clip.interpretFootage', items=[item], colorSpace='dlog-dgamut')), ('by its label, with the shape', lambda: e.run('clip.interpretFootage', items=[item], colorSpace='DJI D-Log / D-Gamut', pixelAspect=[4, 3])),
+            ('by selection', lambda: (e.run('project.select', items=[item]), e.run('clip.interpretFootage', colorSpace='dlog-dgamut'))),
+            ('in a group', lambda: e.ask('group', steps=[{'command': 'clip.interpretFootage', 'input': {'items': [item], 'colorSpace': 'dlog-dgamut'}}]))):
+        refused(f'D-Log under a table on {what}, {how}', 'Input LUT', do)
+    ok('and source, grade and picture stay', space(item) is None and held(clip) == params and near(seen(), before, 1), (space(item), seen(), before))
+    out = export('table first on ' + what); ok('and the same in an export', near(out, before, 4), (out, before))
+    e.run('clip.interpretFootage', items=[item], colorSpace='rec709'); e.run('clip.interpretFootage', items=[item], colorSpace='auto'); ok('other readings are allowed', space(item) is None and near(seen(), before, 1), seen())
+    e.run('lumetri.setInputLut', clip=clip, lut=''); e.run('effects.setParam', clip=clip, effect='lumetri', param='exposure', value=0)
+    e.run('clip.interpretFootage', items=[item], colorSpace='dlog-dgamut'); ok('without the table it is read as D-Log', near(seen(), logged, 1), seen())
+_, item = elsewhere(); refused('a table in another sequence counts too', 'Input LUT', lambda: e.run('clip.interpretFootage', items=[item], colorSpace='dlog-dgamut'))
+clip, item = whole(); darker(clip) if held(clip) else (e.run('effects.apply', clips=[clip], effect='lumetri'), darker(clip)); e.run('clip.interpretFootage', items=[item], colorSpace='dlog-dgamut')
+ok('a grade without a table does not stand in the way', space(item) == 'dlog-dgamut' and held(clip)['exposure']['value'] == {'Float': -1}, space(item))
+# Nor does the command that sets any value of an effect.
+def value(clip, name, to, effect='lumetri'): return e.run('effects.setParam', clip=clip, effect=effect, param=name, value=to)
+for what, make in (('D-Log', lambda: (adopt(colour, 'dlog'), first())[1]), ('a subclip of D-Log', lambda: subclip('dlog'))):
+    clip = make(); e.run('effects.apply', clips=[clip], effect='lumetri'); index = next(i for i, x in enumerate(e.ask('clip', clip=clip)['clip']['effects']) if x['effect'] == 'lumetri')
+    for effect in ('lumetri', index): refused(f'a table as a value on {what}, effect {effect}', 'converted already', lambda: value(clip, 'input_lut', manual, effect))
+    ok('and the picture stays', table(clip) == '' and near(seen(), logged, 1), seen())
+    out = export('value on ' + what); ok('and the same in an export', near(out, logged, 4), out)
+    value(clip, 'input_lut', ''); value(clip, 'look_lut', manual); value(clip, 'exposure', -1); ok('other values and taking a table away are allowed', held(clip)['look_lut']['value'] == {'Text': manual} and held(clip)['exposure']['value'] == {'Float': -1})
+for profile in ('', 'dlogm:' + digest):
+    adopt(colour, profile); clip = first()
+    if not held(clip): e.run('effects.apply', clips=[clip], effect='lumetri')
+    value(clip, 'input_lut', manual); changed = seen(); value(clip, 'input_lut', ''); ok(f'a table as a value goes on and off a source with profile "{profile[:5]}"', not near(changed, plain) and near(seen(), plain, 1), (changed, seen()))
 e.close(); shutil.rmtree(root)
 print('all profiles work' if not failed else f'{len(failed)} failed: {failed}'); sys.exit(bool(failed))

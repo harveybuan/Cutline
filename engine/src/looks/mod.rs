@@ -11,7 +11,8 @@ use files::Read;
 use filmcraft_color::ColorSpace;
 use filmcraft_engine::{EngineError, Session};
 use filmcraft_project::{
-    ClipId, EffectInstance, ItemKind, ParamValue, Project, ProjectLut, Sequence, find_effect,
+    ClipId, EffectInstance, ItemId, ItemKind, ParamValue, Project, ProjectLut, Sequence,
+    find_effect,
 };
 use filmcraft_render::Image;
 use filmcraft_render::effects::{FxCtx, apply as draw_effect};
@@ -540,6 +541,49 @@ pub fn check_table(s: &Session, input: &Value) -> Result<(), String> {
     let clip = input["clip"].as_f64().map(|n| ClipId(n as u64));
     clip.or_else(chosen)
         .map_or(Ok(()), |clip| convert_once(&s.project, clip, q))
+}
+/// Refuses to read a file as a camera's log while a clip of it, in any sequence, has a camera's
+/// table. What is there stays, and the user decides which of the two goes.
+pub fn check_reading(s: &Session, input: &Value) -> Result<(), String> {
+    let space = input["colorSpace"].as_str().and_then(ColorSpace::parse);
+    let Some(space) = space.filter(|c| c.is_log()) else {
+        return Ok(());
+    };
+    let p = &s.project;
+    let file = |id: ItemId| p.resolve_media(id).map(|(media, ..)| media);
+    // Without items it is what is selected in the project, and then in the sequence.
+    let files: Vec<ItemId> = match input["items"].as_array() {
+        Some(ids) => {
+            let ids = ids.iter().filter_map(Value::as_u64).map(ItemId);
+            ids.filter_map(file).collect()
+        }
+        None => {
+            let selected = s.state.project_selection.iter().copied();
+            let selected: Vec<ItemId> = selected.filter_map(file).collect();
+            let q = s.active_sequence().filter(|_| selected.is_empty());
+            let clips = q.into_iter().flat_map(|q| {
+                let clips = s.state.selection.iter();
+                clips.filter_map(|c| Some(q.find_item(*c)?.1.item))
+            });
+            selected.iter().copied().chain(clips).collect()
+        }
+    };
+    for item in p.items.values() {
+        let ItemKind::Sequence(q) = &item.kind else {
+            continue;
+        };
+        let clips = q.video_tracks.iter().flat_map(|t| &t.items);
+        let mut tabled = clips.filter(|c| c.effects.iter().any(converts));
+        if let Some(clip) = tabled.find(|c| file(c.item).is_some_and(|f| files.contains(&f))) {
+            return Err(format!(
+                "“{}” in “{}” has a camera table already, and {} would convert it again. Set its Input LUT to none first.",
+                clip.name,
+                item.name,
+                space.label()
+            ));
+        }
+    }
+    Ok(())
 }
 /// Whether this effect converts a camera's own colours.
 pub fn converts(e: &EffectInstance) -> bool {
