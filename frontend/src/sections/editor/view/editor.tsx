@@ -2,7 +2,7 @@
 
 'use client';
 
-import type { Mode } from '../editor-preview';
+import type { Mode, Notice } from '../editor-preview';
 import type { EditorClock } from '../editor-clock';
 import type { Clip, Asset, Project } from '../../studio/types';
 import type { Playback } from '../../discovery/view/youtube-browser';
@@ -44,6 +44,8 @@ type Props = {
   compact: boolean;
   onChange: (next: Project) => void;
   mediaUrl: (assetId: string) => string;
+  /** Why an original cannot be seen right now. */
+  notice?: Notice;
   onRelink?: (assetId: string) => void;
   onImport: () => void;
   onLinkImport: () => void;
@@ -67,6 +69,7 @@ export function Editor({
   compact,
   onChange,
   mediaUrl,
+  notice,
   onRelink,
   onImport,
   onLinkImport,
@@ -290,6 +293,7 @@ export function Editor({
         project={project}
         selected={selected}
         mediaUrl={mediaUrl}
+        notice={notice}
         onImport={onImport}
         onLinkImport={onLinkImport}
         onRemove={onRemove}
@@ -309,6 +313,7 @@ export function Editor({
         project={working}
         selected={selected}
         mediaUrl={mediaUrl}
+        notice={notice}
         onRelink={onRelink}
         onSelect={select}
         onClip={changeClip}

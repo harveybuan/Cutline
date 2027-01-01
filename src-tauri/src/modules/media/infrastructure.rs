@@ -14,10 +14,25 @@ use url::Url;
 use uuid::Uuid;
 
 pub fn fingerprint(path: &Path) -> Outcome<String> {
+    read_through(path, &AtomicBool::new(false), &|_| {})
+}
+/// The fingerprint of a file that can be large. `read` is told how many bytes came in each time.
+pub fn read_through(path: &Path, cancel: &AtomicBool, read: &dyn Fn(u64)) -> Outcome<String> {
     let mut hash = Sha256::new();
     let mut file = File::open(path).map_err(msg)?;
-    std::io::copy(&mut file, &mut hash).map_err(msg)?;
-    Ok(format!("{:x}", hash.finalize()))
+    let mut block = vec![0; 1 << 20];
+    loop {
+        check(cancel)?;
+        let n = match file.read(&mut block) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            n => n.map_err(msg)?,
+        };
+        if n == 0 {
+            return Ok(format!("{:x}", hash.finalize()));
+        }
+        hash.update(&block[..n]);
+        read(n as u64);
+    }
 }
 pub fn source_url(input: &str) -> Outcome<Url> {
     let u = Url::parse(input.trim()).map_err(msg)?;
@@ -46,7 +61,7 @@ pub fn source_url(input: &str) -> Outcome<Url> {
     }
     Ok(u)
 }
-fn check(cancel: &AtomicBool) -> Outcome<()> {
+pub(super) fn check(cancel: &AtomicBool) -> Outcome<()> {
     if cancel.load(Ordering::Relaxed) {
         Err("Cancelled".into())
     } else {
@@ -154,7 +169,7 @@ pub fn download(
 // Do not let demuxers open playlists, remote references or capture devices.
 use crate::shared::{MEDIA_FORMATS as FORMATS, PICTURE_FORMATS, STILL_SECONDS};
 const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
-fn decode() -> Command {
+pub(super) fn decode() -> Command {
     let mut cmd = Command::new(tool("ffmpeg"));
     cmd.args([
         "-nostdin",
@@ -167,7 +182,12 @@ fn decode() -> Command {
     ]);
     cmd
 }
-fn waveform(path: &Path, duration: f64, cancel: &AtomicBool) -> Outcome<Vec<f64>> {
+fn waveform(
+    path: &Path,
+    duration: f64,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(f64),
+) -> Outcome<Vec<f64>> {
     let mut child = decode()
         .arg("-i")
         .arg(path)
@@ -212,6 +232,7 @@ fn waveform(path: &Path, duration: f64, cancel: &AtomicBool) -> Outcome<Vec<f64>
                 peaks[pos] = peaks[pos].max(v);
                 sample += 1;
             }
+            progress(sample as f64 / (duration * 8000.));
         }
         Ok(())
     })();
@@ -230,6 +251,10 @@ fn waveform(path: &Path, duration: f64, cancel: &AtomicBool) -> Outcome<Vec<f64>
     Ok(peaks)
 }
 pub fn probe(path: &Path, cancel: &AtomicBool) -> Outcome<Asset> {
+    examine(path, cancel, &|_| {})
+}
+/// What the file holds. Reading its sound is what takes long, so `progress` is about that.
+pub fn examine(path: &Path, cancel: &AtomicBool, progress: &dyn Fn(f64)) -> Outcome<Asset> {
     check(cancel)?;
     if !path.is_file() {
         return Err("Source file is missing.".into());
@@ -309,7 +334,7 @@ pub fn probe(path: &Path, cancel: &AtomicBool) -> Outcome<Asset> {
         return Err("No audio or video stream.".into());
     }
     let peaks = if has_audio {
-        waveform(path, duration, cancel)?
+        waveform(path, duration, cancel, progress)?
     } else {
         vec![]
     };

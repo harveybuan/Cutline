@@ -28,11 +28,15 @@ import { FPS, clamp, alpha, endOf, formatTime, projectEnd } from './editor-timel
 /** The one stage shows either YouTube or the edit. */
 export type Mode = 'youtube' | 'edit';
 
+/** Why an original cannot be seen. Trying again is offered when it can help. */
+export type Notice = (assetId: string) => { text: string; retry?: () => void } | undefined;
+
 type Props = {
   project: Project;
   selected?: Clip;
   clock: EditorClock;
   mediaUrl: (id: string) => string;
+  notice?: Notice;
   onToggle: () => void;
   onSeek: (n: number) => void;
   onRelink?: (id: string) => void;
@@ -56,6 +60,7 @@ type LayerProps = {
   scale: number;
   time: number;
   playing: boolean;
+  notice?: ReturnType<Notice>;
   onRelink?: (id: string) => void;
   /** The clip's real video shows through from behind, so its cover steps aside. */
   live: boolean;
@@ -144,6 +149,7 @@ function Layer({
   time,
   playing,
   live,
+  notice,
   onRelink,
 }: LayerProps) {
   const media = useRef<HTMLVideoElement>(null);
@@ -240,7 +246,7 @@ function Layer({
         live={live}
       />
     );
-  if (!url || error)
+  if (!url || error || notice)
     return visible && (seen || !clip.Part) ? (
       <Stack
         alignItems="center"
@@ -253,11 +259,18 @@ function Layer({
         }}
       >
         <Icon icon="material-symbols:link-off-rounded" width={26} sx={{ color: 'warning.main' }} />
-        <Typography variant="body2">{error || 'Original offline'}</Typography>
+        <Typography variant="body2" sx={{ maxWidth: 420, textAlign: 'center', px: 2 }}>
+          {notice?.text || error || 'Original offline'}
+        </Typography>
         <Typography translate="no" variant="caption" color="text.secondary">
           {asset?.Name}
         </Typography>
-        {onRelink && (
+        {notice?.retry && (
+          <Button size="small" onClick={notice.retry}>
+            Try again
+          </Button>
+        )}
+        {onRelink && !notice && (
           <Button size="small" onClick={() => onRelink(clip.AssetId)}>
             Reconnect original
           </Button>
@@ -299,7 +312,7 @@ function Layer({
       data-layer={seen ? clip.Id : undefined}
       onError={() => {
         if (!retry) setRetry(true);
-        else setError('Cannot preview this format');
+        else setError('The original cannot be read. Check that its drive is connected.');
       }}
       style={{
         position: 'absolute',
@@ -325,6 +338,7 @@ function Composition({
   mediaUrl,
   onSelect,
   onClip,
+  notice,
   onRelink,
   raised,
 }: Props & { raised: boolean }) {
@@ -515,6 +529,7 @@ function Composition({
                       time={time}
                       playing={playing}
                       scale={scale}
+                      notice={notice?.(clip.AssetId)}
                       onRelink={onRelink}
                       live={live && clip === tube}
                     />

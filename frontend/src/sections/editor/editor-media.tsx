@@ -1,5 +1,6 @@
 // Source bin. Drag the original to any lane, append it, or find its first use in the edit.
 import type { PointerEvent } from 'react';
+import type { Notice } from './editor-preview';
 import type { Clip, Asset, Project } from '../studio/types';
 
 import { useRef, useState } from 'react';
@@ -20,6 +21,7 @@ type Props = {
   project: Project;
   selected?: Clip;
   mediaUrl: (assetId: string) => string;
+  notice?: Notice;
   onImport: () => void;
   onLinkImport: () => void;
   onRemove: (assetId: string) => void;
@@ -48,6 +50,7 @@ export function MediaBin({
   project,
   selected,
   mediaUrl,
+  notice,
   onImport,
   onLinkImport,
   onRemove,
@@ -147,11 +150,13 @@ export function MediaBin({
               const url = mediaUrl(asset.Id);
               const tube = !url && !!asset.YouTube;
               const usable = !!url || tube;
+              const waiting = !url && !!notice?.(asset.Id);
               const active = selected?.AssetId === asset.Id;
               const existing = project.Clips.find(
                 (c) => c.AssetId === asset.Id && c.Part !== 'audio'
               );
               const choose = () => {
+                if (waiting) return;
                 if (!usable) onRelink?.(asset.Id);
                 else if (existing) onSelect(existing);
                 else onAdd(asset);
@@ -271,7 +276,9 @@ export function MediaBin({
                         {usable
                           ? (asset.Still ? 'Picture' : formatTime(asset.Duration, 0)) +
                             (tube ? ' · YouTube' : '')
-                          : 'Reconnect'}
+                          : waiting
+                            ? 'Checking…'
+                            : 'Reconnect'}
                       </Typography>
                     </Box>
                   </ButtonBase>
@@ -281,7 +288,7 @@ export function MediaBin({
                       icon="material-symbols:add-rounded"
                       onClick={() => onAdd(asset)}
                     />
-                  ) : (
+                  ) : waiting ? null : (
                     <Tool
                       label={tube ? 'Link original' : 'Reconnect original'}
                       icon="material-symbols:link-rounded"

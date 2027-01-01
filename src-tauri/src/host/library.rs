@@ -4,14 +4,20 @@ use crate::{
         discovery::domain::valid_id,
         editor::application::validate,
         media::{
-            infrastructure::{download, fingerprint, probe},
+            infrastructure::{download, examine, read_through},
+            preview,
             search::original,
         },
+        projects::infrastructure::Store,
     },
     shared::{msg, Asset, Outcome, Project},
 };
 use serde_json::{json, Value};
-use std::{path::Path, sync::atomic::Ordering};
+use std::{
+    cell::Cell,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+};
 use tauri::{AppHandle, Manager};
 
 pub fn grant(app: &AppHandle, path: &Path) -> Outcome<String> {
@@ -40,18 +46,8 @@ pub async fn projects(
                 Ok(Value::Null)
             }
             "list" => Ok(json!(db.list()?)),
-            "open" => {
-                let project = db.read(&id)?;
-                let mut paths = json!({});
-                for asset in project.assets.iter().filter(|a| a.exportable()) {
-                    if let Ok((path, digest)) = db.source(&asset.id) {
-                        if path.is_file() && fingerprint(&path).is_ok_and(|v| v == digest) {
-                            paths[&asset.id] = json!(grant(&app, &path)?)
-                        }
-                    }
-                }
-                Ok(json!({"Project":project,"Paths":paths}))
-            }
+            // Nothing here reads the originals, which can take long. `check_originals` does.
+            "open" => Ok(json!(db.read(&id)?)),
             "renders" => {
                 let mut entries = vec![];
                 for (key, path) in db.renders(&id)? {
@@ -68,6 +64,87 @@ pub async fn projects(
     .await
 }
 
+/// The files behind a project that are where they were and have not changed, each with the copy the
+/// page shows when it cannot show the original.
+#[tauri::command]
+pub async fn check_originals(app: AppHandle, id: String) -> Outcome<Value> {
+    blocking(move || {
+        let state = app.state::<Desktop>();
+        let job = state.jobs.begin("Checking originals")?;
+        let db = state.store()?;
+        let (mut paths, mut previews) = (json!({}), json!({}));
+        for (id, path, digest) in unchanged(&db, &db.read(&id)?, &job.cancel, &|v| job.set(v))? {
+            paths[&id] = json!(grant(&app, &path)?);
+            if let Some(copy) = preview::kept(&state.root, &digest) {
+                previews[&id] = json!(grant(&app, &copy)?);
+            }
+        }
+        Ok(json!({"Paths":paths,"Previews":previews}))
+    })
+    .await
+}
+fn unchanged(
+    db: &Store,
+    project: &Project,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(f64),
+) -> Outcome<Vec<(String, PathBuf, String)>> {
+    let files: Vec<_> = project
+        .assets
+        .iter()
+        .filter(|a| a.exportable())
+        .filter_map(|a| {
+            let (path, digest) = db.source(&a.id).ok()?;
+            let size = path.metadata().ok().filter(|m| m.is_file())?.len();
+            Some((a.id.clone(), path, digest, size))
+        })
+        .collect();
+    let total = files.iter().map(|f| f.3).sum::<u64>().max(1);
+    let read = Cell::new(0);
+    let mut good = vec![];
+    for (id, path, digest, _) in files {
+        let found = read_through(&path, cancel, &|n| {
+            read.set(read.get() + n);
+            progress(read.get() as f64 / total as f64);
+        });
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Cancelled".into());
+        }
+        if found.is_ok_and(|v| v == digest) {
+            good.push((id, path, digest));
+        }
+    }
+    Ok(good)
+}
+/// Make a copy of an original the page cannot show. `again` is for when the last one did not help.
+#[tauri::command]
+pub async fn make_preview(app: AppHandle, asset: Asset, again: bool) -> Outcome<String> {
+    blocking(move || {
+        let state = app.state::<Desktop>();
+        let job = state.jobs.begin("Making a preview")?;
+        let (path, digest) = state.store()?.source(&asset.id)?;
+        if !path.is_file() {
+            return Err("The original is not there. Connect its drive or reconnect it.".into());
+        }
+        let kind = if !again && preview::relabels(&state.root, &path) {
+            preview::Kind::Relabelled
+        } else {
+            preview::Kind::Encoded
+        };
+        let made = preview::make(
+            &state.root,
+            &path,
+            &digest,
+            kind,
+            asset.duration,
+            &job.cancel,
+            &|v| job.set(v),
+        )?;
+        grant(&app, &made)
+    })
+    .await
+}
+
 const MEDIA: [&str; 16] = [
     "mp4", "mov", "m4v", "webm", "mkv", "mp3", "wav", "m4a", "aac", "flac", "aif", "aiff", "png",
     "jpg", "jpeg", "webp",
@@ -77,12 +154,17 @@ fn files(title: &str) -> rfd::FileDialog {
         .set_title(title)
         .add_filter("Video, audio and pictures", &MEDIA)
 }
-/// Let the user choose any number of files. Importing them is a separate step.
+/// Let the user choose any number of files, or the one original of a clip. Importing them is a
+/// separate step, so nothing is under way while the user looks for them.
 #[tauri::command]
-pub async fn pick_media() -> Outcome<Vec<String>> {
-    blocking(|| {
-        Ok(files("Add media")
-            .pick_files()
+pub async fn pick_media(one: bool) -> Outcome<Vec<String>> {
+    blocking(move || {
+        let chosen = if one {
+            files("Choose your original").pick_file().map(|p| vec![p])
+        } else {
+            files("Add media").pick_files()
+        };
+        Ok(chosen
             .unwrap_or_default()
             .iter()
             .filter_map(|p| p.to_str().map(String::from))
@@ -155,7 +237,8 @@ pub async fn import_media(
         let db = state.store()?;
         let remote = link.is_some();
         let (path, name) = if let Some(u) = link {
-            let (p, n) = download(&state.root, &u, &job.cancel, |v| job.set(v * 0.75))?;
+            job.stage("Downloading");
+            let (p, n) = download(&state.root, &u, &job.cancel, |v| job.set(v))?;
             (p, Some(n))
         } else if let Some(p) = path {
             let p = Path::new(&p);
@@ -164,14 +247,25 @@ pub async fn import_media(
             }
             (p.canonicalize().map_err(msg)?, None)
         } else {
-            let p = files("Choose your original")
-                .pick_file()
-                .ok_or("Cancelled")?;
-            (p.canonicalize().map_err(msg)?, None)
+            return Err("Choose a file first.".into());
         };
         let result = (|| {
-            job.set(0.8);
-            let digest = fingerprint(&path)?;
+            let size = path.metadata().map_err(msg)?.len().max(1) as f64;
+            let read = Cell::new(0);
+            job.stage("Reading the file");
+            let digest = read_through(&path, &job.cancel, &|n| {
+                read.set(read.get() + n);
+                job.set(read.get() as f64 / size);
+            })?;
+            let look = || -> Outcome<Asset> {
+                job.stage("Reading the sound");
+                let found = examine(&path, &job.cancel, &|v| job.set(v))?;
+                if found.width > 0 && !found.still {
+                    job.stage("Checking the picture");
+                    preview::decodes(&path, &job.cancel)?;
+                }
+                Ok(found)
+            };
             let mut asset = if let Some(a) = replace {
                 let known = db.source(&a.id);
                 let same = known
@@ -185,7 +279,7 @@ pub async fn import_media(
                     Asset {
                         id: a.id,
                         youtube: a.youtube,
-                        ..probe(&path, &job.cancel)?
+                        ..look()?
                     }
                 } else {
                     known?;
@@ -194,7 +288,7 @@ pub async fn import_media(
                     );
                 }
             } else {
-                probe(&path, &job.cancel)?
+                look()?
             };
             if job.cancel.load(Ordering::Relaxed) {
                 return Err("Cancelled".into());
@@ -212,4 +306,37 @@ pub async fn import_media(
         result
     })
     .await
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::media::infrastructure::fingerprint;
+    #[test]
+    fn only_originals_that_did_not_change_are_used_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Store::open(dir.path()).unwrap();
+        let asset = |id: &str| json!({"Id":id,"Name":id,"Duration":1,"Width":2,"Height":2,"HasAudio":false,"Peaks":[]});
+        let p: Project = serde_json::from_value(
+            json!({"Id":"p","Name":"Edit","Width":2,"Height":2,"In":0,"Out":0,
+            "Clips":[],"Assets":[asset("same"), asset("changed"), asset("gone")]}),
+        )
+        .unwrap();
+        for a in &p.assets {
+            let path = dir.path().join(&a.id);
+            std::fs::write(&path, vec![7; 3_000_000]).unwrap();
+            db.link(a, &path, &fingerprint(&path).unwrap()).unwrap();
+        }
+        std::fs::write(dir.path().join("changed"), vec![8; 3_000_000]).unwrap();
+        std::fs::remove_file(dir.path().join("gone")).unwrap();
+        let told = std::cell::RefCell::new(vec![]);
+        let none = AtomicBool::new(false);
+        let good = unchanged(&db, &p, &none, &|v| told.borrow_mut().push(v)).unwrap();
+        assert_eq!(good.iter().map(|g| &g.0).collect::<Vec<_>>(), ["same"]);
+        let told = told.into_inner();
+        assert!(told.len() > 3 && told.is_sorted() && told.last() == Some(&1.));
+        // Cancelling in the middle of a file is not the same as a file that changed.
+        let stop = AtomicBool::new(false);
+        let cancelled = unchanged(&db, &p, &stop, &|_| stop.store(true, Ordering::Relaxed));
+        assert_eq!(cancelled.unwrap_err(), "Cancelled");
+    }
 }
