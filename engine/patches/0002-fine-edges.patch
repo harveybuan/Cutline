@@ -138,10 +138,10 @@ index 52834d9..b31027e 100644
  }
 diff --git a/crates/render/src/fine.rs b/crates/render/src/fine.rs
 new file mode 100644
-index 0000000..fecf35e
+index 0000000..2d69a0f
 --- /dev/null
 +++ b/crates/render/src/fine.rs
-@@ -0,0 +1,349 @@
+@@ -0,0 +1,470 @@
 +//! Fine edges: what of each pixel near the line of a mask belongs to the object, told from the
 +//! colours of the picture. The line says where the object is for certain and where it is not. In
 +//! between, colours are taken from both sides, and the pair that mixes best to the pixel says how
@@ -178,23 +178,14 @@ index 0000000..fecf35e
 +    const FAR: f32 = 1e6;
 +    let h = to.len() / w;
 +    let mut down = vec![FAR; to.len()];
-+    for y in 0..h {
-+        for x in 0..w {
-+            let i = y * w + x;
-+            down[i] = if to[i] {
-+                0.0
-+            } else if y > 0 {
-+                down[i - w] + 1.0
-+            } else {
-+                FAR
-+            };
-+        }
++    down.iter_mut().zip(to).filter(|(_, to)| **to).for_each(|(d, _)| *d = 0.0);
++    for y in 1..h {
++        let (above, here) = down.split_at_mut(y * w);
++        here[..w].iter_mut().zip(&above[(y - 1) * w..]).for_each(|(d, a)| *d = d.min(a + 1.0));
 +    }
-+    for y in (0..h.saturating_sub(1)).rev() {
-+        for x in 0..w {
-+            let i = y * w + x;
-+            down[i] = down[i].min(down[i + w] + 1.0);
-+        }
++    for y in (1..h).rev() {
++        let (above, here) = down.split_at_mut(y * w);
++        above[(y - 1) * w..].iter_mut().zip(&here[..w]).for_each(|(d, b)| *d = d.min(b + 1.0));
 +    }
 +    let mut all = vec![0.0; to.len()];
 +    all.par_chunks_mut(w).zip(down.par_chunks(w)).for_each(|(out, f)| {
@@ -225,40 +216,148 @@ index 0000000..fecf35e
 +    all
 +}
 +
-+#[derive(Clone, Copy)]
-+struct Sample {
-+    x: f32,
-+    y: f32,
-+    colour: [f32; 3],
-+    /// From the line: above zero inside the object.
-+    deep: f32,
++/// So many pairs of colours are worked on at once.
++const WIDE: usize = 8;
++#[derive(Default)]
++struct Pairs {
++    back: [[f32; WIDE]; 3],
++    front: [[f32; WIDE]; 3],
++    way: [[f32; WIDE]; 3],
++    part: [f32; WIDE],
++    weight: [f32; WIDE],
 +}
-+/// Near ones from all directions, those far from the line first. Each with its cost.
-+/// Then others that differ, from where the side is certain.
-+fn choose(all: &[(Sample, f32)], x: f32, y: f32, reach: f32) -> Vec<(Sample, f32)> {
-+    let mut best: [Option<usize>; MOST] = [None; MOST];
-+    for (i, (s, cost)) in all.iter().enumerate() {
-+        let turn = ((s.y - y).atan2(s.x - x) / std::f32::consts::TAU + 0.5) * MOST as f32;
-+        let slot = &mut best[(turn as usize).min(MOST - 1)];
-+        if slot.is_none_or(|b| *cost < all[b].1) {
-+            *slot = Some(i);
++/// `exp(-v)` for `v` from zero, to a few millionths, in steps a processor does for many at once.
++#[inline(always)]
++fn fading(v: f32) -> f32 {
++    // Adding this leaves a whole number in the lowest bits.
++    const ROUND: f32 = 12_582_912.0;
++    let v = (v * -std::f32::consts::LOG2_E).max(-126.0);
++    let whole = v + ROUND;
++    let f = v - (whole - ROUND);
++    let part = 1.0 + f * (0.693_147_2 + f * (0.240_226_5 + f * (0.055_504_11 + f * (0.009_618_13 + f * 0.001_333_36))));
++    f32::from_bits(part.to_bits().wrapping_add(whole.to_bits().wrapping_sub(ROUND.to_bits()) << 23))
++}
++#[inline(always)]
++fn each(of: impl Fn(usize) -> f32) -> [f32; WIDE] {
++    let mut all = [0.0; WIDE];
++    for (n, v) in all.iter_mut().enumerate() {
++        *v = of(n);
++    }
++    all
++}
++
++/// The colours that can be taken, in columns, which a processor goes through fastest.
++struct Samples {
++    x: Vec<f32>,
++    colour: [Vec<f32>; 3],
++    /// From the line: above zero inside the object, and zero where there is none to take.
++    deep: Vec<f32>,
++}
++/// What one side has near a cell: which samples, and how far each is, with the distance that those
++/// near the line are given on top.
++#[derive(Default)]
++struct Side {
++    count: usize,
++    which: Vec<u32>,
++    cost: Vec<f32>,
++    part: Vec<u8>,
++    /// Those from where the side is certain, and how different each is from all that are taken.
++    sure: usize,
++    certain: Vec<u32>,
++    colour: [Vec<f32>; 3],
++    apart: Vec<f32>,
++}
++impl Side {
++    fn clear(&mut self, room: usize) {
++        (self.count, self.sure) = (0, 0);
++        if self.which.len() < room {
++            self.which.resize(room, 0);
++            self.cost.resize(room, 0.0);
++            self.part.resize(room, 0);
++            self.certain.resize(room, 0);
 +        }
 +    }
-+    let mut taken: Vec<usize> = best.into_iter().flatten().collect();
-+    if taken.len() < MOST {
-+        let mut rest: Vec<usize> = (0..all.len()).filter(|i| !taken.contains(i)).collect();
-+        rest.sort_by(|a, b| all[*a].1.total_cmp(&all[*b].1));
-+        taken.extend(rest.into_iter().take(MOST - taken.len()));
++    /// Always written, and only counted when it is one: that has no branch to guess wrong.
++    #[inline(always)]
++    fn put(&mut self, which: usize, cost: f32, part: u8, is: bool, sure: bool) {
++        self.which[self.count] = which as u32;
++        self.cost[self.count] = cost;
++        self.part[self.count] = part;
++        self.count += usize::from(is);
++        self.certain[self.sure] = which as u32;
++        self.sure += usize::from(is && sure);
 +    }
-+    let apart = |a: usize, b: usize| (0..3).map(|k| (all[a].0.colour[k] - all[b].0.colour[k]).powi(2)).sum::<f32>();
-+    let mut sure: Vec<(usize, f32)> =
-+        (0..all.len()).filter(|i| all[*i].0.deep.abs() >= reach).map(|i| (i, taken.iter().map(|t| apart(i, *t)).fold(f32::MAX, f32::min))).collect();
++    fn compare(&mut self, with: [f32; 3]) {
++        let [r, g, b] = &self.colour;
++        for (((v, r), g), b) in self.apart.iter_mut().zip(r).zip(g).zip(b) {
++            let d = [r - with[0], g - with[1], b - with[2]];
++            let far = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
++            *v = if far < *v { far } else { *v };
++        }
++    }
++}
++/// Which part of the circle round a cell this direction is in. Each half has as many lines to be past.
++#[inline(always)]
++fn turn(x: f32, y: f32) -> u8 {
++    const HALF: usize = MOST / 2;
++    /// Cosine and sine of 36, 72, 108 and 144 degrees.
++    const LINES: [[f32; 2]; HALF - 1] = [[0.809_017, 0.587_785_24], [0.309_017, 0.951_056_54], [-0.309_017, 0.951_056_54], [-0.809_017, 0.587_785_24]];
++    let (x, y, first) = if y < 0.0 { (-x, -y, 0) } else { (x, y, HALF as u8) };
++    let past = |n: usize| u8::from(LINES[n][0] * y > LINES[n][1] * x);
++    first + past(0) + past(1) + past(2) + past(3)
++}
++/// Near ones from all directions, those far from the line first. Then others that differ, from where
++/// the side is certain. Each with its colour and cost.
++fn choose(all: &mut Side, from: &Samples) -> Vec<([f32; 3], f32)> {
++    let (which, cost, part) = (&all.which[..all.count], &all.cost[..all.count], &all.part[..all.count]);
++    let mut best = [(f32::INFINITY, usize::MAX); MOST];
++    for (i, (part, cost)) in part.iter().zip(cost).enumerate() {
++        let slot = &mut best[usize::from(*part)];
++        if *cost < slot.0 {
++            *slot = (*cost, i);
++        }
++    }
++    let mut taken: Vec<usize> = Vec::with_capacity(MOST + OTHERS);
++    taken.extend(best.iter().filter(|b| b.1 != usize::MAX).map(|b| b.1));
++    // Where a direction has none, the nearest of the others.
++    let few = MOST - taken.len();
++    let mut rest: Vec<usize> = Vec::with_capacity(few + 1);
++    let mut last = if few > 0 { f32::INFINITY } else { f32::NEG_INFINITY };
++    for (i, c) in cost.iter().enumerate() {
++        if *c < last && !taken.contains(&i) {
++            let at = rest.partition_point(|r| cost[*r] <= *c);
++            rest.insert(at, i);
++            rest.truncate(few);
++            if rest.len() == few {
++                last = cost[rest[few - 1]];
++            }
++        }
++    }
++    taken.extend(rest);
++    let colour = |at: u32| [0, 1, 2].map(|k| from.colour[k][at as usize]);
++    let mut all_taken: Vec<([f32; 3], f32)> = taken.iter().map(|i| (colour(which[*i]), cost[*i])).collect();
++
++    let certain = &all.certain[..all.sure];
++    for (to, from) in all.colour.iter_mut().zip(&from.colour) {
++        to.clear();
++        to.extend(certain.iter().map(|i| from[*i as usize]));
++    }
++    all.apart.clear();
++    all.apart.resize(all.sure, f32::MAX);
++    all_taken.iter().for_each(|t| all.compare(t.0));
 +    for _ in 0..OTHERS {
-+        let Some(&(next, _)) = sure.iter().filter(|s| s.1 > OTHER).max_by(|a, b| a.1.total_cmp(&b.1)) else { break };
-+        taken.push(next);
-+        sure.iter_mut().for_each(|s| s.1 = s.1.min(apart(s.0, next)));
++        let most = all.apart.chunks(WIDE).fold([OTHER; WIDE], |mut m, part| {
++            m.iter_mut().zip(part).for_each(|(m, v)| *m = if *v > *m { *v } else { *m });
++            m
++        });
++        let most = most.into_iter().fold(OTHER, f32::max);
++        let Some(next) = all.apart.iter().rposition(|v| *v == most).filter(|_| most > OTHER) else { break };
++        let next = all.certain[next];
++        let at = all.which[..all.count].binary_search(&next).expect("a certain one is one of all");
++        all_taken.push((colour(next), all.cost[at]));
++        all.compare(colour(next));
 +    }
-+    taken.into_iter().map(|i| all[i]).collect()
++    all_taken
 +}
 +
 +/// `mask` is the joined coverage with hard edges, `reach` how far from its line, in pixels, the
@@ -306,14 +405,13 @@ index 0000000..fecf35e
 +    let step = (reach * 0.15).round().max(1.0) as usize;
 +    let (across, down) = (pw.div_ceil(step), ph.div_ceil(step));
 +    let least = (reach * 0.25).min(6.0);
-+    let samples: Vec<Option<Sample>> = (0..across * down)
++    let found: Vec<([f32; 3], f32)> = (0..across * down)
 +        .into_par_iter()
 +        .map(|i| {
 +            let (x, y) = ((i % across * step + step / 2).min(pw - 1), (i / across * step + step / 2).min(ph - 1));
 +            let at = y * pw + x;
-+            let clear = picture.get(x0 + x, y0 + y)[3] < 0.5;
-+            if deep[at].abs() <= least || clear {
-+                return None;
++            if deep[at].abs() <= least || picture.get(x0 + x, y0 + y)[3] < 0.5 {
++                return ([0.0; 3], 0.0);
 +            }
 +            let (mut sum, mut count) = ([0.0f32; 3], 0.0);
 +            for y in y.saturating_sub(1)..(y + 2).min(ph) {
@@ -322,15 +420,20 @@ index 0000000..fecf35e
 +                    count += 1.0;
 +                }
 +            }
-+            Some(Sample { x: x as f32, y: y as f32, colour: sum.map(|v| v / count), deep: deep[at] })
++            (sum.map(|v| v / count), deep[at])
 +        })
 +        .collect();
++    let samples = Samples {
++        x: (0..across).map(|i| (i * step + step / 2).min(pw - 1) as f32).collect(),
++        colour: [0, 1, 2].map(|k| found.iter().map(|s| s.0[k]).collect()),
++        deep: found.iter().map(|s| s.1).collect(),
++    };
 +
 +    let size = (reach * 0.2).round().clamp(1.0, 16.0) as usize;
 +    let (columns, lines) = (pw.div_ceil(size), ph.div_ceil(size));
 +    let found: Vec<Vec<(usize, f32, [f32; 3])>> = (0..columns * lines)
 +        .into_par_iter()
-+        .map(|cell| {
++        .map_init(<(Side, Side)>::default, |(front, back), cell| {
 +            let (cx, cy) = (cell % columns * size, cell / columns * size);
 +            let here = (cy..(cy + size).min(ph)).flat_map(|y| (cx..(cx + size).min(pw)).map(move |x| y * pw + x));
 +            let here: Vec<usize> = here.filter(|i| deep[*i].abs() <= reach).collect();
@@ -338,40 +441,48 @@ index 0000000..fecf35e
 +                return Vec::new();
 +            }
 +            let (x, y) = (cx as f32 + size as f32 / 2.0, cy as f32 + size as f32 / 2.0);
-+            let (mut front, mut back) = (Vec::new(), Vec::new());
-+            let range = |at: f32, all: usize| {
++            let range = |at: f32, all: usize, window: f32| {
 +                let from = ((at - window) / step as f32).floor().max(0.0) as usize;
 +                from..(((at + window) / step as f32).ceil() as usize + 1).min(all)
 +            };
-+            for row in range(y, down) {
-+                for s in range(x, across).filter_map(|column| samples[row * across + column]) {
-+                    let away = (s.x - x).hypot(s.y - y);
-+                    if away < window {
-+                        let cost = away + 2.0 * (reach - s.deep.abs()).max(0.0);
-+                        if s.deep > 0.0 { front.push((s, cost)) } else { back.push((s, cost)) }
-+                    }
++            let (rows, most) = (range(y, down, window), range(x, across, window).len());
++            front.clear(rows.len() * most + 1);
++            back.clear(rows.len() * most + 1);
++            for row in rows {
++                let sy = (row * step + step / 2).min(ph - 1) as f32 - y;
++                let columns = range(x, across, (window * window - sy * sy).max(0.0).sqrt());
++                let (first, deep) = (row * across + columns.start, &samples.deep[row * across..][columns.clone()]);
++                for (i, (sx, deep)) in samples.x[columns].iter().zip(deep).enumerate() {
++                    let sx = sx - x;
++                    let away = (sx * sx + sy * sy).sqrt();
++                    let cost = away + 2.0 * (reach - deep.abs()).max(0.0);
++                    let (is, part, sure) = (away < window, turn(sx, sy), deep.abs() >= reach);
++                    front.put(first + i, cost, part, is && *deep > 0.0, sure);
++                    back.put(first + i, cost, part, is && *deep < 0.0, sure);
 +                }
 +            }
-+            if front.is_empty() || back.is_empty() {
++            if front.count == 0 || back.count == 0 {
 +                return Vec::new();
 +            }
-+            let (front, back) = (choose(&front, x, y, reach), choose(&back, x, y, reach));
-+            struct Pair {
-+                back: [f32; 3],
-+                front: [f32; 3],
-+                way: [f32; 3],
-+                long: f32,
-+                weight: f32,
-+            }
-+            let mut pairs = Vec::with_capacity(front.len() * back.len());
-+            let mut whole = 0.0;
++            let (front, back) = (choose(front, &samples), choose(back, &samples));
++            let mut pairs = Vec::with_capacity((front.len() * back.len()).div_ceil(WIDE));
++            let (mut whole, mut count) = (0.0, 0);
 +            for (f, far) in &front {
 +                for (b, off) in &back {
-+                    let way = [0, 1, 2].map(|k| f.colour[k] - b.colour[k]);
++                    let way = [0, 1, 2].map(|k| f[k] - b[k]);
 +                    let long = way.iter().map(|v| v * v).sum::<f32>();
 +                    let close = (-(far + off) / (1.5 * reach)).exp();
 +                    whole += close;
-+                    pairs.push(Pair { back: b.colour, front: f.colour, way, long, weight: close * long / (long + APART) });
++                    let at = count % WIDE;
++                    if at == 0 {
++                        pairs.push(Pairs::default());
++                    }
++                    let p = pairs.last_mut().expect("one was put there");
++                    for k in 0..3 {
++                        (p.back[k][at], p.front[k][at], p.way[k][at]) = (b[k], f[k], way[k]);
++                    }
++                    (p.part[at], p.weight[at]) = (1.0 / (long + 1e-4), close * long / (long + APART));
++                    count += 1;
 +                }
 +            }
 +            here.into_iter()
@@ -380,15 +491,25 @@ index 0000000..fecf35e
 +                    let trust = TRUST * whole;
 +                    let own = f32::from(u8::from(is[i]));
 +                    let (mut sum, mut part, mut colour) = (trust, trust * own, c.map(|v| v * trust));
++                    let (mut sums, mut parts, mut colours) = ([0.0; WIDE], [0.0; WIDE], [[0.0; WIDE]; 3]);
 +                    for p in &pairs {
-+                        let d = [c[0] - p.back[0], c[1] - p.back[1], c[2] - p.back[2]];
-+                        let a = ((d[0] * p.way[0] + d[1] * p.way[1] + d[2] * p.way[2]) / (p.long + 1e-4)).clamp(0.0, 1.0);
-+                        let off = (0..3).map(|k| (d[k] - a * p.way[k]) * (d[k] - a * p.way[k])).sum::<f32>();
-+                        let weight = p.weight * (-off / OFF).exp();
-+                        sum += weight;
-+                        part += weight * a;
-+                        (0..3).for_each(|k| colour[k] += weight * p.front[k]);
++                        let (d0, d1, d2) = (each(|n| c[0] - p.back[0][n]), each(|n| c[1] - p.back[1][n]), each(|n| c[2] - p.back[2][n]));
++                        let a = each(|n| ((d0[n] * p.way[0][n] + d1[n] * p.way[1][n] + d2[n] * p.way[2][n]) * p.part[n]).max(0.0).min(1.0));
++                        let weight = each(|n| {
++                            let e = [d0[n] - a[n] * p.way[0][n], d1[n] - a[n] * p.way[1][n], d2[n] - a[n] * p.way[2][n]];
++                            p.weight[n] * fading((e[0] * e[0] + e[1] * e[1] + e[2] * e[2]) * (1.0 / OFF))
++                        });
++                        for n in 0..WIDE {
++                            sums[n] += weight[n];
++                            parts[n] += weight[n] * a[n];
++                            colours[0][n] += weight[n] * p.front[0][n];
++                            colours[1][n] += weight[n] * p.front[1][n];
++                            colours[2][n] += weight[n] * p.front[2][n];
++                        }
 +                    }
++                    sum += sums.iter().sum::<f32>();
++                    part += parts.iter().sum::<f32>();
++                    (0..3).for_each(|k| colour[k] += colours[k].iter().sum::<f32>());
 +                    let a = ((part / sum - ENDS) / (1.0 - 2.0 * ENDS)).clamp(0.0, 1.0);
 +                    let colour = [0, 1, 2].map(|k| {
 +                        let v = colour[k] / sum * (1.0 - a) + c[k] * a;
