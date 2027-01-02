@@ -1,0 +1,618 @@
+diff --git a/crates/engine/src/clip_ops/common.rs b/crates/engine/src/clip_ops/common.rs
+index 277fb93..727f7b3 100644
+--- a/crates/engine/src/clip_ops/common.rs
++++ b/crates/engine/src/clip_ops/common.rs
+@@ -203,7 +203,7 @@ pub(super) fn retime_effect(e: &mut filmcraft_project::EffectInstance, from: &Tr
+         }
+     }
+     for m in &mut e.masks {
+-        for p in [&mut m.path, &mut m.feather, &mut m.opacity, &mut m.expansion] {
++        for p in [&mut m.path, &mut m.feather, &mut m.opacity, &mut m.expansion, &mut m.fine] {
+             for k in &mut p.keyframes {
+                 k.time = map(k.time);
+             }
+diff --git a/crates/engine/src/masks.rs b/crates/engine/src/masks.rs
+index 0cf5bcb..8d5ee25 100644
+--- a/crates/engine/src/masks.rs
++++ b/crates/engine/src/masks.rs
+@@ -45,7 +45,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
+         spec(
+             "masks.set",
+             "Change Mask",
+-            r#"{"clip":id?,"effect":index|id?,"mask":n?,"name":str?,"inverted":bool?,"mode":"none|add|subtract|intersect|lighten|darken|difference"?,"trackMethod":"position|positionRotation|positionScaleRotation"?,"feather":px?,"opacity":pct?,"expansion":px?,"path":path?,"time":ticks?,"merge":key?}"#,
++            r#"{"clip":id?,"effect":index|id?,"mask":n?,"name":str?,"inverted":bool?,"mode":"none|add|subtract|intersect|lighten|darken|difference"?,"trackMethod":"position|positionRotation|positionScaleRotation"?,"feather":px?,"opacity":pct?,"expansion":px?,"fine":px?,"path":path?,"time":ticks?,"merge":key?}"#,
+             set,
+         ),
+         spec(
+@@ -298,7 +298,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
+     };
+     let name = str_p(p, "name").map(str::to_string);
+     let inverted = bool_p(p, "inverted");
+-    let nums: Vec<(&str, f64)> = ["feather", "opacity", "expansion"].into_iter().filter_map(|k| f64_p(p, k).map(|v| (k, v))).collect();
++    let nums: Vec<(&str, f64)> = ["feather", "opacity", "expansion", "fine"].into_iter().filter_map(|k| f64_p(p, k).map(|v| (k, v))).collect();
+     edit_mask(s, p, "Change Mask", move |m, t| {
+         if let Some(n) = name {
+             m.name = n;
+@@ -316,6 +316,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
+             let v = match k {
+                 "feather" => v.max(0.0),
+                 "opacity" => v.clamp(0.0, 100.0),
++                "fine" => v.clamp(0.0, 200.0),
+                 _ => v,
+             };
+             if let Some(prm) = m.param_mut(k) {
+@@ -625,6 +626,7 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
+                         "feather": m.feather.f64_at(mt),
+                         "opacity": m.opacity.f64_at(mt),
+                         "expansion": m.expansion.f64_at(mt),
++                        "fine": m.fine.f64_at(mt),
+                         "path": path_to_json(&m.path_at(mt)),
+                         "pathKeyframes": m.path.keyframes.iter().map(|k| k.time.0).collect::<Vec<_>>(),
+                         "selected": s.state.selected_mask == Some(MaskSel { clip: it.id, effect: ei, mask: mi }),
+diff --git a/crates/engine/src/presets.rs b/crates/engine/src/presets.rs
+index 78af4e9..2f80ab9 100644
+--- a/crates/engine/src/presets.rs
++++ b/crates/engine/src/presets.rs
+@@ -784,7 +784,7 @@ pub fn instantiate(p: &EffectPreset, target: &TrackItem, size: (u32, u32)) -> Ve
+             if geometric {
+                 // feather / expansion are lengths: scale by the mean factor
+                 let s = (sx * sy).sqrt();
+-                for prm in [&mut m.feather, &mut m.expansion] {
++                for prm in [&mut m.feather, &mut m.expansion, &mut m.fine] {
+                     if let ParamValue::Float(v) = &mut prm.value {
+                         *v *= s;
+                     }
+diff --git a/crates/project/src/mask.rs b/crates/project/src/mask.rs
+index 52834d9..b31027e 100644
+--- a/crates/project/src/mask.rs
++++ b/crates/project/src/mask.rs
+@@ -385,6 +385,10 @@ pub struct Mask {
+     pub opacity: Param,
+     /// Clip pixels (negative shrinks).
+     pub expansion: Param,
++    /// How far from the line, in clip pixels, the edge is looked for in the picture itself, so hair
++    /// and gaps the outline lacks are found. 0 is the line as it is drawn.
++    #[serde(default = "no_fine", skip_serializing_if = "is_plain")]
++    pub fine: Param,
+     #[serde(default)]
+     pub inverted: bool,
+     #[serde(default)]
+@@ -399,7 +403,14 @@ pub struct Mask {
+ }
+ 
+ /// Mask parameter ids (keyframe commands address them with `"mask": n`).
+-pub const MASK_PARAMS: [&str; 4] = ["path", "feather", "opacity", "expansion"];
++pub const MASK_PARAMS: [&str; 5] = ["path", "feather", "opacity", "expansion", "fine"];
++
++fn no_fine() -> Param {
++    Param::new(ParamValue::Float(0.0))
++}
++fn is_plain(p: &Param) -> bool {
++    *p == no_fine()
++}
+ 
+ impl Mask {
+     pub fn new(name: impl Into<String>, path: MaskPath) -> Self {
+@@ -409,6 +420,7 @@ impl Mask {
+             feather: Param::new(ParamValue::Float(10.0)),
+             opacity: Param::new(ParamValue::Float(100.0)),
+             expansion: Param::new(ParamValue::Float(0.0)),
++            fine: no_fine(),
+             inverted: false,
+             mode: MaskMode::Add,
+             track_method: TrackMethod::default(),
+@@ -421,6 +433,7 @@ impl Mask {
+             "feather" => Some(&self.feather),
+             "opacity" => Some(&self.opacity),
+             "expansion" => Some(&self.expansion),
++            "fine" => Some(&self.fine),
+             _ => None,
+         }
+     }
+@@ -430,6 +443,7 @@ impl Mask {
+             "feather" => Some(&mut self.feather),
+             "opacity" => Some(&mut self.opacity),
+             "expansion" => Some(&mut self.expansion),
++            "fine" => Some(&mut self.fine),
+             _ => None,
+         }
+     }
+@@ -443,8 +457,8 @@ impl Mask {
+         MASK_PARAMS.iter().any(|p| self.param(p).is_some_and(Param::is_animated))
+     }
+     /// Keyframe times of every mask parameter (for the keyframe lane / presets).
+-    pub fn params_mut(&mut self) -> [&mut Param; 4] {
+-        [&mut self.path, &mut self.feather, &mut self.opacity, &mut self.expansion]
++    pub fn params_mut(&mut self) -> [&mut Param; 5] {
++        [&mut self.path, &mut self.feather, &mut self.opacity, &mut self.expansion, &mut self.fine]
+     }
+ }
+ 
+@@ -466,6 +480,7 @@ pub fn mask_param_defs() -> &'static [ParamDef] {
+             fl("feather", "Mask Feather", 10.0, (0.0, 10_000.0), (0.0, 500.0), ""),
+             fl("opacity", "Mask Opacity", 100.0, (0.0, 100.0), (0.0, 100.0), " %"),
+             fl("expansion", "Mask Expansion", 0.0, (-10_000.0, 10_000.0), (-500.0, 500.0), ""),
++            fl("fine", "Fine Edges", 0.0, (0.0, 200.0), (0.0, 100.0), ""),
+         ]
+     })
+ }
+diff --git a/crates/render/src/fine.rs b/crates/render/src/fine.rs
+new file mode 100644
+index 0000000..fecf35e
+--- /dev/null
++++ b/crates/render/src/fine.rs
+@@ -0,0 +1,349 @@
++//! Fine edges: what of each pixel near the line of a mask belongs to the object, told from the
++//! colours of the picture. The line says where the object is for certain and where it is not. In
++//! between, colours are taken from both sides, and the pair that mixes best to the pixel says how
++//! much of it is object. No model, and nothing from other frames.
++
++use rayon::prelude::*;
++
++use crate::image::Image;
++
++/// Colours from each side for one cell.
++const MOST: usize = 10;
++/// More of them, where a side has other colours than those, and how different these must be.
++const OTHERS: usize = 6;
++const OTHER: f32 = 0.004;
++/// How far off a mix may be, squared, and how different two colours have to be to tell them apart.
++const OFF: f32 = 0.0015;
++const APART: f32 = 0.035;
++/// What the mask itself counts where colours say nothing.
++const TRUST: f32 = 1e-4;
++/// Nearly nothing is nothing, and nearly everything is everything.
++const ENDS: f32 = 0.18;
++
++/// Coverage with fine edges, and the object's own colour (linear, not premultiplied) where it is
++/// mixed with what is behind it: the weight says how much that replaces the picture's.
++pub struct Fine {
++    pub coverage: Vec<f32>,
++    pub colour: Vec<[f32; 3]>,
++    /// The part that was looked at: x, y, width and height. `colour` covers only this.
++    pub area: [usize; 4],
++}
++
++/// For each pixel how far the nearest one of `to` is, in an image of `w` across.
++fn distance(to: &[bool], w: usize) -> Vec<f32> {
++    const FAR: f32 = 1e6;
++    let h = to.len() / w;
++    let mut down = vec![FAR; to.len()];
++    for y in 0..h {
++        for x in 0..w {
++            let i = y * w + x;
++            down[i] = if to[i] {
++                0.0
++            } else if y > 0 {
++                down[i - w] + 1.0
++            } else {
++                FAR
++            };
++        }
++    }
++    for y in (0..h.saturating_sub(1)).rev() {
++        for x in 0..w {
++            let i = y * w + x;
++            down[i] = down[i].min(down[i + w] + 1.0);
++        }
++    }
++    let mut all = vec![0.0; to.len()];
++    all.par_chunks_mut(w).zip(down.par_chunks(w)).for_each(|(out, f)| {
++        // The lower edge of a parabola over each pixel of the row.
++        let sq = |x: usize| f[x].min(FAR) * f[x].min(FAR);
++        let meet = |a: usize, b: usize| ((sq(b) - sq(a)) + (b * b) as f32 - (a * a) as f32) / (2.0 * (b - a) as f32);
++        let mut low: Vec<(usize, f32)> = vec![(0, f32::MIN)];
++        for x in 1..w {
++            while low.len() > 1 && low.last().is_some_and(|l| meet(l.0, x) <= l.1) {
++                low.pop();
++            }
++            let from = meet(low[low.len() - 1].0, x);
++            if from > low[low.len() - 1].1 {
++                low.push((x, from));
++            } else {
++                low[0] = (x, f32::MIN);
++            }
++        }
++        let mut k = 0;
++        for (x, o) in out.iter_mut().enumerate() {
++            while k + 1 < low.len() && low[k + 1].1 < x as f32 {
++                k += 1;
++            }
++            let side = x as f32 - low[k].0 as f32;
++            *o = (side * side + sq(low[k].0)).sqrt();
++        }
++    });
++    all
++}
++
++#[derive(Clone, Copy)]
++struct Sample {
++    x: f32,
++    y: f32,
++    colour: [f32; 3],
++    /// From the line: above zero inside the object.
++    deep: f32,
++}
++/// Near ones from all directions, those far from the line first. Each with its cost.
++/// Then others that differ, from where the side is certain.
++fn choose(all: &[(Sample, f32)], x: f32, y: f32, reach: f32) -> Vec<(Sample, f32)> {
++    let mut best: [Option<usize>; MOST] = [None; MOST];
++    for (i, (s, cost)) in all.iter().enumerate() {
++        let turn = ((s.y - y).atan2(s.x - x) / std::f32::consts::TAU + 0.5) * MOST as f32;
++        let slot = &mut best[(turn as usize).min(MOST - 1)];
++        if slot.is_none_or(|b| *cost < all[b].1) {
++            *slot = Some(i);
++        }
++    }
++    let mut taken: Vec<usize> = best.into_iter().flatten().collect();
++    if taken.len() < MOST {
++        let mut rest: Vec<usize> = (0..all.len()).filter(|i| !taken.contains(i)).collect();
++        rest.sort_by(|a, b| all[*a].1.total_cmp(&all[*b].1));
++        taken.extend(rest.into_iter().take(MOST - taken.len()));
++    }
++    let apart = |a: usize, b: usize| (0..3).map(|k| (all[a].0.colour[k] - all[b].0.colour[k]).powi(2)).sum::<f32>();
++    let mut sure: Vec<(usize, f32)> =
++        (0..all.len()).filter(|i| all[*i].0.deep.abs() >= reach).map(|i| (i, taken.iter().map(|t| apart(i, *t)).fold(f32::MAX, f32::min))).collect();
++    for _ in 0..OTHERS {
++        let Some(&(next, _)) = sure.iter().filter(|s| s.1 > OTHER).max_by(|a, b| a.1.total_cmp(&b.1)) else { break };
++        taken.push(next);
++        sure.iter_mut().for_each(|s| s.1 = s.1.min(apart(s.0, next)));
++    }
++    taken.into_iter().map(|i| all[i]).collect()
++}
++
++/// `mask` is the joined coverage with hard edges, `reach` how far from its line, in pixels, the
++/// object may begin or end. `None` when there is no line in the picture.
++pub fn refine(picture: &Image, mask: &[f32], reach: f32) -> Option<Fine> {
++    let (w, h) = (picture.w, picture.h);
++    if w < 2 || h < 2 || mask.len() != w * h || !reach.is_finite() || reach < 1.5 {
++        return None;
++    }
++    let reach = reach.min(w.max(h) as f32);
++    // Only the part round the lines has to be looked at.
++    let inside = |x: usize, y: usize| mask[y * w + x] > 0.5;
++    let rows: Vec<(usize, usize, usize)> = (0..h)
++        .into_par_iter()
++        .filter_map(|y| {
++            let line = |x: &usize| (*x > 0 && inside(*x, y) != inside(*x - 1, y)) || (y > 0 && inside(*x, y) != inside(*x, y - 1));
++            let first = (0..w).find(line)?;
++            Some((y, first, (0..w).rev().find(line)?))
++        })
++        .collect();
++    let (top, bottom) = (rows.first()?.0, rows.last()?.0);
++    let left = rows.iter().map(|r| r.1).min()?;
++    let right = rows.iter().map(|r| r.2).max()?;
++    let window = reach * 2.6;
++    let room = (reach + window).ceil() as usize + 2;
++    let (x0, y0) = (left.saturating_sub(room), top.saturating_sub(room));
++    let (x1, y1) = ((right + room).min(w), (bottom + room).min(h));
++    let (pw, ph) = (x1 - x0, y1 - y0);
++
++    let is: Vec<bool> = (0..pw * ph).map(|i| inside(x0 + i % pw, y0 + i / pw)).collect();
++    let not: Vec<bool> = is.iter().map(|v| !v).collect();
++    let (far, near) = rayon::join(|| distance(&not, pw), || distance(&is, pw));
++    let deep: Vec<f32> = far.iter().zip(&near).map(|(a, b)| a - b).collect();
++    // Steps of light as an eye sees them, about.
++    let seen: Vec<[f32; 3]> = (0..pw * ph)
++        .into_par_iter()
++        .map(|i| {
++            let p = picture.get(x0 + i % pw, y0 + i / pw);
++            let whole = if p[3] > 1e-4 { 1.0 / p[3] } else { 0.0 };
++            [p[0], p[1], p[2]].map(|v| (v * whole).clamp(0.0, 16.0).sqrt())
++        })
++        .collect();
++
++    // The colours that can be taken, one from every few pixels.
++    let step = (reach * 0.15).round().max(1.0) as usize;
++    let (across, down) = (pw.div_ceil(step), ph.div_ceil(step));
++    let least = (reach * 0.25).min(6.0);
++    let samples: Vec<Option<Sample>> = (0..across * down)
++        .into_par_iter()
++        .map(|i| {
++            let (x, y) = ((i % across * step + step / 2).min(pw - 1), (i / across * step + step / 2).min(ph - 1));
++            let at = y * pw + x;
++            let clear = picture.get(x0 + x, y0 + y)[3] < 0.5;
++            if deep[at].abs() <= least || clear {
++                return None;
++            }
++            let (mut sum, mut count) = ([0.0f32; 3], 0.0);
++            for y in y.saturating_sub(1)..(y + 2).min(ph) {
++                for x in x.saturating_sub(1)..(x + 2).min(pw) {
++                    (0..3).for_each(|k| sum[k] += seen[y * pw + x][k]);
++                    count += 1.0;
++                }
++            }
++            Some(Sample { x: x as f32, y: y as f32, colour: sum.map(|v| v / count), deep: deep[at] })
++        })
++        .collect();
++
++    let size = (reach * 0.2).round().clamp(1.0, 16.0) as usize;
++    let (columns, lines) = (pw.div_ceil(size), ph.div_ceil(size));
++    let found: Vec<Vec<(usize, f32, [f32; 3])>> = (0..columns * lines)
++        .into_par_iter()
++        .map(|cell| {
++            let (cx, cy) = (cell % columns * size, cell / columns * size);
++            let here = (cy..(cy + size).min(ph)).flat_map(|y| (cx..(cx + size).min(pw)).map(move |x| y * pw + x));
++            let here: Vec<usize> = here.filter(|i| deep[*i].abs() <= reach).collect();
++            if here.is_empty() {
++                return Vec::new();
++            }
++            let (x, y) = (cx as f32 + size as f32 / 2.0, cy as f32 + size as f32 / 2.0);
++            let (mut front, mut back) = (Vec::new(), Vec::new());
++            let range = |at: f32, all: usize| {
++                let from = ((at - window) / step as f32).floor().max(0.0) as usize;
++                from..(((at + window) / step as f32).ceil() as usize + 1).min(all)
++            };
++            for row in range(y, down) {
++                for s in range(x, across).filter_map(|column| samples[row * across + column]) {
++                    let away = (s.x - x).hypot(s.y - y);
++                    if away < window {
++                        let cost = away + 2.0 * (reach - s.deep.abs()).max(0.0);
++                        if s.deep > 0.0 { front.push((s, cost)) } else { back.push((s, cost)) }
++                    }
++                }
++            }
++            if front.is_empty() || back.is_empty() {
++                return Vec::new();
++            }
++            let (front, back) = (choose(&front, x, y, reach), choose(&back, x, y, reach));
++            struct Pair {
++                back: [f32; 3],
++                front: [f32; 3],
++                way: [f32; 3],
++                long: f32,
++                weight: f32,
++            }
++            let mut pairs = Vec::with_capacity(front.len() * back.len());
++            let mut whole = 0.0;
++            for (f, far) in &front {
++                for (b, off) in &back {
++                    let way = [0, 1, 2].map(|k| f.colour[k] - b.colour[k]);
++                    let long = way.iter().map(|v| v * v).sum::<f32>();
++                    let close = (-(far + off) / (1.5 * reach)).exp();
++                    whole += close;
++                    pairs.push(Pair { back: b.colour, front: f.colour, way, long, weight: close * long / (long + APART) });
++                }
++            }
++            here.into_iter()
++                .map(|i| {
++                    let c = seen[i];
++                    let trust = TRUST * whole;
++                    let own = f32::from(u8::from(is[i]));
++                    let (mut sum, mut part, mut colour) = (trust, trust * own, c.map(|v| v * trust));
++                    for p in &pairs {
++                        let d = [c[0] - p.back[0], c[1] - p.back[1], c[2] - p.back[2]];
++                        let a = ((d[0] * p.way[0] + d[1] * p.way[1] + d[2] * p.way[2]) / (p.long + 1e-4)).clamp(0.0, 1.0);
++                        let off = (0..3).map(|k| (d[k] - a * p.way[k]) * (d[k] - a * p.way[k])).sum::<f32>();
++                        let weight = p.weight * (-off / OFF).exp();
++                        sum += weight;
++                        part += weight * a;
++                        (0..3).for_each(|k| colour[k] += weight * p.front[k]);
++                    }
++                    let a = ((part / sum - ENDS) / (1.0 - 2.0 * ENDS)).clamp(0.0, 1.0);
++                    let colour = [0, 1, 2].map(|k| {
++                        let v = colour[k] / sum * (1.0 - a) + c[k] * a;
++                        v * v
++                    });
++                    (i, a, colour)
++                })
++                .collect()
++        })
++        .collect();
++
++    let mut coverage = mask.to_vec();
++    let mut colour: Vec<[f32; 3]> = seen.par_iter().map(|c| c.map(|v| v * v)).collect();
++    for (i, a, own) in found.into_iter().flatten() {
++        coverage[(y0 + i / pw) * w + x0 + i % pw] = a;
++        colour[i] = own;
++    }
++    Some(Fine { coverage, colour, area: [x0, y0, pw, ph] })
++}
++
++/// The object cut out by its coverage, without the colour of what was behind it in its edge.
++pub fn cut_out(image: &mut Image, fine: &Fine, coverage: &[f32]) {
++    let [x0, y0, pw, ph] = fine.area;
++    let w = image.w;
++    image.px.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
++        for (x, p) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
++            let c = coverage[y * w + x];
++            if c > 0.0 && c < 1.0 && (x0..x0 + pw).contains(&x) && (y0..y0 + ph).contains(&y) {
++                let own = fine.colour[(y - y0) * pw + x - x0];
++                (0..3).for_each(|k| p[k] = own[k] * p[3]);
++            }
++            p.iter_mut().for_each(|v| *v *= c);
++        }
++    });
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// A warm object before a cool background of two shades, mixed as `part` says.
++    fn scene(w: usize, h: usize, part: impl Fn(usize, usize) -> f32) -> (Image, Vec<f32>) {
++        let mut image = Image::new(w, h);
++        let truth: Vec<f32> = (0..w * h).map(|i| part(i % w, i / w)).collect();
++        for (i, p) in image.px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
++            let back = if (i % w / 16 + i / w / 16) % 2 == 0 { [0.25, 0.49, 0.64] } else { [0.09, 0.25, 0.36] };
++            let (a, front) = (truth[i], [0.64, 0.2, 0.04]);
++            // Mixed as the eye's steps, as a camera's file is.
++            (0..3).for_each(|k| p[k] = (f32::sqrt(front[k]) * a + f32::sqrt(back[k]) * (1.0 - a)).powi(2));
++            p[3] = 1.0;
++        }
++        (image, truth)
++    }
++    fn off(a: &[f32], b: &[f32]) -> f32 {
++        a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<f32>() / a.len() as f32
++    }
++
++    #[test]
++    fn hairs_and_a_gap_that_the_outline_lacks_are_found() {
++        let body = |x: usize, y: usize| (40..120).contains(&x) && (60..140).contains(&y);
++        let hair = |x: usize, y: usize| (40..120).contains(&x) && (40..60).contains(&y) && x % 10 < 2;
++        let gap = |x: usize, y: usize| (78..82).contains(&x) && (120..140).contains(&y);
++        let (image, truth) = scene(160, 180, |x, y| f32::from(u8::from((body(x, y) || hair(x, y)) && !gap(x, y))));
++        let mask: Vec<f32> = (0..160 * 180).map(|i| f32::from(u8::from(body(i % 160, i / 160)))).collect();
++        let fine = refine(&image, &mask, 26.0).unwrap();
++        assert!(off(&fine.coverage, &truth) < off(&mask, &truth) / 4.0, "{} {}", off(&fine.coverage, &truth), off(&mask, &truth));
++        // Inside and far away nothing changes.
++        assert_eq!(fine.coverage[90 * 160 + 80], 1.0);
++        assert_eq!(fine.coverage[3 * 160 + 3], 0.0);
++    }
++
++    #[test]
++    fn a_right_edge_stays_and_loses_the_colour_behind_it() {
++        let (image, truth) = scene(160, 120, |x, _| ((x as f32 - 78.0) / 4.0).clamp(0.0, 1.0));
++        let mask: Vec<f32> = truth.iter().map(|v| f32::from(u8::from(*v > 0.5))).collect();
++        let fine = refine(&image, &mask, 20.0).unwrap();
++        assert!(off(&fine.coverage, &truth) < 0.005, "{}", off(&fine.coverage, &truth));
++        let mut cut = image.clone();
++        cut_out(&mut cut, &fine, &fine.coverage);
++        let half = cut.get(80, 60);
++        assert!(half[3] > 0.2 && half[3] < 0.8, "{half:?}");
++        assert!(half[0] / half[3] > 0.5 && half[2] / half[3] < 0.15, "{half:?}");
++    }
++
++    #[test]
++    fn where_colours_say_nothing_the_mask_stays() {
++        let image = Image::filled(100, 80, [0.3, 0.3, 0.3, 1.0]);
++        let mask: Vec<f32> = (0..100 * 80).map(|i| f32::from(u8::from(i % 100 < 50))).collect();
++        assert_eq!(refine(&image, &mask, 20.0).unwrap().coverage, mask);
++        assert!(refine(&image, &vec![1.0; 100 * 80], 20.0).is_none());
++        assert!(refine(&image, &mask, 0.0).is_none());
++    }
++
++    #[test]
++    fn distances_are_exact() {
++        let to: Vec<bool> = (0..40 * 30).map(|i| i == 12 * 40 + 7 || i == 25 * 40 + 33).collect();
++        for (i, d) in distance(&to, 40).iter().enumerate() {
++            let far = |x: f32, y: f32| ((i % 40) as f32 - x).hypot((i / 40) as f32 - y);
++            assert!((d - far(7.0, 12.0).min(far(33.0, 25.0))).abs() < 1e-3, "{i} {d}");
++        }
++    }
++}
+diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
+index a766bce..ac62580 100644
+--- a/crates/render/src/lib.rs
++++ b/crates/render/src/lib.rs
+@@ -16,6 +16,7 @@ pub mod color_match;
+ pub mod colorman;
+ pub mod effects;
+ mod exact;
++pub mod fine;
+ pub mod flow;
+ pub mod gpufx;
+ pub mod graphic_clip;
+@@ -388,7 +389,7 @@ fn adjustment_layer(project: &Project, seq: &Sequence, item: &TrackItem, t: Tick
+     let (op, bl) = opacity_blend(item, mt);
+     // Adjustment layer opacity (and opacity masks, in sequence pixels) weigh adjusted against original.
+     let mut weight = Image::filled(w, h, [op; 4]);
+-    mask::apply_opacity_masks(&mut weight, item, mt, opts.scale);
++    mask::apply_opacity_masks_as(&mut weight, Some(below), item, mt, opts.scale);
+     // Motion moves / scales the adjustment layer's frame: it only applies inside it.
+     if let Some(region) = adjustment_region(seq, item, project, mt, opts.scale, w, h) {
+         let cov: Vec<f32> = region.px.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+diff --git a/crates/render/src/mask.rs b/crates/render/src/mask.rs
+index 32acc85..155c327 100644
+--- a/crates/render/src/mask.rs
++++ b/crates/render/src/mask.rs
+@@ -185,6 +185,71 @@ pub fn scale_by(img: &mut Image, cov: &[f32]) {
+     });
+ }
+ 
++/// How far from the line of these masks fine edges are looked for, in working pixels: the largest
++/// of them. Zero leaves the coverage as it is drawn.
++fn fine_reach(masks: &[Mask], t: Tick, px_scale: f32) -> f32 {
++    let all = masks.iter().filter(|m| m.mode != MaskMode::None);
++    all.map(|m| m.fine.f64_at(t).clamp(0.0, 200.0) as f32 * px_scale).fold(0.0, f32::max)
++}
++
++/// The coverage of masks with fine edges, made from the shape they have together. Their opacity
++/// counts as a whole, and a feather beyond the two pixels of a plain cut softens the result.
++fn fine_coverage(picture: &Image, masks: &[Mask], t: Tick, px_scale: f32) -> Option<crate::fine::Fine> {
++    let reach = fine_reach(masks, t, px_scale);
++    if reach < 1.5 {
++        return None;
++    }
++    let mut flat = prepare(masks, t, px_scale);
++    let opacity = flat.iter().map(|m| m.opacity).fold(0.0, f32::max);
++    let feather = flat.iter().map(|m| m.feather).fold(0.0, f32::max);
++    for m in &mut flat {
++        (m.opacity, m.feather) = (1.0, 0.0);
++    }
++    let mut fine = crate::fine::refine(picture, &coverage(&flat, picture.w, picture.h)?, reach)?;
++    let soft = ((feather - 2.0 * px_scale) / 4.0).round().max(0.0) as usize;
++    if soft > 0 {
++        for _ in 0..2 {
++            fine.coverage = soften(&fine.coverage, picture.w, soft);
++        }
++    }
++    if opacity < 1.0 {
++        fine.coverage.par_iter_mut().for_each(|v| *v *= opacity);
++    }
++    Some(fine)
++}
++
++/// The mean of each pixel with those up to `r` away across, then down.
++fn soften(from: &[f32], w: usize, r: usize) -> Vec<f32> {
++    let row = |line: &[f32], out: &mut [f32]| {
++        let n = line.len();
++        let at = |i: isize| line[i.clamp(0, n as isize - 1) as usize];
++        let r = r as isize;
++        let mut sum: f32 = (-r..=r).map(at).sum();
++        for (i, o) in out.iter_mut().enumerate() {
++            *o = (sum / (2 * r + 1) as f32).clamp(0.0, 1.0);
++            sum += at(i as isize + r + 1) - at(i as isize - r);
++        }
++    };
++    let turned = |from: &[f32], w: usize| -> Vec<f32> {
++        let h = from.len() / w;
++        let mut out = vec![0.0; from.len()];
++        out.par_chunks_mut(h).enumerate().for_each(|(x, line)| {
++            let mut column = vec![0.0; h];
++            row_of(from, w, x, &mut column);
++            row(&column, line);
++        });
++        out
++    };
++    // Down, which leaves it on its side, and then the same again.
++    let down = turned(from, w);
++    turned(&down, from.len() / w)
++}
++fn row_of(from: &[f32], w: usize, x: usize, column: &mut [f32]) {
++    for (y, v) in column.iter_mut().enumerate() {
++        *v = from[y * w + x];
++    }
++}
++
+ /// Apply an effect limited to its masks (Premiere: a masked effect only applies inside the mask).
+ pub fn apply_effect(img: &mut Image, e: &EffectInstance, cx: &crate::effects::FxCtx) {
+     if !e.enabled || e.masks.is_empty() {
+@@ -195,6 +260,7 @@ pub fn apply_effect(img: &mut Image, e: &EffectInstance, cx: &crate::effects::Fx
+         crate::effects::apply(img, e, cx);
+         return;
+     };
++    let cov = fine_coverage(img, &e.masks, cx.t, cx.mask_scale).map_or(cov, |f| f.coverage);
+     let original = img.clone();
+     crate::effects::apply(img, e, cx);
+     mix(img, &original, &cov);
+@@ -202,7 +268,19 @@ pub fn apply_effect(img: &mut Image, e: &EffectInstance, cx: &crate::effects::Fx
+ 
+ /// Apply the masks of an item's Opacity effect to its layer (before Motion), if any.
+ pub fn apply_opacity_masks(img: &mut Image, item: &filmcraft_project::TrackItem, t: Tick, px_scale: f32) {
++    apply_opacity_masks_as(img, None, item, t, px_scale);
++}
++
++/// The same for an image that is only a weight: fine edges are then read from `picture`.
++pub fn apply_opacity_masks_as(img: &mut Image, picture: Option<&Image>, item: &filmcraft_project::TrackItem, t: Tick, px_scale: f32) {
+     let Some(op) = item.effect("opacity").filter(|e| e.enabled && !e.masks.is_empty()) else { return };
++    if let Some(fine) = fine_coverage(picture.unwrap_or(img), &op.masks, t, px_scale) {
++        match picture {
++            Some(_) => scale_by(img, &fine.coverage),
++            None => crate::fine::cut_out(img, &fine, &fine.coverage),
++        }
++        return;
++    }
+     if let Some(cov) = effect_coverage(&op.masks, t, px_scale, img.w, img.h) {
+         scale_by(img, &cov);
+     }

@@ -592,6 +592,7 @@ fn another(like: &Mask, group: &Group, hole: bool, size: (f64, f64)) -> Mask {
     mask.feather = like.feather.clone();
     mask.opacity = like.opacity.clone();
     mask.expansion = like.expansion.clone();
+    mask.fine = like.fine.clone();
     mask
 }
 

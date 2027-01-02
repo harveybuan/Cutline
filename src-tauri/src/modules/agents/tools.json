@@ -1152,6 +1152,12 @@
         "outside": {
           "type": "boolean",
           "description": "Mask everything but the object, for example to blur the background"
+        },
+        "fine": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "Fine edges: how many pixels of the clip from the outline hair, fur and gaps are looked for by their colour. Default 0, the plain outline. Try 20 to 60 for hair, when the object and its background have different colours, and check with look_at_edit."
         }
       },
       "required": [

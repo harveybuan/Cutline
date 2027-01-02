@@ -840,6 +840,7 @@ fn show(place: &mut TrackItem, item: ItemId, earlier: Tick) {
                 &mut m.feather,
                 &mut m.opacity,
                 &mut m.expansion,
+                &mut m.fine,
             ]
         });
         for param in effect.params.values_mut().chain(masks) {

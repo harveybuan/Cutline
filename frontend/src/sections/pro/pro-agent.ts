@@ -281,7 +281,7 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
       };
     }
     case 'mask_object': {
-      const { clip, time, use, outside } = args;
+      const { clip, time, use, outside, fine } = args;
       if (!Number.isInteger(clip)) throw Error('clip is required.');
       if (typeof time !== 'number' || !(time >= 0)) throw Error('time is required.');
       const request =
@@ -299,7 +299,7 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
       if (use === undefined) return { ...seen, changed: false };
       const { result } = await ask<{ result: { effect: number; mask: number; masks: number } }>(
         'object.mask',
-        { ...asked, use, outside: outside === true }
+        { ...asked, use, fine, outside: outside === true }
       );
       await refresh();
       const { effect, mask, masks } = result;

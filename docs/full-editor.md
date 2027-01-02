@@ -51,6 +51,12 @@ Choose the object mask tool above the monitor, or search for it with `⇧⌘P`, 
 
 The result is an ordinary mask with a few points. Move them by hand, or change its feather in **Masks**.
 
+**Fine edges** in **Masks** finds hair, fur and gaps the outline lacks. It says how many pixels from the outline to look, and 0, where it starts, is the outline alone. Try 20 to 60 for hair.
+
+- It tells the object from what is behind it by colour, so the two must differ. It takes what was behind a soft edge out of its colour when the object is cut out.
+- Hair before something of its own colour, glass and smoke stay as weak as the outline or get worse. Look at the picture, and go back to 0 where it does not help. A model made for this would do better, but would be another large download.
+- Every frame is worked out on its own, on the processor, which makes playing slower. Exports do the same.
+
 ### Following an object
 
 Turn on **Follow it** beside the uses, and the new mask follows its object through the whole clip. Or do it later in **Masks**: backward, both ways or forward from the playhead.
@@ -155,6 +161,7 @@ python3 engine/tests/formats.py <engine>   # writes and opens every export, inte
 python3 engine/tests/coverage.py <engine>  # applies and draws all 306 effects and transitions
 python3 engine/tests/looks.py <engine>     # the library of looks, saved grades and before and after
 python3 engine/tests/grades.py <engine>    # colours of the whole picture and of an object on one clip
+python3 engine/tests/fine.py <engine>      # fine edges of masks
 python3 engine/tests/grading.py <engine>   # graded pictures: how fast, and how close to the exact ones
 python3 engine/tests/object.py <engine>    # object masks with the real model on shots of the demo video
 (cd engine && cargo test --release)

@@ -14,6 +14,7 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 - **Attach a title** to an object that is followed, or keep the object in the middle of the picture.
 - **Crop zoom**: choose a person or thing, and the picture follows it in one step.
 - **Make shapes** of a logo, picture, title or video frame: layers that stay sharp at any size, or an SVG file.
+- **Fine edges** for masks: finds hair, fur and gaps near the outline by their colour. Off until you turn it up.
 - **Upscale** a video or picture to 2 or 4 times its size, with a small AI model on this Mac or by sharpening alone. Compare before and after first. Place, effects, masks and sound stay as they are, and the original comes back at any time. Agents can do it too, with `upscale_clip`.
 - **Rasterize** a clip with heavy effects to one film that plays smoothly, with its transparency, and **bring the editable version back** at any time.
 - **Agents can mask and follow objects** too, with the new tools `find_subjects`, `mask_object`, `track_object` and `attach_to_object`, and use the others as well with `vectorize`, `rasterize` and `restore_editable`.
