@@ -95,7 +95,7 @@ if part in ('', 'times'):
     try: e.run('clip.frameHold'); held = True
     except RuntimeError as why: held = False; print('     no frame hold here:', str(why)[:90])
     if held:
-        all = [i['clip'] for i in e.run('sequence.inspect')['video'][0]['items']]; last = all[-1]; was = number(1.5); larger(last, strength=0); ok('a held frame stays the one it was', number(1.5) == was and was is not None, (was, number(1.5)))
+        clips = [i['clip'] for i in e.run('sequence.inspect')['video'][0]['items']]; last = clips[-1]; was = number(1.5); larger(last, strength=0); ok('a held frame stays the one it was', number(1.5) == was and was is not None, (was, number(1.5)))
     # The beginning and the end of a file, where there is no second before and after.
     item, clip = new(file('count.mp4'), source=0, long=4); larger(clip, strength=0); ok('a whole file keeps all its frames', [number(t / FPS) for t in (0, 1, 60, 118, 119)] == [0, 1, 60, 118, 119] and probe(newest()).endswith(',120'))
     # Afterwards it can be cut, trimmed by up to a second, and brought back as it is then.
