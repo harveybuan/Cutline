@@ -45,6 +45,7 @@ All notable changes to Cutline are documented here. The format is based on [Keep
 ### Fixed
 
 - **History** goes back or forward several steps with one click again.
+- Videos in H.264 with full colour (4:4:4), as some screen recorders write them, show and export in the full editor when FFmpeg is installed. A file that cannot be read is no longer called missing, and one that is gone says so in Media.
 - A file that somebody puts where a clip is being rasterized to stays, and the film gets another name.
 - An import or another long job no longer stops halfway while the window is hidden or the display sleeps. This needs macOS 14 or later.
 - Importing shows nothing while you choose a file, and then what it is doing and how far it really is, instead of 80 % at once. It can be cancelled at any time, and a video whose picture cannot be read is refused.

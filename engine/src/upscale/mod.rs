@@ -82,6 +82,8 @@ struct Subject {
     media: MediaClip,
     /// It knows afterwards whether something else had to be shown for a frame.
     sources: Arc<filmcraft_engine::media_pool::PoolProvider>,
+    /// What `chroma::lost` was before.
+    lost: usize,
     source: SharedSource,
     /// What the project takes for the size of the picture.
     size: (u32, u32),
@@ -133,6 +135,7 @@ impl Subject {
             item: item.clone(),
             media: media.clone(),
             sources,
+            lost: crate::chroma::lost(),
             source,
             size,
             still: kind == MediaKind::Still,
@@ -166,7 +169,7 @@ impl Subject {
     }
     /// FilmCraft shows a card for frames it cannot read, which must not become a part of a film.
     fn sound(&self) -> Result<(), String> {
-        if self.sources.offline_used().is_empty() {
+        if self.sources.offline_used().is_empty() && crate::chroma::lost() == self.lost {
             return Ok(());
         }
         Err("A part of this file cannot be read.".into())

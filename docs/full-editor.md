@@ -27,7 +27,7 @@ Click **Full editor** in the top bar. The first time, your simple edit is rebuil
 
 Every command is in the menus or in the search (`⇧⌘P`), and nearly all can have a key of your choice, the tools and playback included. Those that first need a choice, such as which effect, cannot, and undo, redo, copy, cut, paste and the search keep theirs. Choose what is in each area in the layout menu at the right, under **Panels**. Agents have the editing commands among them, but no files of yours, no microphone and no upload, see [`agent-tools.md`](agent-tools.md#full-editor).
 
-The full editor reads and writes video by itself and does not need FFmpeg. The graphics chip draws the edit (Metal), and the processor does what it cannot. Pictures that were drawn are kept, up to the room set under **Settings → Memory**. A file that is on screen twice, as in a dissolve between two parts of one recording, is read by a decoder for each place, the next clip is opened before its cut, and the small pictures on the timeline have a reader of their own, so none of them holds up playback.
+The full editor reads and writes video by itself. It needs FFmpeg only for H.264 with full colour (4:4:4), as some screen recorders write it; without FFmpeg such a file is marked as one that cannot be read. H.264 with RGB colours cannot be read yet. The graphics chip draws the edit (Metal), and the processor does what it cannot. Pictures that were drawn are kept, up to the room set under **Settings → Memory**. A file that is on screen twice, as in a dissolve between two parts of one recording, is read by a decoder for each place, the next clip is opened before its cut, and the small pictures on the timeline have a reader of their own, so none of them holds up playback.
 
 ## YouTube
 
@@ -150,6 +150,7 @@ Most translations were made with AI, and few were read by a native speaker, so c
 source scripts/env.sh
 bash scripts/engine.sh                  # builds the engine and prints its path
 python3 engine/tests/check.py <engine>     # exports, YouTube rules, crash, packing
+python3 engine/tests/chroma.py <engine>    # H.264 with full colour, in any order, damaged and missing
 python3 engine/tests/formats.py <engine>   # writes and opens every export, interchange and caption format
 python3 engine/tests/coverage.py <engine>  # applies and draws all 306 effects and transitions
 python3 engine/tests/looks.py <engine>     # the library of looks, saved grades and before and after

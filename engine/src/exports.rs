@@ -4,6 +4,7 @@ use filmcraft_engine::Session;
 use filmcraft_engine::export_tools::expand_home;
 use filmcraft_media::MediaKind;
 use filmcraft_project::{ItemId, ItemKind, MediaRef};
+use filmcraft_render::offline::OfflineReason;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::os::unix::fs::MetadataExt;
@@ -25,6 +26,7 @@ const RESERVED: [(&str, &str); 9] = [
     ("audio.voiceover.sync", "Use the record button."),
     ("audio.voiceover.stop", "Use the record button."),
 ];
+const WENT: &str = "A file went missing while this was exported. Find it and export again.";
 /// Commands that write what the sequence looks or sounds like to a file.
 const RENDERS: [&str; 9] = [
     "file.exportFrame",
@@ -70,6 +72,8 @@ struct Staged {
     target: PathBuf,
     /// The file of that name the user agreed to replace.
     agreed: Option<Mark>,
+    /// What `chroma::lost` was before.
+    lost: usize,
 }
 /// Which file it is and when it was written.
 pub type Mark = (u64, u64, i64, i64);
@@ -307,6 +311,7 @@ pub fn complete(s: &Session, roots: &[ItemId]) -> Result<(), String> {
         item.is_some_and(|m| m.offline) || crate::youtube::is_one(s, *id)
     };
     let all = used(s, roots, true).into_iter().filter(without);
+    let mut unreadable = vec![];
     let mut names: Vec<&str> = used(s, roots, false)
         .into_iter()
         .chain(all)
@@ -316,20 +321,48 @@ pub fn complete(s: &Session, roots: &[ItemId]) -> Result<(), String> {
             // A file that went away since the project was opened is not known to be missing yet.
             let away =
                 matches!(&media.media, MediaRef::File { path } if !Path::new(path).is_file());
-            let gone = media.offline || away || s.media.offline_status(id).is_some();
+            let status = s.media.offline_status(id);
+            // It is there, and another file is not what it needs.
+            if let Some(why) = &status
+                && why.reason == OfflineReason::Unreadable
+                && !media.offline
+                && !away
+            {
+                unreadable.push(cannot_read(&item.name, &why.error));
+                return None;
+            }
+            let gone = media.offline || away || status.is_some();
             gone.then_some(item.name.as_str())
         })
         .collect();
     names.sort_unstable();
     names.dedup();
-    if names.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
+    if !names.is_empty() {
+        return Err(format!(
             "These still need your own file: {}.",
             names.join(", ")
-        ))
+        ));
     }
+    unreadable.sort_unstable();
+    unreadable.dedup();
+    if unreadable.is_empty() {
+        Ok(())
+    } else {
+        Err(unreadable.join(" "))
+    }
+}
+fn cannot_read(name: &str, why: &str) -> String {
+    format!("Cutline cannot read the picture of {name}, though the file is there: {why}.")
+}
+/// Why a file made from these would show a placeholder somewhere.
+pub fn gap(offline: &Value, gone: &str) -> Option<String> {
+    let list = offline.as_array()?;
+    let first = list.first()?;
+    if list.iter().any(|m| m["status"] != "unreadable") {
+        return Some(gone.into());
+    }
+    let text = |key: &str| first[key].as_str().unwrap_or_default();
+    Some(cannot_read(text("name"), text("error")))
 }
 /// What a command is about to write. It takes its sequence from `own` and ignores any other name,
 /// so only that one, or the source monitor, stands in for the open sequence. Whatever else is named
@@ -430,6 +463,7 @@ impl Exports {
                     folder,
                     target,
                     agreed,
+                    lost: crate::chroma::lost(),
                 });
                 Ok(json!({"id": id}))
             }
@@ -455,19 +489,21 @@ impl Exports {
                     (
                         i["status"].as_str().unwrap_or("").to_lowercase(),
                         i["error"].as_str().map(str::to_owned),
-                        i["offlineMedia"].as_array().is_some_and(|l| !l.is_empty()),
+                        gap(&i["offlineMedia"], WENT),
                     )
                 })
         };
         let mut events = vec![];
         self.0.retain(|e| {
             let event = match status(e.id) {
-                Some((state, _, gaps)) if state == "done" => {
+                Some((state, _, gap)) if state == "done" => {
                     // Files can have been imported while the export ran.
                     let done = if is_original(s, &e.target) {
                         Err(ORIGINAL.into())
-                    } else if gaps {
-                        Err("A file went missing while this was exported. Find it and export again.".into())
+                    } else if crate::chroma::lost() != e.lost {
+                        Err(crate::chroma::DAMAGED.into())
+                    } else if let Some(why) = gap {
+                        Err(why)
                     } else {
                         deliver(&e.folder, &e.target, e.agreed)
                     };
