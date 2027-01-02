@@ -7,8 +7,11 @@ import LinearProgress from '@mui/material/LinearProgress';
 
 import { PauseJob } from './pro-job-pause';
 import { clean } from './pro-commands';
+import { jumper } from './pro-history-model';
 import { Group, useJobs, perform, useQuery } from './pro-fields';
 import { Tool, PanelBar } from '../editor/editor-controls';
+
+const jump = jumper(perform);
 
 export function HistoryPanel() {
   const history = useQuery<{ undo: string[]; redo: string[] }>('history.list');
@@ -16,10 +19,6 @@ export function HistoryPanel() {
   const undo = history?.undo ?? [];
   // The engine lists the next step to redo last.
   const redo = [...(history?.redo ?? [])].reverse();
-  const jump = async (command: string, steps: number) => {
-    // One by one: a group is an undo step of its own, so nothing in it can undo.
-    for (let i = 0; i < steps; i += 1) if ((await perform(command)) === undefined) return;
-  };
   const row = (name: string, key: string, current: boolean, faded: boolean, go: () => void) => (
     <ButtonBase
       key={key}
