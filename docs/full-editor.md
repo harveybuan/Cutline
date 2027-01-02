@@ -113,7 +113,7 @@ Open **Look library** in the Colour panel. Every look is shown on the picture un
 - **Looks** are for the finished picture, **Cameras** turn log footage into a normal picture first. Searching finds both, and a look is used as what the switch above says.
 - Cutline finds the LUTs of Premiere Pro, Final Cut Pro and DaVinci Resolve in their usual folders, when those are on this Mac. Add any other folder with the button beside the switch. The files stay where they are, and they belong to the people who made them. A look you use is kept in the project, so the edit also works without the file.
 - Twelve looks are Cutline's own. They are formulas in `engine/src/looks/own.rs`.
-- **Save this grade** keeps all colour work of a clip under a name, with its LUTs, for every project. Masks and keyframes are not part of it.
+- **Save this grade** keeps all colour work of a clip under a name, with its LUTs, for every project. Masks and keyframes are not part of it. A clip that has a camera conversion already keeps its own; the grade brings everything else.
 - Footage that is grey and flat, as cameras record it in log, gets a hint to choose a camera first. Files that say what they are need none: they are converted by themselves.
 - **Comparison → Before and after the grade** in the monitor's menu splits the picture. Drag the line; it also works while playing.
 - Resolve's `.dctl` files are programs, not tables, and cannot be read. Nor can `.look` files with a mask.
