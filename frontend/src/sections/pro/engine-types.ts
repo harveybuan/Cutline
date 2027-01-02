@@ -16,6 +16,8 @@ export type State = {
   path: string | null;
   /** The microphone is being recorded. */
   recording: boolean;
+  /** Files that turned out not to be readable once their picture was asked for. */
+  unreadable?: number;
 };
 export type Command = {
   id: string;

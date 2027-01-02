@@ -331,17 +331,24 @@ impl Work {
         let settings = self.settings();
         let film =
             || filmcraft_export::export(&self.alone, self.view.sequence, &settings, &sources, job);
+        let items = shown(&self.alone, self.item.item);
+        let media = items.iter().filter_map(|i| i.as_media()).map(|m| &m.media);
+        let watch = crate::chroma::Watch::new(media, false);
         let done = filmcraft_export::on_own_threads(0, film);
         let stopped = job.cancel.load(Ordering::Relaxed);
         match done {
             _ if stopped => Err(STOPPED.into()),
-            Ok(_) if !sources.offline_used().is_empty() => {
-                Err("A file of this clip went missing meanwhile. Nothing was replaced.".into())
-            }
-            Ok(report) => self.to.finish().map(|()| Report {
-                path: self.to.path().to_string_lossy().into_owned(),
-                ..report
-            }),
+            Ok(_) if watch.damaged() => Err(crate::chroma::DAMAGED.into()),
+            Ok(report) => match crate::exports::gap(
+                &serde_json::json!(sources.offline_used()),
+                "A file of this clip went missing meanwhile. Nothing was replaced.",
+            ) {
+                Some(why) => Err(why),
+                None => self.to.finish().map(|()| Report {
+                    path: self.to.path().to_string_lossy().into_owned(),
+                    ..report
+                }),
+            },
             Err(e) => Err(format!("The film could not be made: {e}")),
         }
     }

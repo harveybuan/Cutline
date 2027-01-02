@@ -27,6 +27,8 @@ filmcraft-gpu = { path = "filmcraft/crates/gpu" }
 filmcraft-platform = { path = "filmcraft/crates/platform" }
 filmcraft-audio-dsp = { path = "filmcraft/crates/audio-dsp" }
 filmcraft-media = { path = "filmcraft/crates/media" }
+filmcraft-codecs = { path = "filmcraft/crates/codecs" }
+filmcraft-isobmff = { path = "filmcraft/crates/isobmff" }
 filmcraft-frame = { path = "filmcraft/crates/frame" }
 # The same speech library the engine uses, to write down sound that belongs to no project.
 craft-asr = { git = "https://github.com/storytold/craft-libs", rev = "52b9746cbc2f5e2952f63bedda247643cd0614fa", features = ["candle"] }

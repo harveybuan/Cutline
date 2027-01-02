@@ -45,7 +45,7 @@ export function Bin() {
   const { state, project } = useEngine();
   const videos = useVideos();
   const [linking, setLinking] = useState<Video>();
-  const status = useQuery<Status[]>('media.status') ?? [];
+  const status = useQuery<Status[]>('media.status', {}, state?.unreadable) ?? [];
   const prefs = useQuery<{ values: { media?: { enableProxies?: boolean } } }>('prefs.get');
   const [search, setSearch] = useState('');
   const [looked, setLooked] = useState(0);
@@ -404,7 +404,8 @@ export function Bin() {
                 cell={(column) => cell(entry, column)}
                 scrub={panel?.hoverScrub ?? true}
                 selected={selected.includes(id)}
-                offline={info?.status === 'offline'}
+                offline={info?.status === 'offline' || info?.status === 'missing'}
+                unreadable={info?.status === 'unreadable'}
                 onYouTube={videos.some((v) => v.item === entry.item)}
                 proxy={Boolean(info?.proxy)}
                 renaming={renaming === id}

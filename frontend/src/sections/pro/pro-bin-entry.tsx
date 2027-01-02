@@ -58,6 +58,7 @@ export function BinEntryRow({
   scrub,
   selected,
   offline,
+  unreadable,
   onYouTube,
   proxy,
   renaming,
@@ -77,6 +78,8 @@ export function BinEntryRow({
   scrub: boolean;
   selected: boolean;
   offline: boolean;
+  /** The file is there, but its picture cannot be shown. */
+  unreadable: boolean;
   onYouTube: boolean;
   proxy: boolean;
   renaming: boolean;
@@ -150,7 +153,7 @@ export function BinEntryRow({
               noWrap
               component="div"
               variant="caption"
-              color={offline && !onYouTube ? 'error' : 'text.secondary'}
+              color={(offline && !onYouTube) || unreadable ? 'error' : 'text.secondary'}
               // The buttons of a card lie at the end of this line.
               sx={{ pr: grid ? (offline ? '50px' : '20px') : 0 }}
             >
@@ -158,11 +161,13 @@ export function BinEntryRow({
                 ? onYouTube
                   ? 'Plays from YouTube'
                   : 'File missing'
-                : entry.children
-                  ? `${entry.children.length} items`
-                  : entry.type === 'Graphic'
-                    ? 'Title'
-                    : `${formatTime(seconds(entry.duration))}${proxy ? ' · proxy' : ''}`}
+                : unreadable
+                  ? 'Cannot be read'
+                  : entry.children
+                    ? `${entry.children.length} items`
+                    : entry.type === 'Graphic'
+                      ? 'Title'
+                      : `${formatTime(seconds(entry.duration))}${proxy ? ' · proxy' : ''}`}
             </Typography>
           </Box>
           {mode === 'list' &&

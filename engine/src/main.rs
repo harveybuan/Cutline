@@ -2,6 +2,7 @@
 //! pipe: run a command, draw a frame, play. The crates named in Cargo.toml do the editing, drawing,
 //! mixing and encoding. This program never opens a network port, and it ends when Cutline does.
 mod adopt;
+mod chroma;
 mod exports;
 mod kept;
 mod kept_clip;
@@ -157,6 +158,7 @@ fn main() {
         return;
     }
     filmcraft_platform::register();
+    chroma::register();
     filmcraft_export::register_frame_renderer(|| {
         Some(Box::new(Gpu(filmcraft_gpu::ExportRenderer::new()?)))
     });
@@ -368,6 +370,7 @@ fn background(
                 s.state.selection.clone(),
                 s.state.project_selection.clone(),
                 s.state.source_item,
+                unreadable(&s),
             ));
             if now != last {
                 last = now;
@@ -389,6 +392,14 @@ fn tell(session: &mut Session) {
 fn length(s: &Session) -> Tick {
     s.active_sequence().map_or(Tick::ZERO, |q| q.duration())
 }
+/// Files that turned out not to be readable, which is only known once a picture was asked for.
+fn unreadable(s: &Session) -> usize {
+    let bad = |id: &filmcraft_project::ItemId| {
+        let why = s.media.offline_status(*id);
+        why.is_some_and(|w| w.reason == filmcraft_render::offline::OfflineReason::Unreadable)
+    };
+    s.project.items.keys().filter(|id| bad(id)).count()
+}
 fn summary(s: &Session) -> Value {
     json!({
         "revision": s.render_revision(),
@@ -399,6 +410,7 @@ fn summary(s: &Session) -> Value {
         "duration": length(s).seconds(),
         "path": s.path,
         "recording": s.voiceover.recording(),
+        "unreadable": unreadable(s),
     })
 }
 /// Requests that cannot change what a moment of the edit looks like.
