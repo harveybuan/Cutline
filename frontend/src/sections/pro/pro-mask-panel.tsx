@@ -28,6 +28,8 @@ export type Mask = {
   feather: number;
   opacity: number;
   expansion: number;
+  /** How far from the line the edge is looked for in the picture. 0 is the line itself. */
+  fine: number;
   path: Path;
   pathKeyframes?: number[];
 };
@@ -355,6 +357,42 @@ function Settings({
   );
 }
 
+/** One for all pieces and holes of an object, because the edge is that of their joined shape. */
+function FineEdges({ clip, masks, name }: { clip: number; masks: Mask[]; name: string }) {
+  return (
+    <Box sx={{ px: 2, pb: 1.5 }}>
+      <Typography variant="caption" color="text.secondary">
+        Fine edges
+      </Typography>
+      <Range
+        label={`${name} Fine edges`}
+        value={Math.max(...masks.map((m) => m.fine))}
+        min={0}
+        max={100}
+        step={1}
+        unit="px"
+        hard={{ min: 0, max: 200 }}
+        onSet={async (value, gesture) => {
+          const steps = masks.map(({ effect, mask }) => ({ clip, effect, mask, fine: value }));
+          const merge = { merge: 'panel:fine', ...gesture };
+          let done: unknown;
+          for (const [i, step] of steps.entries())
+            done = await run('masks.set', {
+              ...step,
+              ...merge,
+              begin: !i && (gesture?.begin ?? true),
+            });
+          return done;
+        }}
+      />
+      <Typography variant="caption" color="text.secondary">
+        Finds hair and gaps near the line by their colour. Works best when the object and what is
+        behind it have different colours.
+      </Typography>
+    </Box>
+  );
+}
+
 function ClipMasks({ clip }: { clip: number }) {
   const masks = useMasks(clip, 0);
   const effects = useEffects();
@@ -377,6 +415,7 @@ function ClipMasks({ clip }: { clip: number }) {
             busy={tracking.length > 0}
             owner={owner(object.masks[0])}
           />
+          <FineEdges clip={clip} masks={object.masks} name={object.name} />
           {object.masks.map((mask) => (
             <Settings
               key={mask.mask}

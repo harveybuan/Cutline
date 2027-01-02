@@ -27,7 +27,7 @@ Click **Full editor** in the top bar. The first time, your simple edit is rebuil
 
 Every command is in the menus or in the search (`⇧⌘P`), and nearly all can have a key of your choice, the tools and playback included. Those that first need a choice, such as which effect, cannot, and undo, redo, copy, cut, paste and the search keep theirs. Choose what is in each area in the layout menu at the right, under **Panels**. Agents have the editing commands among them, but no files of yours, no microphone and no upload, see [`agent-tools.md`](agent-tools.md#full-editor).
 
-The full editor reads and writes video by itself and does not need FFmpeg. The graphics chip draws the edit (Metal), and the processor does what it cannot. Pictures that were drawn are kept, up to the room set under **Settings → Memory**. A file that is on screen twice, as in a dissolve between two parts of one recording, is read by a decoder for each place, the next clip is opened before its cut, and the small pictures on the timeline have a reader of their own, so none of them holds up playback.
+The full editor reads and writes video by itself. It needs FFmpeg only for H.264 with full colour (4:4:4), as some screen recorders write it; without FFmpeg such a file is marked as one that cannot be read. H.264 with RGB colours cannot be read yet. The graphics chip draws the edit (Metal), and the processor does what it cannot. Pictures that were drawn are kept, up to the room set under **Settings → Memory**. A file that is on screen twice, as in a dissolve between two parts of one recording, is read by a decoder for each place, the next clip is opened before its cut, and the small pictures on the timeline have a reader of their own, so none of them holds up playback.
 
 ## YouTube
 
@@ -50,6 +50,12 @@ Choose the object mask tool above the monitor, or search for it with `⇧⌘P`, 
 - Then say what the mask is for: **Cut out**, **Blur**, **Pixelate**, **Colour**, or **On an effect…** the clip has already. With **Everything else** the mask is for the rest of the picture, such as a background to blur. Nothing changes before that, and one undo takes all of it back.
 
 The result is an ordinary mask with a few points. Move them by hand, or change its feather in **Masks**.
+
+**Fine edges** in **Masks** finds hair, fur and gaps the outline lacks. It says how many pixels from the outline to look, and 0, where it starts, is the outline alone. Try 20 to 60 for hair.
+
+- It tells the object from what is behind it by colour, so the two must differ. It takes what was behind a soft edge out of its colour when the object is cut out.
+- Hair before something of its own colour, glass and smoke stay as weak as the outline or get worse. Look at the picture, and go back to 0 where it does not help. A model made for this would do better, but would be another large download.
+- Every frame is worked out on its own, on the processor, which makes playing slower. Exports do the same.
 
 ### Following an object
 
@@ -113,7 +119,8 @@ Open **Look library** in the Colour panel. Every look is shown on the picture un
 - **Looks** are for the finished picture, **Cameras** turn log footage into a normal picture first. Searching finds both, and a look is used as what the switch above says.
 - Cutline finds the LUTs of Premiere Pro, Final Cut Pro and DaVinci Resolve in their usual folders, when those are on this Mac. Add any other folder with the button beside the switch. The files stay where they are, and they belong to the people who made them. A look you use is kept in the project, so the edit also works without the file.
 - Twelve looks are Cutline's own. They are formulas in `engine/src/looks/own.rs`.
-- **Save this grade** keeps all colour work of a clip under a name, with its LUTs, for every project. Masks and keyframes are not part of it.
+- When an object of the clip has colours of its own, **Colours for** chooses whether the panel works on them or on the **Whole picture**. The object's go on top. A camera conversion always belongs to the whole picture.
+- **Save this grade** keeps all colour work of a clip under a name, with its LUTs, for every project. Masks and keyframes are not part of it. A clip that has a camera conversion already keeps its own; the grade brings everything else.
 - Footage that is grey and flat, as cameras record it in log, gets a hint to choose a camera first. Files that say what they are need none: they are converted by themselves.
 - **Comparison → Before and after the grade** in the monitor's menu splits the picture. Drag the line; it also works while playing.
 - Resolve's `.dctl` files are programs, not tables, and cannot be read. Nor can `.look` files with a mask.
@@ -150,9 +157,12 @@ Most translations were made with AI, and few were read by a native speaker, so c
 source scripts/env.sh
 bash scripts/engine.sh                  # builds the engine and prints its path
 python3 engine/tests/check.py <engine>     # exports, YouTube rules, crash, packing
+python3 engine/tests/chroma.py <engine>    # H.264 with full colour, in any order, damaged and missing
 python3 engine/tests/formats.py <engine>   # writes and opens every export, interchange and caption format
 python3 engine/tests/coverage.py <engine>  # applies and draws all 306 effects and transitions
 python3 engine/tests/looks.py <engine>     # the library of looks, saved grades and before and after
+python3 engine/tests/grades.py <engine>    # colours of the whole picture and of an object on one clip
+python3 engine/tests/fine.py <engine>      # fine edges of masks
 python3 engine/tests/grading.py <engine>   # graded pictures: how fast, and how close to the exact ones
 python3 engine/tests/object.py <engine>    # object masks with the real model on shots of the demo video
 (cd engine && cargo test --release)

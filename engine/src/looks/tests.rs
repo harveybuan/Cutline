@@ -134,8 +134,8 @@ fn a_table_is_kept_once_and_outlives_its_file() {
     let ready = look.ready().unwrap();
     std::fs::remove_file(file).unwrap();
     let mut p = Project::new("t");
-    let e = with_look(&fresh(), &ready, Slot::Look, &mut p);
-    let again = with_look(&e, &ready, Slot::Camera, &mut p);
+    let e = with_look(&fresh(), &ready, Slot::Look, false, &mut p);
+    let again = with_look(&e, &ready, Slot::Camera, false, &mut p);
     assert_eq!(p.luts.len(), 1);
     assert_eq!(again.params["input_lut"].value, e.params["look_lut"].value);
     let mut image = Image::new(1, 1);
@@ -169,6 +169,7 @@ fn a_grade_takes_its_tables_to_another_project_and_leaves_masks() {
         &onto,
         &Ready::Grade(grade::read(&file).unwrap()),
         Slot::Look,
+        false,
         &mut to,
     );
     assert_eq!(e.masks.len(), 1);

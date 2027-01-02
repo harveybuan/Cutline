@@ -19,6 +19,7 @@ import { Icon } from 'src/ui/icon';
 import { chosen } from './pro-values';
 import { Tool } from '../editor/editor-controls';
 import { CurveEditor } from './pro-curve';
+import { gradesOf } from './pro-looks-model';
 import { Looks as Library } from './pro-looks';
 import { setViewer, useViewer } from './pro-viewer';
 import { ticks } from './engine-types';
@@ -166,8 +167,12 @@ function Grade({ clip, clips }: { clip: number; clips: number[] }) {
   const effects = useEffects();
   const info = effects.find((e) => e.id === 'lumetri');
   const ready = detail?.clip.id === clip ? detail : undefined;
+  const grades = gradesOf(ready?.clip.effects ?? []);
+  const [picked, setPicked] = useState<number>();
   // The last one: an object gets colours of its own after the conversion of the whole picture.
-  const index = ready?.clip.effects.findLastIndex((e) => e.effect === 'lumetri') ?? -1;
+  const grade = grades.find((g) => g.index === picked) ?? grades.at(-1);
+  const index = grade?.index ?? -1;
+  const object = !!grade?.object;
   const [luts, setLuts] = useState<Lut[]>([]);
   const [looks, setLooks] = useState<Look[]>([]);
   const [showLooks, setShowLooks] = useState(false);
@@ -228,16 +233,21 @@ function Grade({ clip, clips }: { clip: number; clips: number[] }) {
       <ParamControl info={p} value={value(p.id)} onSet={set(p.id)} />
     </Labelled>
   );
+  /** On the grade that is shown. A camera's table goes on the whole picture, wherever that is. */
+  const putLut = async (command: 'lumetri.setInputLut' | 'lumetri.setLook', lut: string) => {
+    if (command === 'lumetri.setLook' && index >= 0) return set('look_lut')(lut);
+    return run(command, { clip, lut });
+  };
   const look = (name: string) => run('lumetri.applyPreset', { name, clips: [clip] });
   const load = async (command: 'lumetri.setInputLut' | 'lumetri.setLook') => {
     const [path] = await pickFiles(['cube', '3dl']);
     if (!path) return;
     const lut = await run<{ ref: string }>('lut.import', { path });
-    if (lut) await run(command, { clip, lut: lut.ref });
+    if (lut) await putLut(command, lut.ref);
   };
   const removeLut = async (id: string, command: 'lumetri.setInputLut' | 'lumetri.setLook') => {
     // Take it off the clip first, so the clip does not point at a file that is gone.
-    await run(command, { clip, lut: '' });
+    await putLut(command, '');
     // Other clips may share it. Then it stays, and nobody has to be told.
     await query('lut.remove', { id }).catch(() => {});
     await refresh();
@@ -326,6 +336,8 @@ function Grade({ clip, clips }: { clip: number; clips: number[] }) {
         </Stack>
       );
     return params.map((p) => {
+      // A camera's conversion is for the whole picture, never for the object alone.
+      if (p.id === 'input_lut' && object && !text(p.id)) return null;
       if (p.id === 'input_lut')
         return (
           <LutPick
@@ -333,7 +345,7 @@ function Grade({ clip, clips }: { clip: number; clips: number[] }) {
             label="Input LUT"
             value={text(p.id)}
             luts={luts.filter((l) => l.input || l.ref.startsWith('lib:'))}
-            onPick={(lut) => void run('lumetri.setInputLut', { clip, lut })}
+            onPick={(lut) => void putLut('lumetri.setInputLut', lut)}
             onImport={() => void load('lumetri.setInputLut')}
             onRemove={(lut) => void removeLut(lut, 'lumetri.setInputLut')}
           />
@@ -345,7 +357,7 @@ function Grade({ clip, clips }: { clip: number; clips: number[] }) {
             label="Look LUT"
             value={text(p.id)}
             luts={luts.filter((l) => !l.input)}
-            onPick={(lut) => void run('lumetri.setLook', { clip, lut })}
+            onPick={(lut) => void putLut('lumetri.setLook', lut)}
             onImport={() => void load('lumetri.setLook')}
             onRemove={(lut) => void removeLut(lut, 'lumetri.setLook')}
           />
@@ -376,32 +388,48 @@ function Grade({ clip, clips }: { clip: number; clips: number[] }) {
           onClick={() => void run('effects.reset', { clip, index })}
         />
       </Stack>
-      <Box sx={{ px: 2, pb: 1 }}>
-        <Labelled label="Ready-made looks">
-          <Pick
-            label="Ready-made looks"
-            value=""
-            options={[
-              ['', 'Choose a look…'],
-              ...looks.map((l) => [l.name, `${l.folder}: ${l.name}`] as const),
-            ]}
-            onPick={(name) => name && void look(name)}
-          />
-        </Labelled>
-        <Button
-          size="small"
-          color="inherit"
-          aria-expanded={showLooks}
-          onClick={() => setShowLooks(!showLooks)}
-          sx={{ mx: -0.5, alignSelf: 'flex-start' }}
-        >
-          {showLooks ? 'Hide the pictures' : 'Show pictures of the looks'}
-        </Button>
-        {showLooks && <Looks looks={looks} onPick={(name) => void look(name)} />}
-      </Box>
+      {grades.length > 1 && (
+        <Box sx={{ px: 2, pb: 1 }}>
+          <Labelled label="Colours for">
+            <Pick
+              label="Colours for"
+              value={index}
+              options={grades.map((g) => [g.index, g.label] as const)}
+              onPick={(next) => setPicked(Number(next))}
+            />
+          </Labelled>
+        </Box>
+      )}
+      {!object && (
+        <Box sx={{ px: 2, pb: 1 }}>
+          <Labelled label="Ready-made looks">
+            <Pick
+              label="Ready-made looks"
+              value=""
+              options={[
+                ['', 'Choose a look…'],
+                ...looks.map((l) => [l.name, `${l.folder}: ${l.name}`] as const),
+              ]}
+              onPick={(name) => name && void look(name)}
+            />
+          </Labelled>
+          <Button
+            size="small"
+            color="inherit"
+            aria-expanded={showLooks}
+            onClick={() => setShowLooks(!showLooks)}
+            sx={{ mx: -0.5, alignSelf: 'flex-start' }}
+          >
+            {showLooks ? 'Hide the pictures' : 'Show pictures of the looks'}
+          </Button>
+          {showLooks && <Looks looks={looks} onPick={(name) => void look(name)} />}
+        </Box>
+      )}
       <Library
         clip={clip}
-        clips={clips}
+        // Only this clip has the object.
+        clips={object ? [clip] : [clip, ...clips.filter((c) => c !== clip)]}
+        effect={index >= 0 ? index : undefined}
         graded={index >= 0}
         strength={text('look_lut') ? strength : undefined}
         onStrength={set('look_intensity')}
@@ -413,40 +441,46 @@ function Grade({ clip, clips }: { clip: number; clips: number[] }) {
             key={id}
             title={titles[id] ?? id}
             on={!!on && 'Bool' in on && on.Bool}
-            onSwitch={(next) => void run('lumetri.setSection', { clip, section: id, on: next })}
+            onSwitch={(next) =>
+              void (index >= 0
+                ? set(`${id}_on`)(next)
+                : run('lumetri.setSection', { clip, section: id, on: next }))
+            }
           >
             {body(id, params)}
           </Section>
         );
       })}
-      <Stack spacing={1} sx={{ p: 2, borderTop: 1, borderColor: 'divider' }}>
-        <Typography variant="subtitle2" sx={{ fontSize: 12.5 }}>
-          Colour match
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          Put the playhead on the shot to copy and mark it. Then go back to this clip and match.
-        </Typography>
-        <Stack direction="row" spacing={1}>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => setReference(ticks(readPlayhead()))}
-          >
-            {reference === undefined ? 'Mark reference' : 'Mark again'}
-          </Button>
-          <Button
-            size="small"
-            variant="contained"
-            disabled={reference === undefined}
-            onClick={() => void run('lumetri.applyMatch', { clip, referenceTime: reference })}
-          >
-            Match colour
+      {!object && (
+        <Stack spacing={1} sx={{ p: 2, borderTop: 1, borderColor: 'divider' }}>
+          <Typography variant="subtitle2" sx={{ fontSize: 12.5 }}>
+            Colour match
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            Put the playhead on the shot to copy and mark it. Then go back to this clip and match.
+          </Typography>
+          <Stack direction="row" spacing={1}>
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => setReference(ticks(readPlayhead()))}
+            >
+              {reference === undefined ? 'Mark reference' : 'Mark again'}
+            </Button>
+            <Button
+              size="small"
+              variant="contained"
+              disabled={reference === undefined}
+              onClick={() => void run('lumetri.applyMatch', { clip, referenceTime: reference })}
+            >
+              Match colour
+            </Button>
+          </Stack>
+          <Button size="small" variant="outlined" disabled={index < 0} onClick={exportCube}>
+            Export .cube file
           </Button>
         </Stack>
-        <Button size="small" variant="outlined" disabled={index < 0} onClick={exportCube}>
-          Export .cube file
-        </Button>
-      </Stack>
+      )}
     </>
   );
 }

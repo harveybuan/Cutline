@@ -107,6 +107,7 @@ function Cell({
 export function Looks({
   clip,
   clips,
+  effect,
   graded,
   strength,
   onStrength,
@@ -115,6 +116,8 @@ export function Looks({
   clip: number;
   /** Every clip a look goes on. */
   clips: number[];
+  /** The grade of the first clip that is shown, by its number among the effects. */
+  effect?: number;
   /** There is colour work to save. */
   graded: boolean;
   /** Of the look in use. Undefined without one. */
@@ -169,6 +172,7 @@ export function Looks({
     setSheet(undefined);
     ask<LookSheet>('library.pictures', {
       clip,
+      effect,
       slot,
       width: WIDTH,
       columns: COLUMNS,
@@ -180,12 +184,13 @@ export function Looks({
     return () => {
       here = false;
     };
-  }, [open, ids, clip, slot, turn]);
+  }, [open, ids, clip, slot, turn, effect]);
 
   const use = (look: LookEntry) =>
     void change('library.apply', {
       id: look.id,
       clips,
+      effect,
       ...(look.kind !== 'grade' && { slot }),
     });
   const first =
@@ -389,7 +394,7 @@ export function Looks({
                 if (e.key !== 'Escape' && (e.key !== 'Enter' || !name)) return;
                 e.stopPropagation();
                 if (e.key === 'Enter')
-                  void library_('grade.save', { clip, name, seconds: readPlayhead() });
+                  void library_('grade.save', { clip, effect, name, seconds: readPlayhead() });
                 setNaming(false);
               }}
               sx={{ ...small, px: 1, borderRadius: 1, border: '1px solid', borderColor: 'divider' }}

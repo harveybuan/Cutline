@@ -252,15 +252,18 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
       return { looks, ...(found.length > looks.length && { more: found.length - looks.length }) };
     }
     case 'apply_look': {
-      const { look, clips, strength, slot } = args;
+      const { look, clips, strength, slot, effect } = args;
       if (typeof look !== 'string') throw Error('look is required. list_looks gives the ids.');
       if (!Array.isArray(clips) || !clips.length || !clips.every(Number.isInteger))
         throw Error('clips must be a list of clip ids.');
+      if (effect !== undefined && (!Number.isInteger(effect) || clips.length > 1))
+        throw Error('effect is the number of one effect, for one clip.');
       const { result } = await ask<{ result: unknown }>('library.apply', {
         id: look,
         clips,
         strength,
         slot,
+        effect,
       });
       await refresh();
       return result;
@@ -278,7 +281,7 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
       };
     }
     case 'mask_object': {
-      const { clip, time, use, outside } = args;
+      const { clip, time, use, outside, fine } = args;
       if (!Number.isInteger(clip)) throw Error('clip is required.');
       if (typeof time !== 'number' || !(time >= 0)) throw Error('time is required.');
       const request =
@@ -296,7 +299,7 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
       if (use === undefined) return { ...seen, changed: false };
       const { result } = await ask<{ result: { effect: number; mask: number; masks: number } }>(
         'object.mask',
-        { ...asked, use, outside: outside === true }
+        { ...asked, use, fine, outside: outside === true }
       );
       await refresh();
       const { effect, mask, masks } = result;

@@ -437,13 +437,17 @@ impl Use {
                 &[("horizontal", json!(across)), ("vertical", json!(32))],
             ),
             Self::Colour => {
-                let index = place(s, crate::looks::GRADING);
+                // Colours without a mask, a camera's conversion among them, are for the whole
+                // picture and stay. Another object joins the colours of the one before it.
                 let on = s.active_sequence().and_then(|q| q.find_item(clip));
-                let whole = |i: &usize| {
-                    // A camera's conversion is for the whole picture, never for the object alone.
-                    on.is_some_and(|(_, item)| crate::looks::converts(&item.effects[*i]))
-                };
-                match index.filter(|i| !whole(i)) {
+                let objects = on.and_then(|(_, item)| {
+                    item.effects.iter().rposition(|e| {
+                        e.effect == crate::looks::GRADING
+                            && !e.masks.is_empty()
+                            && !crate::looks::converts(e)
+                    })
+                });
+                match objects {
                     Some(index) => Ok(index),
                     None => add(s, crate::looks::GRADING, &[]),
                 }
@@ -482,6 +486,10 @@ fn mask(
     let (clip, size) = (wish.clip, wish.picture.size);
     let what = Use::of(&params["use"])?;
     let outside = params["outside"].as_bool().unwrap_or(false);
+    let fine = params["fine"].as_f64().unwrap_or(0.);
+    if !(0. ..=200.).contains(&fine) {
+        return Err("fine must be from 0 to 200.".into());
+    }
     // While the model was working the clip may have been trimmed, or another edit opened in which
     // something else has its number.
     let now = View::of(s).ok_or("There is no sequence yet.")?;
@@ -525,7 +533,7 @@ fn mask(
                 let end = if one.hole { follow::HOLE } else { "" };
                 let name = format!("{whole}{end}");
                 let set = json!({"clip": clip.0, "effect": effect, "mask": made["mask"], "mode": mode, "name": name,
-                    "inverted": inverted, "feather": what.soft() * size.1 / 1080.});
+                    "inverted": inverted, "feather": what.soft() * size.1 / 1080., "fine": fine});
                 s.execute("masks.set", set)?;
             }
             Ok((effect, first))
