@@ -3,20 +3,22 @@
 //! file and gives back whole ones as they were coded: nothing is scaled, converted or kept on disk.
 use filmcraft_codecs::hw::{NalStreamInfo, StreamInfo};
 use filmcraft_codecs::{CodecError, DecodedFrame, Result, VideoDecoder, register_video_decoder};
-use filmcraft_frame::{Chroma, PixelData, VideoFrame};
+use filmcraft_frame::{AudioBuffer, Chroma, PixelData, VideoFrame};
 use filmcraft_isobmff::{CodecConfig, SampleEntry};
-use filmcraft_media::cancel;
+use filmcraft_media::{
+    AudioStreamInfo, FrameRequest, MediaInfo, MediaSource, SharedReader, SharedSource, cancel,
+};
+use filmcraft_project::MediaRef;
 use filmcraft_render::offline::{OfflineReason, slate_rgba8};
 use filmcraft_time::Tick;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Silence for this long means that FFmpeg hangs.
 const PATIENCE: Duration = Duration::from_secs(8);
@@ -25,11 +27,6 @@ const AHEAD: usize = 6;
 /// And at the very most, as each can take many megabytes once it is decoded.
 const MOST: usize = 40;
 const THREADS: usize = 4;
-static LOST: AtomicUsize = AtomicUsize::new(0);
-/// How many pictures could not be had so far. A film made while it grew has cards in it.
-pub fn lost() -> usize {
-    LOST.load(Ordering::Relaxed)
-}
 pub const DAMAGED: &str =
     "A video is damaged, and some of its pictures cannot be read. Nothing was saved.";
 const START: [u8; 4] = [0, 0, 0, 1];
@@ -39,6 +36,116 @@ const DELIMITER: [u8; 6] = [0, 0, 0, 1, 9, 0xF0];
 /// Tried before the other decoders. Everything but this one format is left to them.
 pub fn register() {
     register_video_decoder(factory);
+    filmcraft_codecs::register_reader_opener(mp4);
+    filmcraft_codecs::register_reader_opener(mkv);
+}
+fn mp4(name: &str, head: &[u8], from: &SharedReader) -> Option<Opened> {
+    filmcraft_codecs::mp4::reader_opener(name, head, from).map(|s| watched(s, from))
+}
+fn mkv(name: &str, head: &[u8], from: &SharedReader) -> Option<Opened> {
+    filmcraft_codecs::mkv::reader_opener(name, head, from).map(|s| watched(s, from))
+}
+type Opened = filmcraft_media::Result<SharedSource>;
+fn watched(source: Opened, from: &SharedReader) -> Opened {
+    let inner = source?;
+    let video = inner.info().video.as_ref();
+    if !video.is_some_and(|v| v.codec.starts_with("H.264")) {
+        return Ok(inner);
+    }
+    let file = (from.len(), from.modified());
+    Ok(Arc::new(Watched { inner, file }))
+}
+
+/// A file as it is known here: its length, and when it was written.
+type File = (u64, Option<SystemTime>);
+/// How many cards each file gave, to something that is written out and to anything else.
+static CARDS: Mutex<Option<HashMap<File, [usize; 2]>>> = Mutex::new(None);
+/// Notices the cards among the pictures of a file. Only a picture somebody asked for counts.
+struct Watched {
+    inner: SharedSource,
+    file: File,
+}
+impl Watched {
+    fn note(&self, frame: &VideoFrame) {
+        // H.264 itself never gives this kind.
+        if matches!(frame.data, PixelData::Rgba8(_)) {
+            let mut cards = CARDS.lock().unwrap_or_else(PoisonError::into_inner);
+            let of = cards.get_or_insert_default().entry(self.file).or_default();
+            of[usize::from(!cancel::exact())] += 1;
+        }
+    }
+}
+impl MediaSource for Watched {
+    fn info(&self) -> &MediaInfo {
+        self.inner.info()
+    }
+    fn video_frame(&self, req: FrameRequest) -> filmcraft_media::Result<Arc<VideoFrame>> {
+        self.inner.video_frame(req).inspect(|f| self.note(f))
+    }
+    fn video_frame_unturned(
+        &self,
+        req: FrameRequest,
+    ) -> filmcraft_media::Result<(Arc<VideoFrame>, u8)> {
+        let shown = self.inner.video_frame_unturned(req);
+        shown.inspect(|(f, _)| self.note(f))
+    }
+    fn audio(&self, start: i64, n: usize, rate: u32) -> filmcraft_media::Result<AudioBuffer> {
+        self.inner.audio(start, n, rate)
+    }
+    fn audio_info(&self) -> Option<&AudioStreamInfo> {
+        self.inner.audio_info()
+    }
+    fn audio_stream(
+        &self,
+        stream: usize,
+        start: i64,
+        n: usize,
+        rate: u32,
+    ) -> filmcraft_media::Result<AudioBuffer> {
+        self.inner.audio_stream(stream, start, n, rate)
+    }
+    fn reel(&self) -> Option<String> {
+        self.inner.reel()
+    }
+}
+/// The files one job reads, and how many cards they had given when it began.
+pub struct Watch {
+    files: Vec<File>,
+    /// The job does not read as one that writes a file.
+    any: bool,
+    before: usize,
+}
+impl Watch {
+    pub fn new<'a>(media: impl Iterator<Item = &'a MediaRef>, any: bool) -> Self {
+        let file = |m: &MediaRef| match m {
+            MediaRef::File { path } => {
+                let about = Path::new(path).metadata().ok()?;
+                Some((about.len(), about.modified().ok()))
+            }
+            MediaRef::Generator(_) => None,
+        };
+        let mut files: Vec<File> = media.filter_map(file).collect();
+        files.sort_unstable();
+        files.dedup();
+        let mut watch = Self {
+            files,
+            any,
+            before: 0,
+        };
+        watch.before = watch.cards();
+        watch
+    }
+    fn cards(&self) -> usize {
+        let cards = CARDS.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(cards) = &*cards else { return 0 };
+        let of = self.files.iter().filter_map(|f| cards.get(f));
+        of.map(|[out, other]| out + if self.any { *other } else { 0 })
+            .sum()
+    }
+    /// Whether a card got into what the job made.
+    pub fn damaged(&self) -> bool {
+        self.cards() != self.before
+    }
 }
 fn factory(entry: &SampleEntry) -> Option<Result<Box<dyn VideoDecoder>>> {
     if !matches!(entry.codec, CodecConfig::Avc(_)) {
@@ -186,7 +293,6 @@ impl Full {
     /// A card in the place of a picture that cannot be had. Without one the picture before it
     /// would be shown in its place, and nobody would notice.
     fn lost(&self, pts: i64) -> DecodedFrame {
-        LOST.fetch_add(1, Ordering::Relaxed);
         let (width, height) = self.nal.size();
         let card = slate_rgba8(
             width as usize,

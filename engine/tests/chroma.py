@@ -97,6 +97,18 @@ cut = pictures(fast)
 ok('a file cut short shows what it has', all(which(seen(n), cut)[0] == n for n in (2, 60)) and status() == 'online')
 ok('and the engine goes on', e.ask('state') is not None); e.close()
 
+# A damaged clip that is looked at is no reason for an export of another one to fail.
+long = os.path.join(root, 'long.mp4'); subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=20', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', long], check=True)
+for name, clean in (('4:2:0', long), ('4:4:4', full)):
+    start(); adopt(clean, 20 if clean == long else 5)
+    broken = e.run('file.import', paths=[os.path.join(root, 'broken0.mp4')])['items'][0]
+    path = os.path.join(root, f'clean {name}.mp4'); e.ask('export', path=path, format='h264')
+    for n in range(24, 72): e.ask('picture', item=broken, seconds=(n + .5) / 30, width=W)
+    early = [v for v in list(e.events.queue) if v.get('event') == 'exported']
+    while (event := e.events.get(timeout=90)).get('event') != 'exported': pass
+    ok(f'a clean {name} export goes on beside a damaged clip', 'error' not in event and os.path.isfile(path), (event.get('error'), 'looked at during the export' if not early else 'export was faster'))
+    e.close()
+
 # An FFmpeg that hangs, and one that cannot run. The engine takes the one beside it first.
 place = os.path.join(root, 'place'); os.makedirs(place); program = os.path.join(place, 'cutline-engine'); beside = os.path.join(place, 'ffmpeg')
 shutil.copy(sys.argv[1], program); sys.argv[1] = program

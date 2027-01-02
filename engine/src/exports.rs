@@ -72,8 +72,7 @@ struct Staged {
     target: PathBuf,
     /// The file of that name the user agreed to replace.
     agreed: Option<Mark>,
-    /// What `chroma::lost` was before.
-    lost: usize,
+    watch: crate::chroma::Watch,
 }
 /// Which file it is and when it was written.
 pub type Mark = (u64, u64, i64, i64);
@@ -420,7 +419,13 @@ fn used(s: &Session, roots: &[ItemId], off: bool) -> HashSet<ItemId> {
 impl Exports {
     /// Queue an export of the open sequence.
     pub fn begin(&mut self, s: &mut Session, input: &Value) -> Result<Value, String> {
-        complete(s, &roots(s, input, "sequences"))?;
+        let roots = roots(s, input, "sequences");
+        complete(s, &roots)?;
+        let items = used(s, &roots, false);
+        let media = items
+            .iter()
+            .filter_map(|id| s.project.item(*id)?.as_media());
+        let watch = crate::chroma::Watch::new(media.map(|m| &m.media), false);
         let target = PathBuf::from(
             input["path"]
                 .as_str()
@@ -463,7 +468,7 @@ impl Exports {
                     folder,
                     target,
                     agreed,
-                    lost: crate::chroma::lost(),
+                    watch,
                 });
                 Ok(json!({"id": id}))
             }
@@ -500,7 +505,7 @@ impl Exports {
                     // Files can have been imported while the export ran.
                     let done = if is_original(s, &e.target) {
                         Err(ORIGINAL.into())
-                    } else if crate::chroma::lost() != e.lost {
+                    } else if e.watch.damaged() {
                         Err(crate::chroma::DAMAGED.into())
                     } else if let Some(why) = gap {
                         Err(why)
