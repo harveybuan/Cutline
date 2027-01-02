@@ -1,0 +1,55 @@
+diff --git a/crates/engine/src/color.rs b/crates/engine/src/color.rs
+index 5a72d41..403ea80 100644
+--- a/crates/engine/src/color.rs
++++ b/crates/engine/src/color.rs
+@@ -14,7 +14,7 @@ use filmcraft_project::{ClipId, ItemId, ItemKind, ParamValue, ProjectLut, TrackK
+ use serde_json::{Value, json};
+ 
+ use crate::commands::{CommandSpec, always, bad, bool_p, clip_p, has_seq, item_p, str_p, time_p};
+-use crate::{Result, Session};
++use crate::{EngineError, Result, Session};
+ 
+ type Run = fn(&mut Session, &Value) -> Result<Value>;
+ type Enabled = fn(&Session) -> std::result::Result<(), String>;
+@@ -205,10 +205,12 @@ fn export_cube(s: &mut Session, p: &Value) -> Result<Value> {
+ }
+ 
+ /// The target clip and the index of its Color Grading effect (applying Color Grading when missing).
+-pub(crate) fn lumetri_clip(s: &mut Session, p: &Value, cmd: &str) -> Result<(ClipId, usize)> {
++pub fn lumetri_clip(s: &mut Session, p: &Value, cmd: &str) -> Result<(ClipId, usize)> {
+     let seq = s.active_sequence().ok_or_else(|| bad(cmd, "no active sequence"))?;
+     let video = |c: &ClipId| seq.find_item(*c).is_some_and(|(t, _)| seq.track(t).is_some_and(|t| t.kind == TrackKind::Video));
+-    let has = |c: &ClipId| seq.find_item(*c).is_some_and(|(_, it)| it.effects.iter().any(|e| e.effect == "lumetri"));
++    // An effect with masks grades an object. What is asked for here is for the whole picture.
++    let whole = |it: &filmcraft_project::TrackItem| it.effects.iter().position(|e| e.effect == "lumetri" && e.masks.is_empty());
++    let has = |c: &ClipId| seq.find_item(*c).is_some_and(|(_, it)| whole(it).is_some());
+     let clip = match clip_p(p, "clip") {
+         Some(c) if video(&c) => c,
+         Some(_) => return Err(bad(cmd, "not a video clip")),
+@@ -217,11 +219,24 @@ pub(crate) fn lumetri_clip(s: &mut Session, p: &Value, cmd: &str) -> Result<(Cli
+             sel.iter().copied().find(has).or(sel.first().copied()).ok_or_else(|| bad(cmd, "select a video clip"))?
+         }
+     };
+-    if !has(&clip) {
++    let object = seq.find_item(clip).and_then(|(_, it)| it.effects.iter().position(|e| e.effect == "lumetri"));
++    if let Some(at) = object.filter(|_| !has(&clip)) {
++        // Below the object's, so that one goes on from it.
++        s.edit("Color Grading", |p, st| {
++            let fresh = filmcraft_project::find_effect("lumetri").ok_or_else(|| bad(cmd, "no Color Grading"))?.instance();
++            let seq = st.active_sequence.and_then(|id| p.sequence_mut(id)).ok_or(EngineError::NoSequence)?;
++            let (_, it) = seq.find_item_mut(clip).ok_or(filmcraft_edit::EditError::NoItem(clip))?;
++            it.effects.insert(at, fresh);
++            if let Some(sel) = st.selected_mask.as_mut().filter(|m| m.clip == clip && m.effect >= at) {
++                sel.effect += 1;
++            }
++            Ok(())
++        })?;
++    } else if !has(&clip) {
+         s.execute("effects.apply", json!({"clips": [clip.0], "effect": "lumetri"}))?;
+     }
+     let seq = s.active_sequence().ok_or_else(|| bad(cmd, "no active sequence"))?;
+-    let idx = seq.find_item(clip).and_then(|(_, it)| it.effects.iter().position(|e| e.effect == "lumetri")).ok_or_else(|| bad(cmd, "no Color Grading"))?;
++    let idx = seq.find_item(clip).and_then(|(_, it)| whole(it)).ok_or_else(|| bad(cmd, "no Color Grading"))?;
+     Ok((clip, idx))
+ }
+ 

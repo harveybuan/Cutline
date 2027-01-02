@@ -499,6 +499,8 @@ impl Engine {
                         let result = s.execute(id, input)?;
                         upscale::linked(s).map(|()| result)
                     })
+                } else if looks::begins(&s, id, &input) {
+                    s.edit_group("Colour", |s| s.execute(id, input))
                 } else {
                     s.execute(id, input)
                 };

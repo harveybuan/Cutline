@@ -63,3 +63,24 @@ export function cellOf(sheet: LookSheet, id: string) {
     y: GAP + Math.floor(i / sheet.columns) * (height + GAP),
   };
 }
+
+type Graded = { effect: string; masks?: unknown[] };
+/**
+ * The grades of a clip, which the panel can work on: those for the whole picture, and those with
+ * masks for an object. A second one of a kind gets a number.
+ */
+export function gradesOf(effects: Graded[]) {
+  const counts = { whole: 0, object: 0 };
+  return effects.flatMap((e, index) => {
+    if (e.effect !== 'lumetri') return [];
+    const object = !!e.masks?.length;
+    const count = (counts[object ? 'object' : 'whole'] += 1);
+    return [
+      {
+        index,
+        object,
+        label: `${object ? 'Object' : 'Whole picture'}${count > 1 ? ` ${count}` : ''}`,
+      },
+    ];
+  });
+}

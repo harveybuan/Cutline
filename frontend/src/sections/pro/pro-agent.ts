@@ -252,15 +252,18 @@ export async function performFull(tool: string, args: Args): Promise<unknown> {
       return { looks, ...(found.length > looks.length && { more: found.length - looks.length }) };
     }
     case 'apply_look': {
-      const { look, clips, strength, slot } = args;
+      const { look, clips, strength, slot, effect } = args;
       if (typeof look !== 'string') throw Error('look is required. list_looks gives the ids.');
       if (!Array.isArray(clips) || !clips.length || !clips.every(Number.isInteger))
         throw Error('clips must be a list of clip ids.');
+      if (effect !== undefined && (!Number.isInteger(effect) || clips.length > 1))
+        throw Error('effect is the number of one effect, for one clip.');
       const { result } = await ask<{ result: unknown }>('library.apply', {
         id: look,
         clips,
         strength,
         slot,
+        effect,
       });
       await refresh();
       return result;

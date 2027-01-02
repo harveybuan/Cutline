@@ -147,7 +147,7 @@ The [full editor](full-editor.md) has its own tools. While it is open, tools tha
 | `run_commands` | Runs up to 200 commands as one undo step. If one fails, nothing changes. |
 | `look_at_edit` | A picture of the edit at a time, so the agent can check its own work. |
 | `list_looks` | `words`, `slot` (`look` \| `camera`). Up to 60 looks of the user's library with id, name and folder, never where a file lies. |
-| `apply_look` | `look*`, `clips*`, `strength` (0–200), `slot`. Puts a look or a saved grade on clips as one undo step. |
+| `apply_look` | `look*`, `clips*`, `strength` (0–200), `slot`, `effect`. Puts a look or a saved grade on clips as one undo step: on the whole picture, or with one clip on the colour effect with that number, such as an object's. |
 | `find_subjects` | `clip*`, `time*`. Finds people, animals, vehicles and other everyday things in the clip's picture, each with a number for `mask_object`, its kind, how sure that is, and its box. Changes nothing. |
 | `mask_object` | `clip*`, `time*`, `box` or `x` and `y`, `add`, `remove`, `size`, `use` (`cutout` \| `blur` \| `pixelate` \| `colour` \| `track`, or the number of an effect on the clip), `outside`. Finds an object from where it is in the picture that `look_at_edit` shows, and masks it as one undo step. Without `use` it only says how much it covers and how sure the model is. |
 | `track_object` | `clip*`, `effect*`, `mask`, `time*`, `direction` (`both` \| `forward` \| `backward`), `zoom` to keep the object in the middle of the picture too, or only `job`. Makes a mask follow its object, as one undo step. Waits up to 40 seconds, then gives a job number to ask again with. Says when the object was not in the picture and where other shots begin. |

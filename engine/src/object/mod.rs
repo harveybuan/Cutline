@@ -437,13 +437,17 @@ impl Use {
                 &[("horizontal", json!(across)), ("vertical", json!(32))],
             ),
             Self::Colour => {
-                let index = place(s, crate::looks::GRADING);
+                // Colours without a mask, a camera's conversion among them, are for the whole
+                // picture and stay. Another object joins the colours of the one before it.
                 let on = s.active_sequence().and_then(|q| q.find_item(clip));
-                let whole = |i: &usize| {
-                    // A camera's conversion is for the whole picture, never for the object alone.
-                    on.is_some_and(|(_, item)| crate::looks::converts(&item.effects[*i]))
-                };
-                match index.filter(|i| !whole(i)) {
+                let objects = on.and_then(|(_, item)| {
+                    item.effects.iter().rposition(|e| {
+                        e.effect == crate::looks::GRADING
+                            && !e.masks.is_empty()
+                            && !crate::looks::converts(e)
+                    })
+                });
+                match objects {
                     Some(index) => Ok(index),
                     None => add(s, crate::looks::GRADING, &[]),
                 }

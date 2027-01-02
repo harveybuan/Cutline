@@ -79,7 +79,7 @@ test('the tools for looks are on the list, and agents get no other way into the 
     ...named('apply_look').properties,
     ...named('list_looks').properties,
   });
-  assert.deepEqual(given.sort(), ['clips', 'look', 'slot', 'strength', 'words']);
+  assert.deepEqual(given.sort(), ['clips', 'effect', 'look', 'slot', 'strength', 'words']);
   for (const id of ['library.folder', 'library.apply', 'grade.save', 'grade.remove', 'lut.import'])
     assert.ok(refusal(id), id);
 });

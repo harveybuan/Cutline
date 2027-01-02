@@ -41,3 +41,13 @@ test('a look that could not be drawn does not move the pictures of the others', 
   assert.deepEqual(M.cellOf(sheet, 'd'), { x: 4, y: 62 });
   assert.equal(M.cellOf(sheet, 'b'), undefined);
 });
+test('the grades of a clip are told apart by what they are for', () => {
+  const grade = (...masks) => ({ effect: 'lumetri', masks });
+  const all = [{ effect: 'opacity', masks: [{}] }, grade(), grade({}), { effect: 'lumetri' }];
+  assert.deepEqual(M.gradesOf(all), [
+    { index: 1, object: false, label: 'Whole picture' },
+    { index: 2, object: true, label: 'Object' },
+    { index: 3, object: false, label: 'Whole picture 2' },
+  ]);
+  assert.deepEqual(M.gradesOf([]), []);
+});

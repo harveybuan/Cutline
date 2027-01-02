@@ -25,6 +25,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 /// The engine's name for its colour effect.
 pub const GRADING: &str = "lumetri";
+const GONE: &str = "That clip is gone.";
 const MOST_FILES: usize = 5_000;
 const DEEPEST: usize = 6;
 /// Files and folders of any kind in all places together, in case somebody adds a whole disk.
@@ -497,9 +498,61 @@ fn keep_table(p: &mut Project, name: &str, format: &str, text: &Arc<str>) -> Str
     });
     format!("lib:{id}")
 }
-fn grading(p: &Project, view: &View, clip: ClipId) -> Option<EffectInstance> {
-    let (_, item) = p.sequence(view.sequence)?.find_item(clip)?;
-    item.effects.iter().find(|e| e.effect == GRADING).cloned()
+/// The grade of the whole picture. One with masks is for an object.
+fn whole(effects: &[EffectInstance]) -> Option<usize> {
+    let mut all = effects.iter();
+    all.position(|e| e.effect == GRADING && e.masks.is_empty())
+}
+/// The grade that was asked for, which is there still.
+fn asked(effects: &[EffectInstance], index: usize) -> Result<usize, String> {
+    let there = effects.get(index).is_some_and(|e| e.effect == GRADING);
+    there
+        .then_some(index)
+        .ok_or_else(|| "These colours are gone from the clip.".into())
+}
+/// Which grade a look goes on. A camera's table is always for the whole picture, and belongs where
+/// one is already.
+fn target(
+    effects: &[EffectInstance],
+    wanted: Option<usize>,
+    table: bool,
+) -> Result<Option<usize>, String> {
+    let wanted = wanted.map(|i| asked(effects, i)).transpose()?;
+    if table {
+        let has = |e: &EffectInstance| e.effect == GRADING && e.masks.is_empty() && converts(e);
+        return Ok(effects.iter().position(has).or_else(|| whole(effects)));
+    }
+    Ok(wanted.or_else(|| whole(effects)))
+}
+/// Whether a saved grade must leave its camera table behind: the file is read as log, or the
+/// conversion is another effect's, or this one is for an object.
+fn converted(effects: &[EffectInstance], at: Option<usize>, log: bool) -> bool {
+    let own = at.and_then(|i| effects.get(i));
+    if own.is_some_and(converts) {
+        return log;
+    }
+    log || own.is_some_and(|e| !e.masks.is_empty()) || effects.iter().any(converts)
+}
+fn wanted(params: &Value) -> Result<Option<usize>, String> {
+    match &params["effect"] {
+        Value::Null => Ok(None),
+        v => v
+            .as_u64()
+            .map(|i| Some(i as usize))
+            .ok_or_else(|| "effect must be the number of an effect.".into()),
+    }
+}
+/// Whether this command of the engine puts colours for the whole picture on the clip first. Then
+/// both are one step back.
+pub fn begins(s: &Session, command: &str, input: &Value) -> bool {
+    let sets = ["setInputLut", "setLook", "setSection", "applyMatch"];
+    let clip = input["clip"].as_u64().map(ClipId);
+    command
+        .strip_prefix("lumetri.")
+        .is_some_and(|c| sets.contains(&c))
+        && clip
+            .and_then(|c| s.active_sequence()?.find_item(c))
+            .is_some_and(|(_, i)| whole(&i.effects).is_none())
 }
 /// A camera's own colours, when the file of a clip is read as such, which converts them.
 fn read_as(p: &Project, clip: ClipId, q: &Sequence) -> Option<ColorSpace> {
@@ -661,16 +714,11 @@ fn pictures(view: &View, params: &Value, at: Tick) -> Result<Value, String> {
     let width = params["width"].as_u64().unwrap_or(96).clamp(48, 320) as usize;
     let asked = Slot::of(&params["slot"])?;
     let (plain, t) = small(view, clip, at, width * 2)?;
-    let base = grading(&view.project, view, clip)
-        .or_else(|| Some(find_effect(GRADING)?.instance()))
-        .ok_or("The colour tools are missing.")?;
     let sequence = view.project.sequence(view.sequence);
+    let item = sequence.and_then(|q| q.find_item(clip)).ok_or(GONE)?.1;
+    let fresh = find_effect(GRADING).ok_or("The colour tools are missing.")?;
+    let wish = wanted(params)?;
     let log = sequence.is_some_and(|q| read_as(&view.project, clip, q).is_some());
-    let base = EffectInstance {
-        masks: Vec::new(),
-        enabled: true,
-        ..base
-    };
     let height = (width * plain.h)
         .div_ceil(plain.w.max(1))
         .clamp(1, width * 4);
@@ -685,8 +733,23 @@ fn pictures(view: &View, params: &Value, at: Tick) -> Result<Value, String> {
             let mut p = Project::new("");
             p.luts = view.project.luts.clone();
             p.next_id = view.project.next_id;
+            let table = slot == Slot::Camera && !matches!(ready, Ready::Grade(_));
+            let at = target(&item.effects, wish, table)?;
+            let base = EffectInstance {
+                masks: Vec::new(),
+                enabled: true,
+                ..at.map_or_else(|| fresh.instance(), |i| item.effects[i].clone())
+            };
+            let log = converted(&item.effects, at, log);
             let e = with_look(&base, &ready, slot, log, &mut p);
             let mut image = plain.clone();
+            // An object's colours go on from those of the whole picture.
+            let before = &item.effects[..at.unwrap_or(0)];
+            for under in before.iter().filter(|e| e.enabled && e.effect == GRADING) {
+                if under.masks.is_empty() {
+                    draw_effect(&mut image, under, &context(&p, t));
+                }
+            }
             draw_effect(&mut image, &e, &context(&p, t));
             Ok(shrink(&image, width, height))
         });
@@ -751,12 +814,13 @@ fn is_flat(image: &Image) -> bool {
 }
 fn flat(view: &View, params: &Value, at: Tick) -> Result<Value, String> {
     let clip = ClipId(params["clip"].as_u64().ok_or("clip is required.")?);
-    if grading(&view.project, view, clip).is_some_and(|e| converts(&e)) {
-        return Ok(json!({"flat": false}));
-    }
     // The engine turns a file that says what it is into a normal picture by itself.
     let item = view.project.sequence(view.sequence);
-    let item = item.and_then(|q| q.find_item(clip)).map(|(_, i)| i.item);
+    let placed = item.and_then(|q| q.find_item(clip)).map(|(_, i)| i);
+    if placed.is_some_and(|i| i.effects.iter().any(converts)) {
+        return Ok(json!({"flat": false}));
+    }
+    let item = placed.map(|i| i.item);
     let media = item
         .and_then(|i| view.project.resolve_media(i))
         .map(|m| m.0);
@@ -822,6 +886,8 @@ pub struct Chosen {
     slot: Slot,
     strength: Option<f64>,
     clips: Vec<ClipId>,
+    /// The grade of the first clip it goes on. Others get it on their whole picture.
+    effect: Option<usize>,
 }
 /// Everything that reads files, so the edit need not be held for it.
 pub fn choose(params: &Value) -> Result<Chosen, String> {
@@ -853,6 +919,7 @@ pub fn choose(params: &Value) -> Result<Chosen, String> {
         slot,
         strength,
         clips,
+        effect: wanted(params)?,
     })
 }
 /// Put a look or a saved grade on clips, as one undo step.
@@ -861,6 +928,8 @@ pub fn apply(s: &mut Session, chosen: &Chosen) -> Result<Value, String> {
         name, ready, clips, ..
     } = chosen;
     let (slot, strength) = (chosen.slot, chosen.strength);
+    let table = slot == Slot::Camera && !matches!(ready, Ready::Grade(_));
+    let wish = |clip: ClipId| chosen.effect.filter(|_| clips.first() == Some(&clip));
     for clip in clips {
         let q = s.active_sequence().ok_or("There is no sequence yet.")?;
         let (track, _) = q.find_item(*clip).ok_or("That clip is gone.")?;
@@ -871,9 +940,11 @@ pub fn apply(s: &mut Session, chosen: &Chosen) -> Result<Value, String> {
         if track.locked {
             return Err(format!("{} is locked.", track.name));
         }
-        if slot == Slot::Camera && !matches!(ready, Ready::Grade(_)) {
+        if table {
             convert_once(&s.project, *clip, q)?;
         }
+        let item = q.find_item(*clip).ok_or(GONE)?.1;
+        target(&item.effects, wish(*clip), table)?;
     }
     let label = match ready {
         Ready::Grade(_) => "Apply grade",
@@ -882,26 +953,25 @@ pub fn apply(s: &mut Session, chosen: &Chosen) -> Result<Value, String> {
     s.edit_group(label, |s| {
         let sequence = s.state.active_sequence.ok_or(EngineError::NoSequence)?;
         for clip in clips {
-            let graded = s
-                .active_sequence()
-                .and_then(|q| q.find_item(*clip))
-                .is_some_and(|(_, i)| i.effects.iter().any(|e| e.effect == GRADING));
-            if !graded {
-                s.execute(
-                    "effects.apply",
-                    json!({"clips": [clip.0], "effect": GRADING}),
-                )?;
-            }
+            let on = |s: &Session| {
+                let item = s.active_sequence().and_then(|q| q.find_item(*clip));
+                let item = item.ok_or(EngineError::Other(GONE.into()))?.1;
+                target(&item.effects, wish(*clip), table).map_err(EngineError::Other)
+            };
+            let at = match on(s)? {
+                Some(at) => at,
+                // Below an object's own colours, if it has some.
+                None => {
+                    let at = json!({"clip": clip.0});
+                    filmcraft_engine::color::lumetri_clip(s, &at, "library.apply")?.1
+                }
+            };
             s.edit(label, |p, _| {
-                let gone = || EngineError::Other("That clip is gone.".into());
-                let find = |p: &Project| {
-                    let (_, item) = p.sequence(sequence)?.find_item(*clip)?;
-                    item.effects.iter().find(|e| e.effect == GRADING).cloned()
-                };
-                let base = find(p).ok_or_else(gone)?;
-                let log = p
-                    .sequence(sequence)
-                    .is_some_and(|q| read_as(p, *clip, q).is_some());
+                let gone = || EngineError::Other(GONE.into());
+                let q = p.sequence(sequence).ok_or_else(gone)?;
+                let effects = &q.find_item(*clip).ok_or_else(gone)?.1.effects;
+                let base = effects.get(at).cloned().ok_or_else(gone)?;
+                let log = converted(effects, Some(at), read_as(p, *clip, q).is_some());
                 let mut e = with_look(&base, ready, slot, log, p);
                 if let Some(strength) = strength {
                     set(&mut e, "look_intensity", ParamValue::Float(strength));
@@ -910,8 +980,7 @@ pub fn apply(s: &mut Session, chosen: &Chosen) -> Result<Value, String> {
                     .sequence_mut(sequence)
                     .and_then(|q| q.find_item_mut(*clip))
                     .ok_or_else(gone)?;
-                let to = item.effects.iter_mut().find(|e| e.effect == GRADING);
-                *to.ok_or_else(gone)? = e;
+                *item.effects.get_mut(at).ok_or_else(gone)? = e;
                 Ok(())
             })?;
         }
@@ -930,8 +999,9 @@ fn save(view: &View, params: &Value, at: Tick) -> Result<(), String> {
     let sequence = view.project.sequence(view.sequence);
     let found = sequence.and_then(|q| q.find_item(clip));
     let (_, item) = found.ok_or("That clip is gone.")?;
-    let e = item.effects.iter().find(|e| e.effect == GRADING);
-    let e = e.ok_or("This clip has no colour work to keep.")?;
+    let any = || item.effects.iter().position(|e| e.effect == GRADING);
+    let index = target(&item.effects, wanted(params)?, false)?.or_else(any);
+    let e = &item.effects[index.ok_or("This clip has no colour work to keep.")?];
     let value = grade::write(name, e, &view.project, item.effect_time_at(at));
     let folder = library()
         .grades()

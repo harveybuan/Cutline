@@ -1013,6 +1013,11 @@
             "camera"
           ],
           "description": "Leave out to use it as what it is"
+        },
+        "effect": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "With one clip: the number of its lumetri effect to change, such as the one mask_object with use colour gave. Without it, looks go on the whole picture. Camera tables always do."
         }
       },
       "required": [
@@ -1142,7 +1147,7 @@
               "minimum": 0
             }
           ],
-          "description": "cutout keeps only the object, blur and pixelate hide it, colour limits the clip's colour work to it, and track changes nothing in the picture but can be followed, for titles that go along. A number puts the mask on that effect of the clip, counted from 0 as in get_full_edit with the clip."
+          "description": "cutout keeps only the object, blur and pixelate hide it, colour gives it colours of its own, on top of those of the whole picture, and track changes nothing in the picture but can be followed, for titles that go along. A number puts the mask on that effect of the clip, counted from 0 as in get_full_edit with the clip."
         },
         "outside": {
           "type": "boolean",
